@@ -1366,8 +1366,9 @@ class Orchestrator:
         last_message = self._last_messages.pop(run.run_id, None)
         final_seq = None
         if status == "completed" and last_message is not None:
-            if not turn.channel.focus_mode or last_message[1] != "commentary":
-                final_seq = last_message[0]
+            seq, phase = last_message
+            if not turn.channel.focus_mode or phase != "commentary":
+                final_seq = seq
         ended = utc_now()
         elapsed = duration_ms(run.started_at, ended)
         error = normalize_error(error, exit_code) if status in {"failed", "cancelled"} else None
