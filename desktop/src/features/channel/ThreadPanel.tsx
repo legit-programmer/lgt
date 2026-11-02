@@ -15,7 +15,7 @@ const NEAR_BOTTOM = 60;
 /**
  * One run's thread, Slack-style, in the detail column: the progress messages and
  * tool calls the channel folds away, in log order, with the live stream at the end.
- * The final reply stays in the channel and closes the thread here, marked as such.
+ * The final reply stays in the channel only.
  */
 export function ThreadPanel({ runId, ctx }: { runId: string; ctx: BlockContext }) {
   const timeline = useWorkspace((s) => s.timelines[ctx.channelId]);
@@ -28,7 +28,7 @@ export function ThreadPanel({ runId, ctx }: { runId: string; ctx: BlockContext }
   const thread = useMemo(() => buildThread(events, runId), [events, runId]);
   const agentId = thread.agentId ?? run?.agent_id;
   const agent = agentId ? ctx.agents[agentId] : undefined;
-  const updates = thread.items.filter((item) => item.type === "message" && !item.final).length;
+  const updates = thread.items.filter((item) => item.type === "message").length;
   const tools = thread.items.reduce((total, item) => total + (item.type === "tools" ? item.tools.length : 0), 0);
 
   // Follow the stream while the reader is at the bottom; leave them be once they scroll up.
@@ -79,11 +79,10 @@ export function ThreadPanel({ runId, ctx }: { runId: string; ctx: BlockContext }
             <p className="detail-empty fv-meta">{live ? "Waiting for the first update…" : "This run left nothing in its thread."}</p>
           ) : null}
           {thread.items.map((item) => item.type === "message" ? (
-            <div key={item.key} className={`thread-msg${item.final ? " thread-msg--final" : ""}`}>
+            <div key={item.key} className="thread-msg">
               <div className="thread-msg-head">
                 <AgentAvatar agent={agent} className="thread-avatar" />
                 <span className="fv-meta">{clockTime(item.event.ts)}</span>
-                {item.final ? <span className="fv-chip fv-chip--success">Final reply · in channel</span> : null}
               </div>
               <div className="fv-msg-body">
                 <MessageContent message={item.event} text={item.event.payload.text} ctx={ctx} />

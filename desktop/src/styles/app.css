@@ -2071,7 +2071,9 @@ html.is-scanning body > :not(.scan-overlay) {
   gap: var(--space-150);
 }
 
+/* In the channel the body sits in the column beside the avatar; here it spans the panel under its header. */
 .thread-msg .fv-msg-body {
+  grid-column: 1;
   font-size: 14px;
 }
 
@@ -2084,12 +2086,6 @@ html.is-scanning body > :not(.scan-overlay) {
 .thread-avatar {
   width: 18px;
   height: 18px;
-}
-
-/* The final reply also sits in the channel; here it closes the thread, set apart by a rule. */
-.thread-msg--final {
-  padding-top: var(--space-300);
-  border-top: 1px solid var(--stroke-1);
 }
 
 /* The panel is too narrow for the Reply gutter: text takes the full width, and replies start from the channel. */

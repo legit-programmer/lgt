@@ -16,6 +16,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-11-02
 
+- Leave the final reply out of run threads, since it already sits in the channel, and fix thread messages being squeezed into a narrow second column.
 - Add `final_seq` to terminal run statuses from `_finish`, closing D7. Track each run's last committed message and exclude commentary from Focus-on final replies. Add coverage for both Focus modes, unlabelled replies, empty runs, terminal text, failure, cancellation, and tracking cleanup. Tests were not run at the user's request.
 
 - Fold each run's progress messages and tool calls into a Slack-style thread opened in the right column (`ThreadPanel.tsx`), leaving only the final reply and a thread link in the channel. Add a Jump to latest button to the timeline. Finished runs thread once the backend reports `final_seq` (gap D7); until then they stay inline.

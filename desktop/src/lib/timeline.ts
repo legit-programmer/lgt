@@ -60,9 +60,9 @@ export interface ThreadInfo {
   preview: string | null;
 }
 
-/** One entry of a run's thread, in log order: a message or a run of consecutive tools. */
+/** One entry of a run's thread, in log order: a progress message or a run of consecutive tools. */
 export type ThreadItem =
-  | { type: "message"; key: string; event: WorkspaceEvent<MessagePayload>; final: boolean }
+  | { type: "message"; key: string; event: WorkspaceEvent<MessagePayload> }
   | { type: "tools"; key: string; tools: ToolEntry[] };
 
 export interface RoutingBlock {
@@ -311,8 +311,11 @@ function threadRun(runId: string, list: RunBlock[], last: RunBlock, finalSeq: nu
   }
 }
 
-/** A run's thread: its messages and tools in log order, consecutive tools grouped. */
-export function buildThread(events: WorkspaceEvent[], runId: string): { items: ThreadItem[]; agentId: string | null; finalSeq: number | null } {
+/**
+ * A run's thread: its progress messages and tools in log order, consecutive tools grouped.
+ * The final reply lives in the channel only, so the thread leaves it out.
+ */
+export function buildThread(events: WorkspaceEvent[], runId: string): { items: ThreadItem[]; agentId: string | null } {
   const items: ThreadItem[] = [];
   const toolsById = new Map<string, ToolEntry>();
   let agentId: string | null = null;
@@ -321,7 +324,7 @@ export function buildThread(events: WorkspaceEvent[], runId: string): { items: T
     if (event.run_id !== runId) continue;
     if (event.kind === "message" && event.author_kind === "agent") {
       agentId = event.author_id;
-      items.push({ type: "message", key: `m:${event.seq}`, event: as<MessagePayload>(event), final: false });
+      items.push({ type: "message", key: `m:${event.seq}`, event: as<MessagePayload>(event) });
     } else if (event.kind === "tool_call" || event.kind === "tool_result") {
       agentId = event.author_id;
       const id = (event.payload as unknown as ToolCallPayload).tool_call_id;
@@ -343,8 +346,10 @@ export function buildThread(events: WorkspaceEvent[], runId: string): { items: T
       if (TERMINAL.has(payload.status) && payload.final_seq != null) finalSeq = payload.final_seq;
     }
   }
-  for (const item of items) if (item.type === "message" && item.event.seq === finalSeq) item.final = true;
-  return { items, agentId, finalSeq };
+  return {
+    items: finalSeq === null ? items : items.filter((item) => item.type !== "message" || item.event.seq !== finalSeq),
+    agentId,
+  };
 }
 
 /** Whether a run is still queued or working. */
