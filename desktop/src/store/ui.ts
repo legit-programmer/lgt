@@ -8,7 +8,8 @@ export type View =
   | { kind: "agent-edit"; agentId: string; returnTo?: View; harness?: string }
   | { kind: "onboarding" };
 
-export type DetailTab = "agents" | "run" | "artefacts";
+/** "thread" shows one run's progress messages and tools; see features/channel/ThreadPanel.tsx. */
+export type DetailTab = "agents" | "run" | "artefacts" | "thread";
 export type Theme = "dark" | "light";
 
 interface UiState {
@@ -20,6 +21,8 @@ interface UiState {
   clearArtefact(): void;
   runFilterAgentId: string | null;
   selectedRunId: string | null;
+  /** The run whose thread is open in the detail panel. */
+  threadRunId: string | null;
   paletteOpen: boolean;
   newChannelOpen: boolean;
   theme: Theme;
@@ -40,6 +43,8 @@ interface UiState {
   showRuns(agentId: string | null, runId?: string | null): void;
   setDetailTab(tab: DetailTab): void;
   selectRun(runId: string | null): void;
+  openThread(runId: string): void;
+  closeThread(): void;
   setPaletteOpen(open: boolean): void;
   setNewChannelOpen(open: boolean): void;
   toggleTheme(): void;
@@ -122,6 +127,11 @@ function applySurface(frosted: boolean, theme: Theme) {
   void applyWindowGlass(frosted, theme);
 }
 
+/** A thread belongs to one channel, so leaving it (or closing it) returns the panel to Agents. */
+function closedThread(state: Pick<UiState, "detailTab">): Partial<UiState> {
+  return state.detailTab === "thread" ? { detailTab: "agents", threadRunId: null } : { threadRunId: null };
+}
+
 export const useUi = create<UiState>((set, get) => ({
   view: initialView,
   detailOpen: true,
@@ -134,6 +144,7 @@ export const useUi = create<UiState>((set, get) => ({
   clearArtefact() { set({ selectedArtefact: null }); },
   runFilterAgentId: null,
   selectedRunId: null,
+  threadRunId: null,
   paletteOpen: false,
   newChannelOpen: false,
   theme: storedTheme(),
@@ -150,21 +161,21 @@ export const useUi = create<UiState>((set, get) => ({
     const view: View = { kind: "channel", channelId, anchorSeq };
     syncHash(view);
     const { history, historyIndex } = get();
-    set({ view, selectedRunId: null, ...pushed(history, historyIndex, view, options?.replace ?? false) });
+    set({ view, selectedRunId: null, ...closedThread(get()), ...pushed(history, historyIndex, view, options?.replace ?? false) });
   },
   back() {
     const { history, historyIndex } = get();
     if (historyIndex <= 0) return;
     const view = history[historyIndex - 1];
     syncHash(view);
-    set({ view, historyIndex: historyIndex - 1, selectedRunId: null });
+    set({ view, historyIndex: historyIndex - 1, selectedRunId: null, ...closedThread(get()) });
   },
   forward() {
     const { history, historyIndex } = get();
     if (historyIndex >= history.length - 1) return;
     const view = history[historyIndex + 1];
     syncHash(view);
-    set({ view, historyIndex: historyIndex + 1, selectedRunId: null });
+    set({ view, historyIndex: historyIndex + 1, selectedRunId: null, ...closedThread(get()) });
   },
   toggleSidebar() {
     const sidebarOpen = !get().sidebarOpen;
@@ -185,6 +196,12 @@ export const useUi = create<UiState>((set, get) => ({
   },
   selectRun(selectedRunId) {
     set({ selectedRunId });
+  },
+  openThread(threadRunId) {
+    set({ detailOpen: true, detailTab: "thread", threadRunId });
+  },
+  closeThread() {
+    set(closedThread(get()));
   },
   setPaletteOpen(paletteOpen) {
     set({ paletteOpen });

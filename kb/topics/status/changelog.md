@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-10-31
+updated: 2026-11-02
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,10 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2026-11-02
+
+- Fold each run's progress messages and tool calls into a Slack-style thread opened in the right column (`ThreadPanel.tsx`), leaving only the final reply and a thread link in the channel. Add a Jump to latest button to the timeline. Finished runs thread once the backend reports `final_seq` (gap D7); until then they stay inline.
 
 ## 2026-10-31
 

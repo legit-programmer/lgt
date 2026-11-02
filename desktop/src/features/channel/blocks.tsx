@@ -2,7 +2,7 @@ import { AgentInference } from "../../components/AgentInference";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeftRight, ArrowRight, Ban, Bookmark, ChevronDown, ChevronRight, Clock, CornerDownLeft, FileText, Folder,
-  Focus, Hash, History, Pencil, Reply, RotateCcw, Square, Terminal, UserMinus, UserPlus, X,
+  Focus, Hash, History, MessagesSquare, Pencil, Reply, RotateCcw, Square, Terminal, UserMinus, UserPlus, X,
 } from "lucide-react";
 import { api } from "../../api/client";
 import type {
@@ -14,7 +14,9 @@ import { Markdown } from "../../components/Markdown";
 import { Elapsed, StatusBadge, WorkingDots } from "../../components/Status";
 import { hueStyle } from "../../lib/agents";
 import { bytes, clockTime, dayTime, displayPath, duration, relativePaths } from "../../lib/format";
-import { toolGroupSummary, toolName, type HumanBlock, type RunBlock, type ToolEntry } from "../../lib/timeline";
+import {
+  lastLine, threadCounts, toolGroupSummary, toolName, type HumanBlock, type RunBlock, type ThreadInfo, type ToolEntry,
+} from "../../lib/timeline";
 import { downloadAttachment, useBlobUrl } from "../../lib/media";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace, type RunInfo } from "../../store/workspace";
@@ -36,7 +38,7 @@ export interface BlockContext {
   onReply: (seq: number, selection?: string) => void;
 }
 
-function MessageContent({ message, text, ctx }: { message: WorkspaceEvent<MessagePayload>; text: string; ctx: BlockContext }) {
+export function MessageContent({ message, text, ctx }: { message: WorkspaceEvent<MessagePayload>; text: string; ctx: BlockContext }) {
   const body = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<string | null>(null);
   useEffect(() => {
@@ -173,6 +175,9 @@ export function RunSegment({ block, ctx }: { block: RunBlock; ctx: BlockContext 
   const [stopping, setStopping] = useState(false);
   const live = block.live;
   const queuedRun = live && block.status === "queued";
+  // A threaded run keeps its progress, tools and streaming text in the thread; the channel keeps the final reply.
+  const thread = block.thread;
+  const threadShown = thread !== null && (thread.updates > 0 || thread.tools > 0 || (live && !!partial));
 
   const stop = async () => {
     if (!block.runId) return;
@@ -205,15 +210,16 @@ export function RunSegment({ block, ctx }: { block: RunBlock; ctx: BlockContext 
           {block.messages.map((message) => (
             <MessageContent key={message.seq} message={message} text={message.payload.text} ctx={ctx} />
           ))}
-          {live && partial ? (
+          {live && partial && !thread ? (
             <div className="partial-text">
               <Markdown text={partial} handles={ctx.handles} agents={ctx.agents} caret />
             </div>
           ) : null}
-          {live && !partial && !block.messages.length && !block.tools.length && !queuedRun ? (
+          {live && !partial && !threadShown && !block.messages.length && !block.tools.length && !queuedRun ? (
             <p className="partial-text fv-meta">{block.status === "running" ? "Working…" : "Starting…"}</p>
           ) : null}
         </div>
+        {thread && threadShown ? <ThreadLink thread={thread} live={live} partial={partial} /> : null}
         {block.tools.length ? <ToolList tools={block.tools} live={live} cwd={ctx.cwd} /> : null}
         {block.toolSummary ? (
           <div className="fv-tools"><div className="fv-tool">
@@ -232,6 +238,27 @@ export function RunSegment({ block, ctx }: { block: RunBlock; ctx: BlockContext 
         </div>
       ) : null}
     </article>
+  );
+}
+
+/** The channel's handle on a run's thread: counts, and while live, the latest step on one line. */
+function ThreadLink({ thread, live, partial }: { thread: ThreadInfo; live: boolean; partial: string | undefined }) {
+  const open = useUi((s) => s.detailOpen && s.detailTab === "thread" && s.threadRunId === thread.runId);
+  const openThread = useUi((s) => s.openThread);
+  const closeThread = useUi((s) => s.closeThread);
+  const counts = threadCounts(thread.updates, thread.tools);
+  const preview = live ? (partial ? lastLine(partial) : thread.preview) : null;
+  return (
+    <button type="button" className={`fv-thread-link${open ? " is-open" : ""}${live ? " fv-thread-link--live" : ""}`}
+      aria-expanded={open} aria-label={`${open ? "Close" : "Open"} thread${counts ? `, ${counts}` : ""}`}
+      onClick={() => (open ? closeThread() : openThread(thread.runId))}>
+      <MessagesSquare />
+      <span className="fv-thread-count">{counts || "Thread"}</span>
+      {thread.errors ? <span className="fv-chip fv-chip--failed">{thread.errors} err</span> : null}
+      {preview ? <span className="fv-thread-preview" title={preview}>{preview}</span>
+        : <span className="fv-thread-cta">{open ? "Hide thread" : "View thread"}</span>}
+      <ChevronRight className="fv-thread-chevron" />
+    </button>
   );
 }
 
@@ -274,7 +301,7 @@ function ToolList({ tools, live, cwd }: { tools: ToolEntry[]; live: boolean; cwd
   );
 }
 
-function ToolRow({ entry, cwd, child }: { entry: ToolEntry; cwd: string; child?: boolean }) {
+export function ToolRow({ entry, cwd, child }: { entry: ToolEntry; cwd: string; child?: boolean }) {
   const [open, setOpen] = useState(false);
   const call: ToolCallPayload = entry.call.payload;
   const result: ToolResultPayload | undefined = entry.result?.payload;

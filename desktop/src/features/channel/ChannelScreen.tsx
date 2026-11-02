@@ -24,6 +24,7 @@ import { DetailPanel } from "./DetailPanel";
 import { EmptyChannel } from "./EmptyChannel";
 import { RenameDialog } from "./RenameDialog";
 import { FocusModeToggle } from "./FocusModeToggle";
+import { ThreadPanel } from "./ThreadPanel";
 import { Timeline } from "./Timeline";
 import type { ReplyDraft } from "./ReplyQuote";
 
@@ -36,6 +37,7 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
   const me = useWorkspace((s) => s.me);
   const detailOpen = useUi((s) => s.detailOpen);
   const detailTab = useUi((s) => s.detailTab);
+  const threadRunId = useUi((s) => s.threadRunId);
   const pane = useRef<HTMLElement>(null);
   const composerArea = useRef<HTMLDivElement>(null);
   const [reply, setReply] = useState<ReplyDraft | null>(() => replyDrafts.get(channelId) ?? null);
@@ -133,7 +135,9 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
           )}
         </div>
       </section>
-      {detailOpen && (!isDm || detailTab === "artefacts") ? <DetailPanel channel={channel} members={members} /> : null}
+      {!detailOpen ? null : detailTab === "thread" ? (
+        threadRunId ? <ThreadPanel key={threadRunId} runId={threadRunId} ctx={ctx} /> : null
+      ) : !isDm || detailTab === "artefacts" ? <DetailPanel channel={channel} members={members} /> : null}
     </div>
   );
 }

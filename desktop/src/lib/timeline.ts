@@ -45,7 +45,25 @@ export interface RunBlock {
   live: boolean;
   status: RunStatus | null;
   cont: boolean;
+  /** Set on the one segment that stands for a threaded run; its progress lives in the thread. */
+  thread: ThreadInfo | null;
 }
+
+/** What the channel shows of a run whose progress messages and tools sit in a thread. */
+export interface ThreadInfo {
+  runId: string;
+  /** Progress messages in the thread, not counting the final reply. */
+  updates: number;
+  tools: number;
+  errors: number;
+  /** The latest thread item, one line, for a live run. */
+  preview: string | null;
+}
+
+/** One entry of a run's thread, in log order: a message or a run of consecutive tools. */
+export type ThreadItem =
+  | { type: "message"; key: string; event: WorkspaceEvent<MessagePayload>; final: boolean }
+  | { type: "tools"; key: string; tools: ToolEntry[] };
 
 export interface RoutingBlock {
   type: "routing";
@@ -80,6 +98,7 @@ export interface RunState {
 }
 
 const ACTIVE: ReadonlySet<RunStatus> = new Set(["queued", "starting", "running"]);
+const TERMINAL: ReadonlySet<RunStatus> = new Set(["completed", "failed", "cancelled"]);
 const NOTICE_KINDS = new Set([
   "member_added", "member_removed", "cwd_changed", "channel_changed", "delivery_cancelled", "system",
   "ownership_changed", "agent_transfer",
@@ -116,6 +135,8 @@ export function buildTimeline(
   const open = new Map<string, RunBlock>();
   const toolsById = new Map<string, ToolEntry>();
   const lastSegment = new Map<string, RunBlock>();
+  const segments = new Map<string, RunBlock[]>();
+  const terminal = new Map<string, RunStatusPayload>();
 
   const closeSegments = () => open.clear();
 
@@ -136,11 +157,16 @@ export function buildTimeline(
         live: false,
         status: null,
         cont: false,
+        thread: null,
       };
       open.set(key, block);
       blocks.push(block);
     }
-    if (event.run_id) lastSegment.set(event.run_id, block);
+    if (event.run_id) {
+      lastSegment.set(event.run_id, block);
+      const list = segments.get(event.run_id) ?? [];
+      if (!list.includes(block)) segments.set(event.run_id, [...list, block]);
+    }
     return block;
   };
 
@@ -188,6 +214,7 @@ export function buildTimeline(
       }
       case "run_status": {
         const payload = event.payload as unknown as RunStatusPayload;
+        if (event.run_id && TERMINAL.has(payload.status)) terminal.set(event.run_id, payload);
         if (payload.status === "failed" || payload.status === "cancelled") {
           if (payload.status === "failed" && event.run_id) dropEchoedFailure(lastSegment.get(event.run_id), payload);
           blocks.push({ type: "run_end", key: `end:${event.seq}`, event: as<RunStatusPayload>(event) });
@@ -227,8 +254,16 @@ export function buildTimeline(
     block.status = run?.status ?? null;
     block.live = run ? ACTIVE.has(run.status) : false;
   }
+  for (const [runId, list] of segments) {
+    const last = lastSegment.get(runId)!;
+    const end = terminal.get(runId);
+    // Live runs and runs whose end names a final reply keep their progress in a thread.
+    // Older runs logged without `final_seq` stay inline, since nothing says which reply is final.
+    if (last.live || (end !== undefined && end.final_seq !== undefined)) threadRun(runId, list, last, end?.final_seq ?? null);
+  }
   const visible = blocks.filter((block) =>
-    block.type !== "run" || block.live || block.messages.length > 0 || block.tools.length > 0 || block.toolSummary !== null);
+    block.type !== "run" || block.live || block.messages.length > 0 || block.tools.length > 0
+      || block.toolSummary !== null || block.thread !== null);
 
   // Consecutive blocks from the same speaker drop the header.
   for (let index = 1; index < visible.length; index++) {
@@ -239,6 +274,104 @@ export function buildTimeline(
         && previous.runId === block.runId) block.cont = true;
   }
   return visible;
+}
+
+/**
+ * Folds a run into one channel block: the final reply (if any) stays in the
+ * channel, and progress messages and tools move to the run's thread.
+ */
+function threadRun(runId: string, list: RunBlock[], last: RunBlock, finalSeq: number | null) {
+  const messages = list.flatMap((segment) => segment.messages);
+  const tools = list.flatMap((segment) => segment.tools);
+  const summary = list.map((segment) => segment.toolSummary).find((value) => value !== null) ?? null;
+  const final = finalSeq === null ? undefined : messages.find((message) => message.seq === finalSeq);
+  const anchor = final ? list.find((segment) => segment.messages.includes(final))! : last;
+  for (const segment of list) {
+    segment.messages = [];
+    segment.tools = [];
+    segment.toolSummary = null;
+  }
+  anchor.messages = final ? [final] : [];
+  anchor.toolSummary = summary;
+  anchor.live = last.live;
+  anchor.status = last.status;
+  const progress = messages.filter((message) => message !== final);
+  const latest = [
+    ...progress.map((message) => ({ seq: message.seq, text: firstLine(message.payload.text) })),
+    ...tools.map((entry) => ({ seq: entry.call.seq, text: toolPreview(entry.call.payload) })),
+  ].sort((a, b) => a.seq - b.seq).at(-1);
+  if (progress.length > 0 || tools.length > 0 || anchor.live) {
+    anchor.thread = {
+      runId,
+      updates: progress.length,
+      tools: tools.length,
+      errors: tools.filter((entry) => entry.result?.payload.is_error).length,
+      preview: latest?.text ?? null,
+    };
+  }
+}
+
+/** A run's thread: its messages and tools in log order, consecutive tools grouped. */
+export function buildThread(events: WorkspaceEvent[], runId: string): { items: ThreadItem[]; agentId: string | null; finalSeq: number | null } {
+  const items: ThreadItem[] = [];
+  const toolsById = new Map<string, ToolEntry>();
+  let agentId: string | null = null;
+  let finalSeq: number | null = null;
+  for (const event of events) {
+    if (event.run_id !== runId) continue;
+    if (event.kind === "message" && event.author_kind === "agent") {
+      agentId = event.author_id;
+      items.push({ type: "message", key: `m:${event.seq}`, event: as<MessagePayload>(event), final: false });
+    } else if (event.kind === "tool_call" || event.kind === "tool_result") {
+      agentId = event.author_id;
+      const id = (event.payload as unknown as ToolCallPayload).tool_call_id;
+      const existing = id ? toolsById.get(id) : undefined;
+      if (event.kind === "tool_result" && existing) {
+        existing.result = as<ToolResultPayload>(event);
+        continue;
+      }
+      const entry: ToolEntry = event.kind === "tool_call"
+        ? { call: as<ToolCallPayload>(event), result: null }
+        : { call: syntheticCall(event), result: as<ToolResultPayload>(event) };
+      if (id && event.kind === "tool_call") toolsById.set(id, entry);
+      const previous = items.at(-1);
+      if (previous?.type === "tools") previous.tools.push(entry);
+      else items.push({ type: "tools", key: `t:${event.seq}`, tools: [entry] });
+    } else if (event.kind === "run_status") {
+      const payload = event.payload as unknown as RunStatusPayload;
+      agentId ??= payload.agent_id;
+      if (TERMINAL.has(payload.status) && payload.final_seq != null) finalSeq = payload.final_seq;
+    }
+  }
+  for (const item of items) if (item.type === "message" && item.event.seq === finalSeq) item.final = true;
+  return { items, agentId, finalSeq };
+}
+
+/** Whether a run is still queued or working. */
+export function runIsActive(status: RunStatus | undefined): boolean {
+  return status !== undefined && ACTIVE.has(status);
+}
+
+/** "3 updates · 12 tools", leaving out a zero part. */
+export function threadCounts(updates: number, tools: number): string {
+  const parts = [
+    updates ? `${updates} ${updates === 1 ? "update" : "updates"}` : "",
+    tools ? `${tools} ${tools === 1 ? "tool" : "tools"}` : "",
+  ].filter(Boolean);
+  return parts.join(" · ");
+}
+
+/** The last non-empty line of streaming text, for a one-line preview. */
+export function lastLine(text: string): string {
+  return text.trim().split("\n").reverse().find((line) => line.trim())?.trim() ?? "";
+}
+
+function firstLine(text: string): string {
+  return text.trim().split("\n").find((line) => line.trim())?.trim() ?? "";
+}
+
+function toolPreview(call: ToolCallPayload): string {
+  return call.summary ? `${toolName(call)} · ${call.summary}` : toolName(call);
 }
 
 function isHandoffToggle(event: WorkspaceEvent): boolean {

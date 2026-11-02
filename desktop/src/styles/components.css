@@ -1373,3 +1373,70 @@ button.fv-tool:hover {
     visibility: visible;
   }
 }
+
+/* Run threads -------------------------------------------------------------------- */
+
+/* The channel's handle on a threaded run: counts, then the latest step while live. */
+.fv-thread-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-200);
+  max-width: min(var(--measure), 100%);
+  min-height: var(--size-control-sm);
+  margin-top: var(--space-200);
+  padding: var(--space-100) var(--space-250) var(--space-100) var(--space-200);
+  border: 1px solid var(--stroke-1);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+  font: var(--type-meta);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fv-thread-link:hover {
+  border-color: var(--stroke-2);
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.fv-thread-link.is-open {
+  border-color: var(--accent-soft-strong);
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+
+.fv-thread-link svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.fv-thread-count {
+  flex: none;
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.fv-thread-preview,
+.fv-thread-cta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+.fv-thread-link--live .fv-thread-preview {
+  font: var(--type-meta-mono);
+  color: var(--text-2);
+}
+
+.fv-thread-chevron {
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+.fv-thread-link.is-open .fv-thread-chevron {
+  transform: rotate(180deg);
+}

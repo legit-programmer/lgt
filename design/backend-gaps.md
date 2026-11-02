@@ -52,6 +52,10 @@ The design's live tool row has a × button. No endpoint stops one tool call whil
 - `POST /runs/{run_id}/tools/{tool_call_id}/cancel`;
 - a `tool_interrupt` capability.
 
+### D7. Which message is a run's final reply (in progress, delegated to astra)
+
+Run threads (see `kb/topics/desktop/timeline-model.md`) keep the final reply in the channel and move progress messages and tools into the run's thread. Only the backend knows which message is final: Codex labels `commentary`/`final_answer`, Claude reports its final text at the end, and Focus off already picks it in `Orchestrator._finish`. Needed: `final_seq: int | null` on every terminal `run_status` payload. It's the seq of the final reply, or `null` when there is none (and for `failed`/`cancelled`). Until it ships, a run is threaded while live, and once finished it falls back to showing all its messages inline.
+
 ### Note: attachment media and the origin policy
 
 `<img>` and download navigations send no `Origin` header, so the backend rejects them as cross-site from `http://tauri.localhost` or a dev origin. The UI fetches thumbnails and downloads with CORS from its allowed origin and displays them as blob URLs. This uses the existing endpoints as documented. The client now sends the daemon token on these fetches. Short-lived signed attachment URLs would let the webview stream large files without buffering them in memory.

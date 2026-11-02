@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { ArrowDown } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
 import { buildTimeline, sortedEvents, type Block } from "../../lib/timeline";
 import { useWorkspace } from "../../store/workspace";
@@ -25,6 +26,10 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
   const content = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const lastRead = useRef(0);
+  // The newest seq when the reader scrolled away from the bottom; null while pinned.
+  const [awayAt, setAwayAt] = useState<number | null>(null);
+  // Until this time, scroll events come from our own smooth jump and don't count as scrolling away.
+  const jumpingUntil = useRef(0);
 
   const events = useMemo(() => (timeline ? sortedEvents(timeline.events) : []), [timeline]);
   const blocks = useMemo(() => buildTimeline(events, runs, queue), [events, runs, queue]);
@@ -41,6 +46,12 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
     observer.observe(inner);
     return () => observer.disconnect();
   }, [anchorSeq]);
+
+  // A different channel starts at its newest message.
+  useEffect(() => {
+    pinned.current = true;
+    setAwayAt(null);
+  }, [channelId]);
 
   // Jump to a search anchor once it is loaded.
   useEffect(() => {
@@ -66,8 +77,20 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
   const onScroll = () => {
     const element = scroller.current;
     if (!element) return;
-    pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM;
+    const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM;
+    if (!atBottom && Date.now() < jumpingUntil.current) return;
+    pinned.current = atBottom;
+    if (atBottom !== (awayAt === null)) setAwayAt(atBottom ? null : latestSeq);
     if (element.scrollTop < 200 && timeline?.hasOlder && !timeline.loading) void loadOlder(channelId);
+  };
+
+  const jumpToLatest = () => {
+    const element = scroller.current;
+    if (!element) return;
+    pinned.current = true;
+    setAwayAt(null);
+    jumpingUntil.current = Date.now() + 800;
+    element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
   };
 
   if (timeline && !timeline.loading && events.length === 0) {
@@ -86,6 +109,14 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
         ) : null}
         {blocks.map((block) => <BlockView key={block.key} block={block} ctx={ctx} />)}
       </div>
+      {awayAt !== null ? (
+        <div className="timeline-jump">
+          <button type="button" className={`fv-btn fv-btn--sm timeline-jump-btn${latestSeq > awayAt ? " has-new" : ""}`}
+            onClick={jumpToLatest}>
+            <ArrowDown /> {latestSeq > awayAt ? "New activity" : "Jump to latest"}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

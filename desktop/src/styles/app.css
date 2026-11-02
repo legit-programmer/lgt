@@ -2026,3 +2026,108 @@ html.is-scanning body > :not(.scan-overlay) {
   .detail.detail--artefacts { position: static; width: 100%; flex-basis: 100%; }
   .artefact-markdown { padding: var(--space-400); }
 }
+
+/* Run thread panel ---------------------------------------------------------------- */
+
+.thread-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-200);
+  min-width: 0;
+}
+
+.thread-head-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+
+.thread-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-300);
+  padding: var(--space-200) var(--space-400);
+  border-bottom: 1px solid var(--stroke-1);
+}
+
+.thread-body {
+  scrollbar-color: transparent transparent;
+}
+
+.thread-body:hover,
+.thread-body:focus-within {
+  scrollbar-color: var(--stroke-2) transparent;
+}
+
+.thread-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-300);
+}
+
+.thread-msg {
+  display: grid;
+  gap: var(--space-150);
+}
+
+.thread-msg .fv-msg-body {
+  font-size: 14px;
+}
+
+.thread-msg-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-200);
+}
+
+.thread-avatar {
+  width: 18px;
+  height: 18px;
+}
+
+/* The final reply also sits in the channel; here it closes the thread, set apart by a rule. */
+.thread-msg--final {
+  padding-top: var(--space-300);
+  border-top: 1px solid var(--stroke-1);
+}
+
+/* The panel is too narrow for the Reply gutter: text takes the full width, and replies start from the channel. */
+.thread-msg .fv-message-text,
+.thread-msg .fv-reply-message > .fv-reply-quote,
+.thread-msg .partial-text {
+  max-width: 100%;
+}
+
+.thread-msg .fv-reply-actions {
+  display: none;
+}
+
+.thread-tools {
+  max-width: 100%;
+  margin-top: 0;
+}
+
+/* Jump to latest floats above the composer without taking room in the scroll. */
+.timeline-jump {
+  position: sticky;
+  bottom: calc(var(--composer-h, 0px) + var(--space-300));
+  display: flex;
+  justify-content: center;
+  height: 0;
+  overflow: visible;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.timeline-jump-btn {
+  transform: translateY(-100%);
+  pointer-events: auto;
+  box-shadow: var(--shadow-overlay);
+}
+
+.timeline-jump-btn.has-new {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
+}

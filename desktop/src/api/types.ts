@@ -397,6 +397,11 @@ export interface RunStatusPayload {
   duration_ms: number | null;
   error?: RunError;
   text?: string;
+  /**
+   * Terminal statuses only: seq of the run's final reply, or null when it has none.
+   * Absent on runs logged before threads; those keep every message in the channel.
+   */
+  final_seq?: number | null;
 }
 
 export interface RoutingPayload {
