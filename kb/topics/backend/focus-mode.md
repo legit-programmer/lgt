@@ -3,7 +3,7 @@ id: 20261025-focus-mode
 title: Focus mode
 tags: [backend, desktop, context, runs, ui]
 created: 2026-10-25
-updated: 2026-10-25
+updated: 2026-11-02
 related: [20261008-context-and-sessions, 20261008-run-lifecycle, 20261008-harness-adapters, 20261008-screens, 20261008-timeline-model, 20261008-event-store, 20261021-artefacts]
 summary: Per-channel and DM Focus controls determine streaming, retained history, final-reply selection and native session reuse.
 ---
@@ -25,6 +25,10 @@ summary: Per-channel and DM Focus controls determine streaming, retained history
 Codex forwards its message `phase` (`commentary` or `final_answer`). Claude supplies terminal `result` text as normalized `run_finished.final_message`. Gemini supplies text from after its last tool activity. Custom messages can optionally declare a phase; legacy messages use the last completed message after the final tool activity. Authoritative terminal text supersedes any candidate reply, including an empty terminal reply. Streaming adapters wait for a successful process exit before reporting completion.
 
 Quiet turns always rebuild cold from the retained channel log and valid checkpoint. Successful quiet sessions are saved dirty and cannot be resumed after switching back on. Native session validation also rejects focus-setting changes since the previous turn. This prevents CLI-internal intermediate text and raw tools from reentering later context. Native CLIs may keep their own diagnostic/session artifacts; LGT does not reuse that history for quiet turns. A prompt `<response_mode>` asks for autonomous work, final results or necessary questions, with no progress narration.
+
+## Final reply event contract
+
+Terminal `run_status` events written by `Orchestrator._finish` always include `final_seq: int | null`. For completed Focus-on runs, it identifies the last committed agent message unless its phase is `commentary`. Unlabelled messages qualify. For completed Focus-off runs, it identifies the final message committed at completion. Runs with no final reply, failed runs, and cancelled runs use `null`. Non-terminal statuses omit the field. Older events without the field retain inline rendering.
 
 ## Client
 

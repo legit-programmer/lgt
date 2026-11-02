@@ -52,9 +52,11 @@ The design's live tool row has a × button. No endpoint stops one tool call whil
 - `POST /runs/{run_id}/tools/{tool_call_id}/cancel`;
 - a `tool_interrupt` capability.
 
-### D7. Which message is a run's final reply (in progress, delegated to astra)
+### D7. Which message is a run's final reply (implemented)
 
-Run threads (see `kb/topics/desktop/timeline-model.md`) keep the final reply in the channel and move progress messages and tools into the run's thread. Only the backend knows which message is final: Codex labels `commentary`/`final_answer`, Claude reports its final text at the end, and Focus off already picks it in `Orchestrator._finish`. Needed: `final_seq: int | null` on every terminal `run_status` payload. It's the seq of the final reply, or `null` when there is none (and for `failed`/`cancelled`). Until it ships, a run is threaded while live, and once finished it falls back to showing all its messages inline.
+Terminal `run_status` events written by `Orchestrator._finish` always include `final_seq: int | null`. For completed Focus-on runs, it identifies the last committed agent message unless its phase is `commentary`. Unlabelled messages qualify. For completed Focus-off runs, it identifies the final message committed at completion. Runs with no final reply, failed runs, and cancelled runs use `null`. Non-terminal statuses omit the field. Older events without the field retain inline rendering.
+
+This enables completed run threads while keeping the final reply in the channel. The backend must restart to emit the new field; existing events remain unchanged.
 
 ### Note: attachment media and the origin policy
 

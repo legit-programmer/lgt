@@ -49,6 +49,36 @@ async def finish(store, runner, text="done"):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("focus", [False, True])
+@pytest.mark.parametrize("case", ["final_answer", "unlabelled", "commentary", "empty", "terminal", "failed", "cancelled"])
+async def test_terminal_status_identifies_final_reply(workspace, focus, case):
+    orch, store, factory, cid = workspace
+    await orch.patch_channel(cid, focus_mode=focus)
+    runner = await start(orch, factory, cid)
+    run_id = runner.turn.run.run_id
+    if case != "empty":
+        runner.emit("message", text="earlier reply", phase="final_answer")
+        phase = {"phase": case} if case in {"final_answer", "commentary"} else {}
+        runner.emit("message", text="last reply", **phase)
+    terminal = {"final_message": {"text": "authoritative reply"}} if case == "terminal" else {}
+    status = case if case in {"failed", "cancelled"} else "completed"
+    runner.emit("run_finished", ok=status == "completed", cancelled=status == "cancelled", **terminal)
+    await eventually(lambda: store.get_run(run_id).status == status)
+    events = [e for e in store.events(cid) if e.run_id == run_id]
+    statuses = [e for e in events if e.kind == "run_status"]
+    assert all("final_seq" not in e.payload for e in statuses[:-1])
+    final_seq = statuses[-1].payload["final_seq"]
+    if case in {"commentary", "empty", "failed", "cancelled"}:
+        assert final_seq is None
+    else:
+        reply = store.get_event(cid, final_seq)
+        assert reply.kind == "message" and reply.author_kind == "agent"
+        assert reply.run_id == run_id
+        assert reply.payload["text"] == ("authoritative reply" if case == "terminal" and not focus else "last reply")
+    assert run_id not in orch._last_messages
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["channel", "dm"])
 async def test_quiet_output_is_never_logged_streamed_replayed_or_given_to_next_turn(workspace, kind):
     orch, store, factory, cid = workspace

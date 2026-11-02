@@ -95,6 +95,7 @@ class Orchestrator:
         # Quiet runs keep only the latest possible final reply and tool counts
         # in memory. Raw tools and intermediate text never reach the event log.
         self._pending_messages: dict[str, dict[str, Any]] = {}
+        self._last_messages: dict[str, tuple[int, str | None]] = {}
         self._tool_counts: dict[str, Counter[str]] = defaultdict(Counter)
         self._cancelled: set[str] = set()
         self._published_queues: dict[str, list[dict[str, Any]]] = {}
@@ -1291,6 +1292,8 @@ class Orchestrator:
                                if not permitted else {}),
                         }, chain_id=event.chain_id, hop=hop))
         self._publish(event)
+        if output.kind == "message":
+            self._last_messages[run.run_id] = (event.seq, payload.get("phase"))
         if payload.get("artefact"):
             self.bus.publish({"type": "artefact_open", "channel_id": run.channel_id,
                               "artefact": payload["artefact"]})
@@ -1360,6 +1363,11 @@ class Orchestrator:
             final = final_message if final_message is not None else pending
             if final and final.get("text", "").strip():
                 self._append_output(turn, NormalizedEvent("message", final))
+        last_message = self._last_messages.pop(run.run_id, None)
+        final_seq = None
+        if status == "completed" and last_message is not None:
+            if not turn.channel.focus_mode or last_message[1] != "commentary":
+                final_seq = last_message[0]
         ended = utc_now()
         elapsed = duration_ms(run.started_at, ended)
         error = normalize_error(error, exit_code) if status in {"failed", "cancelled"} else None
@@ -1367,6 +1375,7 @@ class Orchestrator:
             self.store.update_run(run.run_id, status=status, error=error,
                                   exit_code=exit_code, ended_at=ended, duration_ms=elapsed)
             payload = self._run_payload(self.store.get_run(run.run_id))
+            payload["final_seq"] = final_seq
             if trigger.payload.get("skill"):
                 payload["skill"] = trigger.payload["skill"]
             if status == "failed":

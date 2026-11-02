@@ -5,7 +5,7 @@ The Python package in `lgt/`: storage, orchestration, harness adapters, and the 
 - [Runtime and configuration](runtime-and-config.md) — startup sequence, settings, data directory.
 - [Event store](event-store.md) — schema, append-only log, event kinds, triggers, migrations, search.
 - [Dispatch and queue](dispatch-and-queue.md) — mailboxes, queue states, coalescing, dispatch.
-- [Run lifecycle](run-lifecycle.md) — statuses, output handling, cancellation, errors, orphan recovery.
+- [Run lifecycle](run-lifecycle.md) — statuses, final-reply seqs, output handling, cancellation, errors, orphan recovery.
 - [Context and sessions](context-and-sessions.md) — prompt rendering, resume or cold, checkpoints.
 - [Focus mode](focus-mode.md) — per-channel/DM streaming, final replies, retained tool summaries and native session reuse.
 - [Message replies](message-replies.md) — text-only quotes, selected text, author routing and composer drafts.

@@ -205,6 +205,8 @@ Channels also persist `primary_agent_id` (nullable), `ownership_version` (monoto
 
 Activity kinds are `tool`, `writing`, and `working`. Focus-off runs report generic `working` activity without tool details.
 
+Terminal `run_status` events written by `Orchestrator._finish` always include `final_seq: int | null`. For completed Focus-on runs, it identifies the last committed agent message unless its phase is `commentary`. Unlabelled messages qualify. For completed Focus-off runs, it identifies the final message committed at completion. Runs with no final reply, failed runs, and cancelled runs use `null`. Non-terminal statuses omit the field. Older events without the field retain inline rendering.
+
 Tool calls contain `tool_call_id`, normalized `tool`, `label`, `summary`, and `input`. Results contain `tool_call_id`, `is_error`, `exit_code`, `duration_ms`, `bytes`, `lines`, `truncated`, and `output`. Byte and line counts describe the full output before truncation.
 
 Focus-off runs append one `tool_summary` at termination when tools were used: `{"author_handle":"coder","tools":{"bash":1,"read":2},"total":3}`. It has the run ID and agent author. It contains names/counts only, with no arguments, outputs, or expandable tool records. Context rendering uses the same condensed tool line as Focus-on history.
