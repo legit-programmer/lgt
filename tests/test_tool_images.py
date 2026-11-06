@@ -161,3 +161,23 @@ async def test_tool_result_images_over_the_size_limit_are_counted_not_kept(works
     event = next(e for e in store.events(cid) if e.kind == "tool_result")
     assert event.payload["images"] == [] and event.payload["images_omitted"] == 1
     runner.finish()
+
+
+def test_tool_result_lifts_codex_generated_images():
+    item = {"id": "ig", "type": "imageGeneration", "status": "completed", "revisedPrompt": "a store icon",
+            "result": B64_PNG, "savedPath": None}
+    event = tool_result("ig", item, 10_000)
+    assert event.data["images"] == [{"media_type": "image/png", "data": PNG}]
+    assert B64_PNG not in event.data["output"] and "a store icon" in event.data["output"]
+
+
+def test_host_shrinks_a_generated_image_line_keeping_the_item_shape(monkeypatch, tmp_path):
+    big = b"\x89PNG\r\n\x1a\n" + os.urandom(6000)
+    notification = {"method": "item/completed", "params": {"item": {
+        "id": "ig", "type": "imageGeneration", "status": "completed",
+        "result": base64.b64encode(big).decode()}}}
+    forwarded = _pump(monkeypatch, json.dumps(notification).encode() + b"\n", 1000, 20_000, tmp_path)
+    item = json.loads(forwarded)["params"]["item"]
+    assert item["type"] == "imageGeneration" and item["status"] == "completed"
+    spooled, = tmp_path.glob("*.png")
+    assert item["result"] == f"lgt-spool:{spooled.name}" and spooled.read_bytes() == big

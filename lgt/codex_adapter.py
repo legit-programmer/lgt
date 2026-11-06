@@ -333,7 +333,11 @@ class CodexAppServerRunner:
                             call_id = item.get("id")
                             if call_id not in seen_calls:
                                 yield tool_call(call_id, kind, _tool_input(item))
-                            raw = item.get("aggregatedOutput", item.get("result", item))
+                            # A generated image's `result` is bare base64; keep the item
+                            # so tool_result can find it (and show the revised prompt).
+                            raw = (_tool_input(item) | {key: item.get(key) for key in ("result", "revisedPrompt", "savedPath")}
+                                   if kind == "imageGeneration"
+                                   else item.get("aggregatedOutput", item.get("result", item)))
                             status = _value(item.get("status", ""))
                             yield tool_result(call_id, raw, self.tool_output_cap,
                                 image_dir=self._spool_dir(turn.run.run_id),

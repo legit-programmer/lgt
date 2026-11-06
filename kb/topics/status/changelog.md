@@ -17,6 +17,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 ## 2026-11-07
 
 - Show images returned by tools (MCP screenshots and the like) as thumbnails under the tool row, with a full-size viewer. They are stored as attachments of the `tool_result` event. Codex no longer fails with `Invalid JSON-RPC line` when a screenshot makes an app-server line exceed `ndjson_line_limit`: `sdk_host.py` spools the line and lifts its images out. Run failure messages are cut to 500 characters.
+- Treat Codex's generated images (`imageGeneration` items, whose `result` is bare base64) as tool images too. An image-generation run no longer fails with `Codex process closed stdout … SDK host failed: 2`, and the picture shows under the tool row.
 
 ## 2026-11-02
 

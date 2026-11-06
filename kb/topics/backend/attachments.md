@@ -21,7 +21,7 @@ summary: Upload storage outside channel directories, size and quota limits, rete
 
 ## Tool images
 
-Images a tool returns (screenshots, renders) become attachments too. `streaming_adapter.tool_result` uses `lgt/tool_images.py` to lift base64 image blocks out of a result: MCP, Anthropic, and JSON documents nested in text blocks, as the Roblox Studio MCP server sends them. It leaves an `[image: …]` line in the output and passes the bytes along as `images`. `Orchestrator._tool_images` writes them under `attachment_dir` within `attachment_max_bytes` and the channel quota. `_append_output` stores each one with `message_seq` set to the `tool_result` event, in the same transaction. The payload then carries their summaries, and `images_omitted` counts any that didn't fit. They are bound from the start, so retention never removes them.
+Images a tool returns (screenshots, renders) become attachments too. `streaming_adapter.tool_result` uses `lgt/tool_images.py` to lift base64 image blocks out of a result: MCP, Anthropic, JSON documents nested in text blocks (as the Roblox Studio MCP server sends them), and the bare base64 `result` of a Codex `imageGeneration` item. For that item only the `result` field changes, because the SDK parses the item by its type. It leaves an `[image: …]` line in the output and passes the bytes along as `images`. `Orchestrator._tool_images` writes them under `attachment_dir` within `attachment_max_bytes` and the channel quota. `_append_output` stores each one with `message_seq` set to the `tool_result` event, in the same transaction. The payload then carries their summaries, and `images_omitted` counts any that didn't fit. They are bound from the start, so retention never removes them.
 
 ## Serving
 

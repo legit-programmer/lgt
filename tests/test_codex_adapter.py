@@ -328,12 +328,13 @@ async def test_sdk_interrupt_marks_cancelled(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_sdk_host_spools_screenshot_lines_into_tool_images(tmp_path, monkeypatch):
+@pytest.mark.parametrize("prompt", ["screenshot", "imagegen"])
+async def test_sdk_host_spools_image_lines_into_tool_images(tmp_path, monkeypatch, prompt):
     from lgt import sdk_host
 
     fixture = Path(__file__).with_name("fake_codex_sdk_server.py")
     monkeypatch.setenv("CODEX_FAKE_TRACE", str(tmp_path / "requests.jsonl"))
-    turn = replace(sample_turn(tmp_path), prompt="screenshot")
+    turn = replace(sample_turn(tmp_path), prompt=prompt)
     runner = CodexAppServerRunner(
         tool_output_cap=1000, line_limit=4096, cancel_grace_seconds=0.2,
         log_dir=tmp_path, image_max_bytes=100_000,

@@ -70,6 +70,13 @@ def replace_images(value: Any, replace: Callable[[str], Any]) -> tuple[Any, bool
         encoded = _encoded(value)
         if encoded is not None:
             return replace(encoded), True
+        if value.get("type") == "imageGeneration" and isinstance(value.get("result"), str) and value["result"]:
+            # Codex image generation keeps the picture as a bare base64 string in
+            # a typed item, so only that field changes: to the spool marker, or
+            # to the placeholder's text.
+            block = replace(value["result"])
+            text = block.get("data") if block.get("type") == "image" else block.get("text", "")
+            return {**value, "result": text}, True
         changed = False
         result = {}
         for key, item in value.items():
