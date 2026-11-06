@@ -23,6 +23,7 @@ import { reportError, useWorkspace, type RunInfo } from "../../store/workspace";
 import { replySelection } from "../../lib/reply-selection";
 import { ReplyQuoteView } from "./ReplyQuote";
 import { SkillRecovery } from "./SkillRecovery";
+import { ToolImages } from "./ToolImages";
 
 export interface BlockContext {
   channelId: string;
@@ -325,6 +326,9 @@ export function ToolRow({ entry, cwd, child }: { entry: ToolEntry; cwd: string; 
           <span className="tool-result-line"><CornerDownLeft size={11} /> {relativePaths(firstLine, cwd)}</span>
           <span>{result?.lines !== undefined ? `${result.lines} lines · ` : ""}{bytes(result?.bytes)}</span>
         </div>
+      ) : null}
+      {result?.images?.length || result?.images_omitted ? (
+        <ToolImages images={result.images ?? []} omitted={result.images_omitted} />
       ) : null}
       {open ? (
         <pre className="fv-tool-output">

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import shutil
 import signal
 import sys
 from pathlib import Path
@@ -84,8 +85,10 @@ class CodexAppServerRunner:
         client_factory: Callable[[CodexConfig], AsyncCodex] = AsyncCodex,
         launch_args_override: tuple[str, ...] | None = None,
         codex_bin: str | None = None,
+        image_max_bytes: int | None = None,
     ) -> None:
         if (tool_output_cap <= 0 or line_limit <= 0 or cancel_grace_seconds < 0
+                or (image_max_bytes is not None and image_max_bytes <= 0)
                 or (startup_timeout_seconds is not None and startup_timeout_seconds <= 0)):
             raise ValueError("caps must be positive and cancellation grace nonnegative")
         self.tool_output_cap = tool_output_cap
@@ -96,6 +99,10 @@ class CodexAppServerRunner:
         self.client_factory = client_factory
         self.launch_args_override = launch_args_override
         self.codex_bin = codex_bin
+        # A line holding screenshots may be spooled up to two images' worth of
+        # base64 past the line limit; images themselves are bounded later as
+        # attachments (attachment_max_bytes).
+        self.spool_limit = line_limit + 2 * (image_max_bytes or 0)
         self._client: AsyncCodex | None = None
         self._turn_handle: Any = None
         self._cancelled = False
@@ -144,8 +151,13 @@ class CodexAppServerRunner:
         return (
             sys.executable, str(Path(__file__).with_name("sdk_host.py")),
             "--log", str(log_file), "--line-limit", str(self.line_limit),
+            "--spool-limit", str(self.spool_limit), "--spool-dir", str(self._spool_dir(run_id)),
             "--", binary, "app-server", "--listen", "stdio://",
         )
+
+    def _spool_dir(self, run_id: str) -> Path:
+        """Where sdk_host.py writes images lifted out of oversized lines for this run."""
+        return self.log_dir / f"{run_id}.images"
 
     def _pid(self) -> int | None:
         # The SDK has no public process identifier. This private read is pinned
@@ -324,6 +336,7 @@ class CodexAppServerRunner:
                             raw = item.get("aggregatedOutput", item.get("result", item))
                             status = _value(item.get("status", ""))
                             yield tool_result(call_id, raw, self.tool_output_cap,
+                                image_dir=self._spool_dir(turn.run.run_id),
                                 is_error=status in ("failed", "declined", "error"),
                                 exit_code=item.get("exitCode"), duration_ms=item.get("durationMs"))
                     elif method == "thread/tokenUsage/updated":
@@ -401,6 +414,8 @@ class CodexAppServerRunner:
             self._turn_handle = None
             self._finished.set()
             self._client = None
+            # Spooled images are copied into attachments as their results arrive.
+            shutil.rmtree(self._spool_dir(turn.run.run_id), ignore_errors=True)
         while not limits_queue.empty():
             yield NormalizedEvent("limits", {"snapshot": limits_queue.get_nowait()})
         if natural_exit_code is not None:

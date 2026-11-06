@@ -2,7 +2,14 @@
 
 This module forwards JSON-RPC unchanged. It bounds each stdout line before
 the SDK's unbounded readline sees it, records stderr, and owns the process
-tree. It deliberately does not parse or implement the app-server protocol.
+tree. It deliberately does not implement the app-server protocol.
+
+The one exception is a line over the limit. Tool results such as MCP
+screenshots carry base64 images that can exceed it. Such a line is spooled
+to disk (up to ``--spool-limit``), its images are written to ``--spool-dir``
+and replaced by ``lgt-spool:<file>`` markers, and the shrunken line is
+forwarded. The Codex adapter turns the markers back into images. Without
+``--spool-dir`` every line over the limit is refused, as before.
 """
 
 from __future__ import annotations
@@ -13,13 +20,16 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
+import uuid
 from pathlib import Path
 
 try:
-    from . import processes
+    from . import processes, tool_images
 except ImportError:  # Executed as an absolute script by the SDK.
     import processes
+    import tool_images
 
 
 def _write_all(fd: int, data: bytes) -> None:
@@ -53,29 +63,92 @@ def _stderr_pump(source, path: Path) -> None:
             log.write(data)
 
 
-def _stdout_pump(source, line_limit: int) -> None:
-    line_bytes = 0
-    while data := os.read(source.fileno(), 65536):
-        for section in data.split(b"\n")[:-1]:
-            line_bytes += len(section)
-            if line_bytes > line_limit:
-                raise ValueError(f"app-server output line exceeds {line_limit} bytes")
-            line_bytes = 0
-        line_bytes += len(data.rsplit(b"\n", 1)[-1])
-        if line_bytes > line_limit:
-            raise ValueError(f"app-server output line exceeds {line_limit} bytes")
-        _write_all(sys.stdout.fileno(), data)
+def _shrink(spool, line_limit: int, spool_dir: Path) -> bytes:
+    """Write an oversized line's images to files and return the line without them."""
+    spool.seek(0)
+    raw = spool.read()
+    try:
+        message = json.loads(raw)
+    except ValueError:
+        raise ValueError(f"app-server output line exceeds {line_limit} bytes") from None
+
+    def spool_image(encoded: str):
+        data = tool_images.decode(encoded, len(encoded))
+        if data is None:
+            return tool_images.placeholder(None, None)
+        media_type = tool_images.sniff(data)
+        name = f"{uuid.uuid4().hex}.{tool_images.EXTENSIONS[media_type]}"
+        (spool_dir / name).write_bytes(data)
+        return {"type": "image", "mimeType": media_type, "data": tool_images.SPOOL_PREFIX + name}
+
+    message, changed = tool_images.replace_images(message, spool_image)
+    line = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if not changed or len(line) > line_limit:
+        raise ValueError(f"app-server output line exceeds {line_limit} bytes"
+                         + (" after its images were removed" if changed else ""))
+    return line + b"\n"
+
+
+def _stdout_pump(source, line_limit: int, spool_limit: int, spool_dir: Path | None) -> None:
+    """Forward stdout by line. A line over ``line_limit`` must fit once its images are removed."""
+    line = bytearray()
+    spool = None
+    spooled = 0
+    try:
+        while data := os.read(source.fileno(), 65536):
+            out = bytearray()
+            start = 0
+            while start < len(data):
+                newline = data.find(b"\n", start)
+                end = len(data) if newline < 0 else newline + 1
+                piece = data[start:end]
+                start = end
+                body = len(piece) - (1 if newline >= 0 else 0)
+                if spool is None and len(line) + body <= line_limit:
+                    line += piece
+                else:
+                    if spool is None:
+                        if spool_dir is None:
+                            raise ValueError(f"app-server output line exceeds {line_limit} bytes")
+                        spool_dir.mkdir(parents=True, exist_ok=True)
+                        spool = tempfile.TemporaryFile(dir=spool_dir)
+                        spool.write(line)
+                        spooled = len(line)
+                        line.clear()
+                    spool.write(piece)
+                    spooled += len(piece)
+                    if spooled > spool_limit:
+                        raise ValueError(f"app-server output line exceeds {spool_limit} bytes")
+                if newline >= 0:
+                    if spool is None:
+                        out += line
+                        line.clear()
+                    else:
+                        out += _shrink(spool, line_limit, spool_dir)
+                        spool.close()
+                        spool = None
+            if out:
+                _write_all(sys.stdout.fileno(), bytes(out))
+        if line:
+            # A last line without a newline is still forwarded, as before.
+            _write_all(sys.stdout.fileno(), bytes(line))
+    finally:
+        if spool is not None:
+            spool.close()
 
 
 def _main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--log", required=True)
     parser.add_argument("--line-limit", required=True, type=int)
+    parser.add_argument("--spool-limit", type=int)
+    parser.add_argument("--spool-dir")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
-    if args.line_limit <= 0 or not command:
-        parser.error("positive line limit and command required")
+    spool_limit = args.line_limit if args.spool_limit is None else args.spool_limit
+    if args.line_limit <= 0 or spool_limit < args.line_limit or not command:
+        parser.error("positive line limit, a spool limit at least as large, and command required")
     log_path = Path(args.log)
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -143,7 +216,8 @@ def _main() -> int:
     stderr_thread.start()
     failed = False
     try:
-        _stdout_pump(proc.stdout, args.line_limit)
+        _stdout_pump(proc.stdout, args.line_limit, spool_limit,
+                     Path(args.spool_dir) if args.spool_dir else None)
     except (ValueError, BrokenPipeError) as error:
         failed = True
         with log_path.open("ab") as log:

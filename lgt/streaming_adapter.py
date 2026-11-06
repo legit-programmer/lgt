@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Any, AsyncIterator
 
+from . import tool_images
 from .models import NormalizedEvent, Turn
 from .processes import OversizedLine, ProcessTree, read_lines, spawn_command
 
@@ -56,12 +57,50 @@ def tool_call(call_id: Any, name: str, arguments: Any) -> NormalizedEvent:
 
 
 def tool_result(call_id: Any, value: Any, cap: int, *, is_error: bool = False,
-                exit_code: int | None = None, duration_ms: int | None = None) -> NormalizedEvent:
+                exit_code: int | None = None, duration_ms: int | None = None,
+                image_dir: Path | None = None) -> NormalizedEvent:
+    """A normalized tool result. Base64 images move to ``images`` as bytes.
+
+    The output text keeps an ``[image: …]`` line in each image's place. The
+    orchestrator stores the bytes as attachments (see ``tool_images``).
+    ``image_dir`` resolves the ``lgt-spool:`` markers that ``sdk_host.py``
+    leaves for images it lifted out of oversized lines.
+    """
+    images, value = take_images(value, image_dir)
     if isinstance(value, list) and all(isinstance(item, dict) for item in value):
         value = "\n".join(str(item.get("text", item)) for item in value)
-    return NormalizedEvent("tool_result", {"tool_call_id": str(call_id), "is_error": is_error,
-                                            "exit_code": exit_code, "duration_ms": duration_ms,
-                                            **capped_output(value, cap)})
+    data = {"tool_call_id": str(call_id), "is_error": is_error,
+            "exit_code": exit_code, "duration_ms": duration_ms, **capped_output(value, cap)}
+    if images:
+        data["images"] = images
+    return NormalizedEvent("tool_result", data)
+
+
+def take_images(value: Any, image_dir: Path | None) -> tuple[list[dict[str, Any]], Any]:
+    """Lift images out of a tool result: ``[{media_type, data: bytes}]`` and the result without them."""
+    images: list[dict[str, Any]] = []
+
+    def take(encoded: str) -> dict[str, str]:
+        if encoded.startswith(tool_images.SPOOL_PREFIX):
+            name = encoded[len(tool_images.SPOOL_PREFIX):]
+            if image_dir is None or not tool_images.SPOOL_NAME.fullmatch(name):
+                return tool_images.placeholder(None, None)
+            path = image_dir / name
+            try:
+                data: bytes | None = path.read_bytes()
+                path.unlink()
+            except OSError:
+                return tool_images.placeholder(None, None)
+        else:
+            data = tool_images.decode(encoded, len(encoded))
+        media_type = tool_images.sniff(data) if data else None
+        if media_type is None or data is None:
+            return tool_images.placeholder(None, None)
+        images.append({"media_type": media_type, "data": data})
+        return tool_images.placeholder(media_type, len(data))
+
+    value, _ = tool_images.replace_images(value, take)
+    return images, value
 
 
 def usage(data: dict[str, Any], *, claude: bool = False, gemini: bool = False) -> NormalizedEvent:

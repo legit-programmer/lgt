@@ -328,6 +328,34 @@ async def test_sdk_interrupt_marks_cancelled(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_sdk_host_spools_screenshot_lines_into_tool_images(tmp_path, monkeypatch):
+    from lgt import sdk_host
+
+    fixture = Path(__file__).with_name("fake_codex_sdk_server.py")
+    monkeypatch.setenv("CODEX_FAKE_TRACE", str(tmp_path / "requests.jsonl"))
+    turn = replace(sample_turn(tmp_path), prompt="screenshot")
+    runner = CodexAppServerRunner(
+        tool_output_cap=1000, line_limit=4096, cancel_grace_seconds=0.2,
+        log_dir=tmp_path, image_max_bytes=100_000,
+    )
+    spool = runner._spool_dir(turn.run.run_id)
+    runner.launch_args_override = (
+        sys.executable, str(Path(sdk_host.__file__)),
+        "--log", str(tmp_path / "stderr.log"), "--line-limit", "4096",
+        "--spool-limit", str(runner.spool_limit), "--spool-dir", str(spool),
+        "--", sys.executable, str(fixture),
+    )
+    events = [event async for event in runner.start(turn)]
+    assert events[-1].data["ok"] is True, events[-1].data
+    result = next(event for event in events if event.kind == "tool_result")
+    image, = result.data["images"]
+    assert image["media_type"] == "image/png"
+    assert image["data"] == b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 40
+    assert "lgt-spool:" not in result.data["output"] and "[image: image/png" in result.data["output"]
+    assert not spool.exists()
+
+
+@pytest.mark.asyncio
 async def test_sdk_host_rejects_oversized_line(tmp_path, monkeypatch):
     from lgt import sdk_host
 

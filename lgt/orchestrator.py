@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
 import logging
 import os
@@ -17,7 +18,7 @@ from typing import Any, Protocol, TypeVar
 from .attachments import AttachmentTooLarge, normalize_media_type, remove_files, safe_filename, write_stream
 from .broadcast import EventBus
 from .config import Settings
-from . import artefacts
+from . import artefacts, tool_images
 from .context import cold_plan, render_delta, render_turn, rendered_size, resolve_session
 from .models import (
     PENDING_QUEUE_STATES, Agent, Attachment, Channel, Event, NormalizedEvent, QueueItem,
@@ -1226,6 +1227,14 @@ class Orchestrator:
             self._set_activity(run.run_id, "writing", "Writing response")
         payload = dict(data)
         payload["author_handle"] = turn.agent.handle
+        images: list[Attachment] = []
+        if output.kind == "tool_result" and payload.get("images"):
+            images, omitted = self._tool_images(run.channel_id, payload.pop("images"))
+            payload["images"] = [image.summary() for image in images]
+            if omitted:
+                payload["images_omitted"] = omitted
+        else:
+            payload.pop("images", None)
         if output.kind == "message":
             try:
                 declared = artefacts.announcement(payload["text"])
@@ -1261,36 +1270,43 @@ class Orchestrator:
             ordinary = [] if transfer else self._mentions(run.channel_id, prose, None)
             payload["mentions"] = list(dict.fromkeys([item["target"] for item in resolved] + ordinary))
             self._partials.pop(run.run_id, None)
-        with self.store.transaction():
-            event = self._append(run.channel_id, output.kind, "agent", run.agent_id, payload,
-                                 run_id=run.run_id, chain_id=trigger.chain_id, hop=hop)
-            notices: list[Event] = []
-            if output.kind == "message" and payload["mentions"]:
-                if hop >= self.settings.max_hops:
-                    notices.append(self._append(
-                        run.channel_id, "system", "system", "system",
-                        {"code": "max_hops", "text": "Agent chain stopped at the hop limit."},
-                        chain_id=trigger.chain_id, hop=hop,
-                    ))
-                else:
-                    modes = {item["target"]: item["mode"] for item in message_transfers(payload)}
-                    can_handoff = self._can_handoff(run.channel_id, run.agent_id, run.ownership_version)
-                    recipients = [agent_id for agent_id in payload["mentions"]
-                                  if modes.get(agent_id) != "handoff" or can_handoff]
-                    if recipients:
-                        notices.append(self._mention_decision(event, recipients))
-                    for agent_id in payload["mentions"]:
-                        mode = modes.get(agent_id, "delegation")
-                        permitted = agent_id in recipients
-                        if permitted:
-                            self.store.enqueue(run.channel_id, event.seq, agent_id,
-                                               task_owner_id=run.task_owner_id or run.agent_id)
-                        notices.append(self._append(run.channel_id, "agent_transfer", "system", "system", {
-                            "mode": mode, "status": "requested" if permitted else "rejected",
-                            "source": run.agent_id, "targets": [agent_id], "message_seq": event.seq,
-                            **({"text": "Handoff rejected: disabled or ownership changed. Use delegation instead."}
-                               if not permitted else {}),
-                        }, chain_id=event.chain_id, hop=hop))
+        try:
+            with self.store.transaction():
+                event = self._append(run.channel_id, output.kind, "agent", run.agent_id, payload,
+                                     run_id=run.run_id, chain_id=trigger.chain_id, hop=hop)
+                for image in images:
+                    self.store.put_attachment(replace(image, message_seq=event.seq))
+                notices: list[Event] = []
+                if output.kind == "message" and payload["mentions"]:
+                    if hop >= self.settings.max_hops:
+                        notices.append(self._append(
+                            run.channel_id, "system", "system", "system",
+                            {"code": "max_hops", "text": "Agent chain stopped at the hop limit."},
+                            chain_id=trigger.chain_id, hop=hop,
+                        ))
+                    else:
+                        modes = {item["target"]: item["mode"] for item in message_transfers(payload)}
+                        can_handoff = self._can_handoff(run.channel_id, run.agent_id, run.ownership_version)
+                        recipients = [agent_id for agent_id in payload["mentions"]
+                                      if modes.get(agent_id) != "handoff" or can_handoff]
+                        if recipients:
+                            notices.append(self._mention_decision(event, recipients))
+                        for agent_id in payload["mentions"]:
+                            mode = modes.get(agent_id, "delegation")
+                            permitted = agent_id in recipients
+                            if permitted:
+                                self.store.enqueue(run.channel_id, event.seq, agent_id,
+                                                   task_owner_id=run.task_owner_id or run.agent_id)
+                            notices.append(self._append(run.channel_id, "agent_transfer", "system", "system", {
+                                "mode": mode, "status": "requested" if permitted else "rejected",
+                                "source": run.agent_id, "targets": [agent_id], "message_seq": event.seq,
+                                **({"text": "Handoff rejected: disabled or ownership changed. Use delegation instead."}
+                                   if not permitted else {}),
+                            }, chain_id=event.chain_id, hop=hop))
+        except BaseException:
+            for image in images:
+                remove_files(image.path)
+            raise
         self._publish(event)
         if output.kind == "message":
             self._last_messages[run.run_id] = (event.seq, payload.get("phase"))
@@ -1467,6 +1483,28 @@ class Orchestrator:
                 raise
             return attachment
         return await self._call(channel_id, upload)
+
+    def _tool_images(self, channel_id: str, images: list[dict[str, Any]]) -> tuple[list[Attachment], int]:
+        """Write a tool result's images as attachments, within the same limits as uploads.
+
+        Returns the attachments (not yet in the store) and how many images
+        were left out for exceeding ``attachment_max_bytes`` or the channel quota.
+        """
+        available = self.settings.attachment_channel_quota_bytes - self.store.attachment_channel_bytes(channel_id)
+        stored: list[Attachment] = []
+        for index, image in enumerate(images, 1):
+            data = image["data"]
+            if len(data) > min(self.settings.attachment_max_bytes, available):
+                continue
+            attachment_id = new_id()
+            extension = tool_images.EXTENSIONS[image["media_type"]]
+            path = self.settings.attachment_dir / attachment_id / f"tool-image-{index}.{extension}"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            stored.append(Attachment(attachment_id, channel_id, path.name, image["media_type"],
+                                     len(data), hashlib.sha256(data).hexdigest(), str(path)))
+            available -= len(data)
+        return stored, len(images) - len(stored)
 
     def cleanup_attachments(self) -> int:
         cutoff = (datetime.now(timezone.utc) - timedelta(seconds=self.settings.attachment_retention_seconds)).isoformat()

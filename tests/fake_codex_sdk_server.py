@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sys
@@ -72,6 +73,24 @@ def main():
                 continue
             if "eof" in prompt:
                 return
+            if "screenshot" in prompt:
+                # An MCP screenshot whose base64 makes the line far longer than
+                # the host's line limit, wrapped in a JSON text block the way
+                # the Roblox Studio server does it.
+                png = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 40
+                inner = json.dumps({"content": [{"type": "image", "data": base64.b64encode(png).decode()}]})
+                call = {"id": "call-1", "type": "mcpToolCall", "server": "studio", "tool": "screen_capture",
+                        "status": "inProgress", "arguments": {}}
+                notify("item/started", {"threadId": "thread-1", "turnId": turn_id, "startedAtMs": 1, "item": call})
+                notify("item/completed", {
+                    "threadId": "thread-1", "turnId": turn_id, "completedAtMs": 2,
+                    "item": {**call, "status": "completed",
+                             "result": {"content": [{"type": "text", "text": inner}], "structuredContent": None}},
+                })
+                notify("turn/completed", {
+                    "threadId": "thread-1", "turn": {"id": turn_id, "items": [], "status": "completed"},
+                })
+                continue
             if "oversize" in prompt:
                 notify("item/agentMessage/delta", {
                     "threadId": "thread-1", "turnId": turn_id,

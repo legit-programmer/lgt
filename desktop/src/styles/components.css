@@ -1440,3 +1440,82 @@ button.fv-tool:hover {
 .fv-thread-link.is-open .fv-thread-chevron {
   transform: rotate(180deg);
 }
+
+
+/* Images a tool returned: thumbnails under the row, full size in a viewer. */
+.fv-tool-images {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-200);
+  padding: var(--space-100) var(--space-400) var(--space-250) calc(var(--space-400) + 14px + var(--space-250));
+}
+
+.fv-tool-image {
+  display: block;
+  padding: 0;
+  border: 1px solid var(--stroke-1);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.fv-tool-image:hover {
+  border-color: var(--stroke-2);
+}
+
+.fv-tool-image img {
+  display: block;
+  max-width: 220px;
+  max-height: 150px;
+}
+
+.fv-tool-image-wait {
+  display: block;
+  width: 160px;
+  height: 100px;
+  background: var(--working-soft);
+}
+
+.fv-tool-image-wait.is-failed {
+  background: var(--failed-soft);
+}
+
+.fv-tool-images-note {
+  align-self: center;
+}
+
+.fv-image-viewer {
+  width: min(1100px, calc(100vw - 48px));
+  padding: var(--space-400);
+}
+
+.fv-image-viewer-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-300);
+  margin-bottom: var(--space-300);
+}
+
+.fv-image-viewer-head .fv-dialog-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fv-image-viewer-body {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+}
+
+.fv-image-viewer-body img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 160px);
+  border-radius: var(--radius-md);
+}

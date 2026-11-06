@@ -385,6 +385,10 @@ export interface ToolResultPayload {
   lines?: number;
   truncated?: boolean;
   output?: string;
+  /** Images the tool returned, stored as attachments of this event. `output` keeps an `[image: …]` line for each. */
+  images?: AttachmentSummary[];
+  /** Images left out for exceeding the attachment size limit or the channel quota. */
+  images_omitted?: number;
 }
 
 export interface RunStatusPayload {

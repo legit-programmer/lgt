@@ -3,7 +3,7 @@ id: 20261008-harness-adapters
 title: Harness adapters
 tags: [backend, harness]
 created: 2026-10-08
-updated: 2026-10-25
+updated: 2026-11-07
 related: [20261008-run-lifecycle, 20261008-process-hosting, 20261008-full-permission-agents, 20261008-open-gaps, 20261013-skill-invocation, 20261025-focus-mode]
 summary: The harness registry (discovery, catalogs, capability-based validation, runner factory) and the Codex, Claude, Gemini, and custom adapters that turn CLI output into normalized events.
 ---
@@ -42,7 +42,7 @@ summary: The harness registry (discovery, catalogs, capability-based validation,
 
 | Harness | File | How it runs |
 | --- | --- | --- |
-| `codex` | `lgt/codex_adapter.py` (`CodexAppServerRunner`) | Official `openai-codex` SDK (pinned `0.160.1`) driving `codex app-server` through `sdk_host.py`. Starts or resumes a thread and streams turn notifications. Images go in as `LocalImageInput`. Reports token usage and `account/rateLimits/updated` limits. |
+| `codex` | `lgt/codex_adapter.py` (`CodexAppServerRunner`) | Official `openai-codex` SDK (pinned `0.160.1`) driving `codex app-server` through `sdk_host.py`. Starts or resumes a thread and streams turn notifications. Images go in as `LocalImageInput`. Reports token usage and `account/rateLimits/updated` limits. Images coming back in tool results become attachments; see below. |
 | `claude` | `lgt/streaming_adapter.py` (`ClaudeRunner`) | `claude -p --output-format stream-json --verbose --include-partial-messages --input-format stream-json --model … --append-system-prompt …`. The prompt, images and PDFs go to stdin as stream-json content blocks. `--resume <session>` when resuming. |
 | `gemini` | `streaming_adapter.py` (`GeminiRunner`) | Gemini headless NDJSON with `--approval-mode yolo`. No tool allowlist and no image input. |
 | `custom` | `streaming_adapter.py` (`CustomRunner`) | The agent's `command` argv. Receives one JSON turn request on stdin and emits protocol v1 events. Always runs cold. |
@@ -53,6 +53,8 @@ summary: The harness registry (discovery, catalogs, capability-based validation,
 - the stderr log file;
 - terminating the process tree on cancel;
 - the rule that a run fails without a terminal event or with a nonzero exit.
+
+**Images in tool results.** Every adapter's `tool_result()` lifts base64 images out into attachments ([attachments](attachments.md#tool-images)). For Codex, an MCP screenshot can make one app-server line longer than `ndjson_line_limit`. `sdk_host.py` used to stop forwarding at the limit, so the SDK read half a line and failed with `Invalid JSON-RPC line: '…'`, quoting megabytes of base64 into the failure card. Now the host spools such a line to disk, up to `--spool-limit` (`ndjson_line_limit + 2 × attachment_max_bytes`). It writes the images to `--spool-dir` (`log_dir/<run_id>.images`) and forwards the line with `lgt-spool:<file>` markers in each block's `data` field, which survives the SDK's typed parsing. `tool_result(image_dir=…)` reads the files and deletes them, and the runner removes the directory when the turn ends. Without `--spool-dir`, the host refuses every oversized line as before. Claude's oversized results are still omitted, not spooled.
 
 ## Normalized events
 

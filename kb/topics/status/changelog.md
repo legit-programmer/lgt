@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-11-02
+updated: 2026-11-07
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,10 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2026-11-07
+
+- Show images returned by tools (MCP screenshots and the like) as thumbnails under the tool row, with a full-size viewer. They are stored as attachments of the `tool_result` event. Codex no longer fails with `Invalid JSON-RPC line` when a screenshot makes an app-server line exceed `ndjson_line_limit`: `sdk_host.py` spools the line and lifts its images out. Run failure messages are cut to 500 characters.
 
 ## 2026-11-02
 

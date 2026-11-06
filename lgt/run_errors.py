@@ -13,9 +13,19 @@ def duration_ms(started_at: str | None, ended_at: str) -> int | None:
     return max(0, int((datetime.fromisoformat(ended_at) - datetime.fromisoformat(started_at)).total_seconds() * 1000))
 
 
+# Harness errors can quote a whole protocol line, base64 images included
+# (the Codex SDK's "Invalid JSON-RPC line: ..."). The start names the problem;
+# the rest would flood the event log and the failure card.
+MESSAGE_LIMIT = 500
+
+
+def short_message(message: str) -> str:
+    return message if len(message) <= MESSAGE_LIMIT else message[:MESSAGE_LIMIT].rstrip() + "… [truncated]"
+
+
 def normalize_error(error: Any, exit_code: int | None = None) -> dict[str, Any]:
     details = dict(error) if isinstance(error, dict) else {"message": str(error or "Harness run failed")}
-    message = str(details.get("message") or "Harness run failed")
+    message = short_message(str(details.get("message") or "Harness run failed"))
     if details.get("exit_code") is not None:
         exit_code = details["exit_code"]
     signal = details.get("signal")

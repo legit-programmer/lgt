@@ -3,14 +3,14 @@ id: 20261008-attachments
 title: Attachments
 tags: [backend, attachments]
 created: 2026-10-08
-updated: 2026-10-08
+updated: 2026-11-07
 related: [20261008-event-store, 20261008-origins-and-media, 20261008-context-and-sessions, 20261008-gateway-http]
-summary: Upload storage outside channel directories, size and quota limits, retention of unsent files, binding to exactly one message, thumbnails, and how files reach each harness.
+summary: Upload storage outside channel directories, size and quota limits, retention of unsent files, binding to exactly one event (a message, or a tool_result for images a tool returned), thumbnails, and how files reach each harness.
 ---
 
 # Attachments
 
-> Summary: Upload storage outside channel directories, size and quota limits, retention of unsent files, binding to exactly one message, thumbnails, and how files reach each harness.
+> Summary: Upload storage outside channel directories, size and quota limits, retention of unsent files, binding to exactly one event (a message, or a tool_result for images a tool returned), thumbnails, and how files reach each harness.
 
 ## Flow
 
@@ -18,6 +18,10 @@ summary: Upload storage outside channel directories, size and quota limits, rete
    - The channel quota `attachment_channel_quota_bytes` counts sent and unsent files, including concurrent uploads.
 2. **Send:** `POST /channels/{id}/messages` with `attachments: [ids]`. Each attachment must belong to the channel and be unsent. The message payload records `{attachment_id, filename, media_type, size_bytes}`, and `bind_attachment` sets `message_seq`. SQL triggers then make it immutable.
 3. **Discard:** `DELETE /attachments/{id}` works only on unsent attachments. Unsent uploads older than `attachment_retention_seconds` are removed at startup and periodically (`_retain_attachments`).
+
+## Tool images
+
+Images a tool returns (screenshots, renders) become attachments too. `streaming_adapter.tool_result` uses `lgt/tool_images.py` to lift base64 image blocks out of a result: MCP, Anthropic, and JSON documents nested in text blocks, as the Roblox Studio MCP server sends them. It leaves an `[image: …]` line in the output and passes the bytes along as `images`. `Orchestrator._tool_images` writes them under `attachment_dir` within `attachment_max_bytes` and the channel quota. `_append_output` stores each one with `message_seq` set to the `tool_result` event, in the same transaction. The payload then carries their summaries, and `images_omitted` counts any that didn't fit. They are bound from the start, so retention never removes them.
 
 ## Serving
 

@@ -400,7 +400,8 @@ class HarnessRegistry:
                       log_dir=self.settings.log_dir)
         if name == "codex":
             return CodexAppServerRunner(**kwargs, codex_bin=self.codex_bin,
-                startup_timeout_seconds=self.settings.startup_timeout_seconds)
+                startup_timeout_seconds=self.settings.startup_timeout_seconds,
+                image_max_bytes=self.settings.attachment_max_bytes)
         if name == "claude":
             return ClaudeRunner(self.claude_command, **kwargs)
         if name == "gemini":
