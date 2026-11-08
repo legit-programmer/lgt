@@ -3,7 +3,7 @@ id: 20261008-timeline-model
 title: Timeline model
 tags: [desktop, ui]
 created: 2026-10-08
-updated: 2026-11-07
+updated: 2026-11-08
 related: [20261008-client-state, 20261008-screens, 20261008-event-store, 20261008-run-lifecycle, 20261012-message-replies, 20261025-focus-mode]
 summary: The rules buildTimeline uses to turn a channel's events into blocks — human messages, run segments with tool groups, routing notices, run failures, dividers, notices — and how the Timeline component scrolls and marks read.
 ---
@@ -35,6 +35,7 @@ summary: The rules buildTimeline uses to turn a channel's events into blocks —
 - **Tool images:** when a `tool_result` carries `images`, `ToolImages.tsx` shows their thumbnails under the tool row (`/attachments/{id}/thumbnail`). Clicking one opens the full image in a dialog with Save. `images_omitted` shows as a short note. In a threaded run, they appear in the thread.
 - **Quiet summaries:** `tool_summary` supplies `RunBlock.toolSummary` and renders names/counts without expandable raw tools. A summary-only finished run remains visible. The backend owns suppression; see [Focus mode](../backend/focus-mode.md).
 - **Run threads:** like Slack, a run's progress lives in a thread and the channel keeps only its final reply. `buildTimeline` threads a run when it is live, or when its terminal `run_status` carries `final_seq` (implemented contract D7 in `design/backend-gaps.md`). All of the run's segments fold into one block: the segment that holds the final reply, or the last one. That block keeps the final reply and any `tool_summary`, and gets `RunBlock.thread` with counts of updates, tools and tool errors, plus a one-line preview of the latest step. The channel shows a thread link under the block. While the run is live, the link previews the latest streamed line, so the channel no longer grows during a run. Clicking it opens `ThreadPanel` in the detail column (`useUi.openThread`, `detailTab: "thread"`, also in DMs). The panel lists progress messages and every tool row in log order, then the live partial text. The final reply is left out: it lives in the channel only. It follows the stream while you're at its bottom. Runs logged before `final_seq` existed have no field and stay inline. A thread only covers the pages the timeline has loaded.
+- **Long messages:** the person's own messages taller than about 400px collapse to 300px (`components/Collapsible.tsx`), with the text fading out at the bottom of the bubble and a Show more / Show less toggle. Expanding animates `max-height` to the measured height once, so nothing repaints continuously. Agent messages are not collapsed.
 - **Continuations:** consecutive blocks from the same speaker drop the header (`cont`).
 - **Hidden blocks:** empty, finished segments are dropped.
 - **Replies:** committed human/agent messages offer whole-message replies and text-selection replies. Each source is a message event, rather than an entire run/tool group. Sent quotes render above the new message; nested quotes and tools are outside the selectable source body.

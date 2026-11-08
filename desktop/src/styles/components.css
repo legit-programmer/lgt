@@ -1519,3 +1519,50 @@ button.fv-tool:hover {
   max-height: calc(100vh - 160px);
   border-radius: var(--radius-md);
 }
+
+
+/* Long messages from the person collapse to a fixed height. The text fades out
+   under the bubble's lower edge, and Show more expands it with one height
+   transition. */
+.fv-collapsible {
+  overflow: hidden;
+  transition: max-height 260ms ease;
+}
+
+.fv-collapsible.is-collapsed {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 88px), transparent);
+}
+
+.fv-collapsible > div > :last-child {
+  margin-bottom: 0;
+}
+
+.fv-collapsible-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-100);
+  margin-top: var(--space-150);
+  padding: var(--space-050) var(--space-200) var(--space-050) var(--space-150);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-2);
+  font: var(--type-label);
+  cursor: pointer;
+}
+
+.fv-collapsible-toggle:hover {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.fv-collapsible-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fv-collapsible {
+    transition: none;
+  }
+}

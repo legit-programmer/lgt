@@ -10,6 +10,7 @@ import type {
   WorkspaceEvent, MessagePayload,
 } from "../../api/types";
 import { AgentAvatar, PersonAvatar } from "../../components/Avatar";
+import { Collapsible } from "../../components/Collapsible";
 import { Markdown } from "../../components/Markdown";
 import { Elapsed, StatusBadge, WorkingDots } from "../../components/Status";
 import { hueStyle } from "../../lib/agents";
@@ -39,7 +40,11 @@ export interface BlockContext {
   onReply: (seq: number, selection?: string) => void;
 }
 
-export function MessageContent({ message, text, ctx }: { message: WorkspaceEvent<MessagePayload>; text: string; ctx: BlockContext }) {
+export function MessageContent({ message, text, ctx, collapsible }: {
+  message: WorkspaceEvent<MessagePayload>; text: string; ctx: BlockContext;
+  /** Cap a long body with a fade and Show more (the person's own messages). */
+  collapsible?: boolean;
+}) {
   const body = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<string | null>(null);
   useEffect(() => {
@@ -50,7 +55,11 @@ export function MessageContent({ message, text, ctx }: { message: WorkspaceEvent
   return (
     <div className="fv-reply-message" data-seq={message.seq}>
       {message.payload.reply ? <ReplyQuoteView quote={message.payload.reply} displayName={ctx.displayName} /> : null}
-      <div ref={body} className="fv-message-text"><Markdown text={text} handles={ctx.handles} agents={ctx.agents} /></div>
+      <div ref={body} className="fv-message-text">
+        {collapsible
+          ? <Collapsible><Markdown text={text} handles={ctx.handles} agents={ctx.agents} /></Collapsible>
+          : <Markdown text={text} handles={ctx.handles} agents={ctx.agents} />}
+      </div>
       {message.payload.artefact ? <button className="fv-btn fv-btn--sm" disabled={message.payload.artefact.cwd !== ctx.cwd}
         title={message.payload.artefact.cwd !== ctx.cwd ? "This artefact belongs to a previous working directory" : undefined}
         onClick={() => useUi.getState().openArtefact(ctx.channelId, ctx.cwd, message.payload.artefact!.path)}>
@@ -118,7 +127,7 @@ export function HumanMessage({ block, ctx }: { block: HumanBlock; ctx: BlockCont
           </div>
         ) : null}
         <div className="fv-msg-body">
-          <MessageContent message={block.event} text={block.text} ctx={ctx} />
+          <MessageContent message={block.event} text={block.text} ctx={ctx} collapsible />
           <Attachments items={block.attachments} />
         </div>
       </div>
