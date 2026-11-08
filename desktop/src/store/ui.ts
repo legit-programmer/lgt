@@ -23,6 +23,9 @@ interface UiState {
   selectedRunId: string | null;
   /** The run whose thread is open in the detail panel. */
   threadRunId: string | null;
+  /** The artefact panel's share of the channel's width (PaneDivider), a stored window preference. */
+  artefactsShare: number;
+  setArtefactsShare(share: number, persist: boolean): void;
   paletteOpen: boolean;
   newChannelOpen: boolean;
   theme: Theme;
@@ -98,6 +101,23 @@ function store(key: string, value: string) {
   }
 }
 
+export const DEFAULT_ARTEFACTS_SHARE = 0.5;
+/** Neither the conversation nor the artefact panel gets narrower than this while resizing. */
+const MIN_PANE_PX = 320;
+
+/** Keep a share within the bounds that leave both panes usable at this total width. */
+export function clampShare(share: number, totalWidth: number): number {
+  if (!Number.isFinite(share)) return DEFAULT_ARTEFACTS_SHARE;
+  if (totalWidth < MIN_PANE_PX * 2) return DEFAULT_ARTEFACTS_SHARE;
+  const min = MIN_PANE_PX / totalWidth;
+  return Math.min(1 - min, Math.max(min, share));
+}
+
+function storedShare(): number {
+  const value = Number(stored("lgt.artefactsShare"));
+  return value > 0 && value < 1 ? value : DEFAULT_ARTEFACTS_SHARE;
+}
+
 function storedTheme(): Theme {
   return stored("lgt.theme") === "light" ? "light" : "dark";
 }
@@ -145,6 +165,11 @@ export const useUi = create<UiState>((set, get) => ({
   runFilterAgentId: null,
   selectedRunId: null,
   threadRunId: null,
+  artefactsShare: storedShare(),
+  setArtefactsShare(artefactsShare, persist) {
+    if (persist) store("lgt.artefactsShare", artefactsShare.toFixed(3));
+    if (get().artefactsShare !== artefactsShare) set({ artefactsShare });
+  },
   paletteOpen: false,
   newChannelOpen: false,
   theme: storedTheme(),

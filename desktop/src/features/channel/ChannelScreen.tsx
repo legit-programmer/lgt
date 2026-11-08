@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Archive, Check, FileText, Folder, FolderCog, Hash, MoreHorizontal, PanelRight, Pencil, RotateCcw, Search, UserPlus, UserRound,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { api } from "../../api/client";
 import type { Agent, ChannelSummary } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
@@ -24,6 +24,7 @@ import { DetailPanel } from "./DetailPanel";
 import { EmptyChannel } from "./EmptyChannel";
 import { RenameDialog } from "./RenameDialog";
 import { FocusModeToggle } from "./FocusModeToggle";
+import { PaneDivider } from "./PaneDivider";
 import { ThreadPanel } from "./ThreadPanel";
 import { Timeline } from "./Timeline";
 import type { ReplyDraft } from "./ReplyQuote";
@@ -38,6 +39,8 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
   const detailOpen = useUi((s) => s.detailOpen);
   const detailTab = useUi((s) => s.detailTab);
   const threadRunId = useUi((s) => s.threadRunId);
+  const artefactsShare = useUi((s) => s.artefactsShare);
+  const screen = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLElement>(null);
   const composerArea = useRef<HTMLDivElement>(null);
   const [reply, setReply] = useState<ReplyDraft | null>(() => replyDrafts.get(channelId) ?? null);
@@ -105,10 +108,12 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
 
   if (!channel) return null;
   const isDm = channel.kind === "dm";
+  const artefactsOpen = detailOpen && detailTab === "artefacts";
   const agent = isDm ? members[0] : undefined;
 
   return (
-    <div className={`channel-screen${detailOpen && detailTab === "artefacts" ? " channel-screen--artefacts" : ""}`}>
+    <div ref={screen} className={`channel-screen${artefactsOpen ? " channel-screen--artefacts" : ""}`}
+      style={artefactsOpen ? { "--artefacts-share": artefactsShare } as CSSProperties : undefined}>
       <section ref={pane} className="fv-pane-glass conversation" aria-label={isDm ? `Direct messages with ${agent?.handle}` : `#${channel.name}`}>
         {isDm && agent ? <DmHeader channel={channel} agent={agent} /> : <ChannelHeader channel={channel} members={members} />}
         <Timeline
@@ -137,7 +142,12 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
       </section>
       {!detailOpen ? null : detailTab === "thread" ? (
         threadRunId ? <ThreadPanel key={threadRunId} runId={threadRunId} ctx={ctx} /> : null
-      ) : !isDm || detailTab === "artefacts" ? <DetailPanel channel={channel} members={members} /> : null}
+      ) : !isDm || detailTab === "artefacts" ? (
+        <>
+          {artefactsOpen ? <PaneDivider container={screen} /> : null}
+          <DetailPanel channel={channel} members={members} />
+        </>
+      ) : null}
     </div>
   );
 }

@@ -3,7 +3,7 @@ id: 20261008-screens
 title: Screens and features
 tags: [desktop, ui]
 created: 2026-10-08
-updated: 2026-11-02
+updated: 2026-11-08
 related: [20261008-timeline-model, 20261008-live-state, 20261008-design-system, 20261008-open-gaps, 20261013-skill-invocation, 20261021-artefacts, 20261025-focus-mode]
 summary: Which desktop/src/features file implements each screen of Lgt Screens.pdf, which backend routes each uses, and which design elements are deliberately omitted.
 ---
@@ -69,4 +69,4 @@ Each card in `DetailPanel.tsx` shows the agent's avatar without a status ring (t
 
 ## Artefacts
 
-`ArtefactsTab.tsx` and `PdfArtefact.tsx` add filesystem listings, rename/delete, Markdown, isolated HTML and PDF.js previews in the right panel. Opening the tab hides the left sidebar and uses half the desktop width; live announcements reopen the active file. See [channel artefacts](../backend/artefacts.md) (`20261021-artefacts`).
+`ArtefactsTab.tsx` and `PdfArtefact.tsx` add filesystem listings, rename/delete, Markdown, isolated HTML and PDF.js previews in the right panel. Opening the tab hides the left sidebar and gives the panel half the channel's width by default. `PaneDivider.tsx` makes the line between the conversation and the panel draggable (arrow keys too; double-click resets to half), keeps both sides at least 320px, and stores the share as the window preference `lgt.artefactsShare`; live announcements reopen the active file. See [channel artefacts](../backend/artefacts.md) (`20261021-artefacts`).

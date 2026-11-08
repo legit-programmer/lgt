@@ -16,6 +16,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-11-08
 
+- Make the divider between the conversation and the artefact panel draggable. It works with the keyboard too, double-click resets it to half, and the width is remembered.
 - Collapse long messages from the person to a fixed height, with a fade at the bottom and a Show more / Show less toggle.
 
 ## 2026-11-07
