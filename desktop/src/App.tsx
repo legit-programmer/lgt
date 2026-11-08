@@ -188,9 +188,18 @@ function Workspace() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPaletteOpen(true);
+      } else if (mod && !event.shiftKey && event.code === "KeyB") {
+        // Ctrl+B toggles the left sidebar, Ctrl+Alt+B the right (details) panel.
+        // The physical key is matched, since Alt changes event.key on some layouts.
+        event.preventDefault();
+        const ui = useUi.getState();
+        if (event.altKey) ui.setDetailOpen(!ui.detailOpen);
+        else if (compact) ui.setSidebarOpen(!ui.sidebarOpen);
+        else ui.toggleSidebar();
       } else if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
         event.preventDefault();
         if (event.key === "ArrowLeft") useUi.getState().back();
@@ -199,7 +208,7 @@ function Workspace() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setPaletteOpen]);
+  }, [setPaletteOpen, compact]);
 
   return (
     <div className={`app${sidebarOpen && !compact ? "" : " app--no-sidebar"}`}>

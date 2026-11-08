@@ -249,7 +249,8 @@ function ChannelHeader({ channel, members }: { channel: ChannelSummary; members:
       <button className="fv-icon-btn" aria-label="Search" onClick={() => setPaletteOpen(true)}><Search /></button>
       {/* On touch phones the panel opens by swiping left (lib/gestures.ts). */}
       {touchPanels ? null : (
-        <button className="fv-icon-btn" aria-label="Agents panel" aria-pressed={detailOpen} onClick={() => setDetailOpen(!detailOpen)}>
+        <button className="fv-icon-btn" aria-label="Agents panel" aria-pressed={detailOpen} onClick={() => setDetailOpen(!detailOpen)}
+          title={`${detailOpen ? "Hide" : "Show"} panel (Ctrl+Alt+B)`} aria-keyshortcuts="Control+Alt+B">
           <PanelRight />
         </button>
       )}

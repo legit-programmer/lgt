@@ -132,6 +132,25 @@ describe("application startup", () => {
     expect(mocks.socket.start).toHaveBeenCalledTimes(1);
   });
 
+  it("toggles the left sidebar with Ctrl+B and the right panel with Ctrl+Alt+B", async () => {
+    render(<App />);
+    await screen.findByText("Ready workspace");
+    mocks.ui.toggleSidebar.mockClear();
+    mocks.ui.setSidebarOpen.mockClear();
+    mocks.ui.setDetailOpen.mockClear();
+
+    fireEvent.keyDown(window, { key: "b", code: "KeyB", ctrlKey: true });
+    expect(mocks.ui.toggleSidebar.mock.calls.length + mocks.ui.setSidebarOpen.mock.calls.length).toBe(1);
+    expect(mocks.ui.setDetailOpen).not.toHaveBeenCalled();
+
+    // Alt changes event.key on some layouts; the physical key still matches.
+    fireEvent.keyDown(window, { key: "∫", code: "KeyB", ctrlKey: true, altKey: true });
+    expect(mocks.ui.setDetailOpen).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: "B", code: "KeyB", ctrlKey: true, shiftKey: true });
+    expect(mocks.ui.setDetailOpen).toHaveBeenCalledTimes(1);
+  });
+
   it("offers pairing instead of an error when a phone has no workspace yet", async () => {
     mocks.resolveBackendUrl.mockRejectedValueOnce(new mocks.PairingRequiredError("pair first"));
 

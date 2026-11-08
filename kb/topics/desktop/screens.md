@@ -27,6 +27,8 @@ The composer lists skills across Codex and Claude installations through `/` and 
 | New channel | `features/channel/NewChannelDialog.tsx` | `POST /channels` with nonempty members and explicit `primary_agent_id` |
 | Ctrl/⌘ K palette | `features/palette/CommandPalette.tsx` | `/search`, `/unarchive` |
 
+**Shortcuts** (one `keydown` handler in `App.tsx`): Ctrl/⌘ K opens the palette; Ctrl/⌘ B shows or hides the left sidebar; Ctrl/⌘ Alt B shows or hides the right panel; Alt ← / → go back and forward. The B shortcuts match the physical key (`event.code`), because Alt changes `event.key` on some layouts. The sidebar and panel buttons name their shortcut in a tooltip and in `aria-keyshortcuts`.
+
 ## Top bar
 
 `components/TopBar.tsx` holds the sidebar toggle, back/forward and the "new" menu. Each screen portals its header into it through `TopBarSlot`:

@@ -86,6 +86,7 @@ export function TopBar({ workspace }: { workspace: boolean }) {
         <div className="topbar-lead" data-tauri-drag-region={drag}>
           {touchPanels ? null : (
             <button className="fv-icon-btn" aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+              title={`${sidebarOpen ? "Hide" : "Show"} sidebar (Ctrl+B)`} aria-keyshortcuts="Control+B"
               aria-pressed={sidebarOpen} onClick={compact ? () => setSidebarOpen(!sidebarOpen) : toggleSidebar}>
               <PanelLeft />
             </button>
