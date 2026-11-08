@@ -46,16 +46,31 @@ describe("buildTimeline", () => {
     expect(blocks[1]).toMatchObject({ type: "run", live: true, agentId: "a1" });
   });
 
-  it("splits a run around a human message and keeps the live part last", () => {
+  it("folds a live run interrupted by a human message into one threaded block after it", () => {
     const blocks = buildTimeline([
       status(1, "r1", "running"),
       agentMsg(2, "r1", "first"),
       human(3, "interrupt"),
       agentMsg(4, "r1", "second"),
     ], { r1: { status: "running", agent_id: "a1" } });
+    expect(blocks.map((b) => b.type)).toEqual(["human", "run"]);
+    const run = blocks[1] as RunBlock;
+    expect(run.live).toBe(true);
+    expect(run.messages).toEqual([]);
+    expect(run.thread).toMatchObject({ runId: "r1", updates: 2, tools: 0 });
+  });
+
+  it("keeps a finished run without final_seq split around the interruption, inline", () => {
+    const blocks = buildTimeline([
+      status(1, "r1", "running"),
+      agentMsg(2, "r1", "first"),
+      human(3, "interrupt"),
+      agentMsg(4, "r1", "second"),
+      status(5, "r1", "completed"),
+    ], { r1: { status: "completed", agent_id: "a1" } });
     expect(blocks.map((b) => b.type)).toEqual(["run", "human", "run"]);
-    expect((blocks[0] as RunBlock).live).toBe(false);
-    expect((blocks[2] as RunBlock).live).toBe(true);
+    expect((blocks[0] as RunBlock).thread).toBeNull();
+    expect((blocks[2] as RunBlock).messages.map((m) => m.payload.text)).toEqual(["second"]);
   });
 
   it("applies edits and marks queued and routing deliveries", () => {
