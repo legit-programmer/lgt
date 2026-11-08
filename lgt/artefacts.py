@@ -78,13 +78,38 @@ def read(channel: Channel, name: str) -> tuple[dict[str, Any], bytes]:
     return metadata, data
 
 
+# A block that ends a message: it starts a line, its body holds no other fence,
+# and nothing but whitespace follows it.
+_TRAILING = re.compile(r"(?:\A|\n)[ \t]*```lgt-artefact[ \t]*\n((?:(?!```).)*?)\n[ \t]*```\s*\Z", re.DOTALL)
+
+
 def announcement(text: str) -> dict[str, str] | None:
     # A complete control message only; examples embedded in prose cannot activate it.
     match = re.fullmatch(r"\s*```lgt-artefact\s*\n(.*?)\n```\s*", text, re.DOTALL)
     if not match:
         return None
+    return _parse(match[1])
+
+
+def split_announcement(text: str) -> tuple[str, dict[str, str] | None]:
+    """Split an announcement off a message: ``(prose, announcement)``, or ``(text, None)``.
+
+    The block may be the whole message or end it, after the agent's reply.
+    A block quoted mid-message, indented in a blockquote, or inside another
+    code fence never activates.
+    """
+    whole = announcement(text)
+    if whole is not None:
+        return "", whole
+    match = _TRAILING.search(text)
+    if not match or text[:match.start()].count("```") % 2:
+        return text, None
+    return text[:match.start()].rstrip(), _parse(match[1])
+
+
+def _parse(body: str) -> dict[str, str]:
     try:
-        value = json.loads(match[1])
+        value = json.loads(body)
     except ValueError as error:
         raise WorkspaceError("Invalid lgt-artefact JSON") from error
     if (not isinstance(value, dict) or set(value) != {"name", "path"}
@@ -112,10 +137,11 @@ def announced_file(channel: Channel, value: dict[str, str]) -> dict[str, Any]:
 def instructions(channel: Channel) -> str:
     directory = root(channel, setup=True)
     announce = (
-        "After EVERY creation or update, send a separate complete message in this exact format (no surrounding prose):\n"
+        "After EVERY creation or update, announce it with this exact block, either as a message of its own "
+        "or as the very last thing in a message (nothing after it):\n"
         if channel.focus_mode else
-        "When your completed result is an artefact, use this exact format as your final reply (no surrounding prose). "
-        "Finish all work before this reply; omit intermediate announcements:\n"
+        "When your completed result is an artefact, end your final reply with this exact block, after any summary "
+        "(nothing after it). Finish all work before this reply; omit intermediate announcements:\n"
     )
     return ("\n<lgt_artefacts>\n"
             f"The backend has prepared your artefact directory: {json.dumps(str(directory))}.\n"

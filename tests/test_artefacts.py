@@ -59,6 +59,27 @@ def test_announcement_only_accepts_complete_control_message(channel):
         artefacts.announced_file(channel, {"name": "plan.md", "path": str(directory.parent / "plan.md")})
 
 
+def test_split_announcement_accepts_a_block_that_ends_the_reply():
+    control = '```lgt-artefact\n{"name":"plan.md","path":"plan.md"}\n```'
+    value = {"name": "plan.md", "path": "plan.md"}
+    assert artefacts.split_announcement(control) == ("", value)
+    assert artefacts.split_announcement("Here is the plan.\n\nSources: [a](b)\n\n" + control + "\n") == (
+        "Here is the plan.\n\nSources: [a](b)", value)
+    for text in (
+        "Example:\n" + control + "\nThen keep going.",          # quoted mid-message
+        "> " + control,                                          # blockquoted
+        "````markdown\n" + control + "\n````",                   # inside another fence
+        "```\nunclosed example\n" + control,                      # inside an unclosed fence
+        "Use the format " + control,                             # not at the start of a line
+    ):
+        assert artefacts.split_announcement(text) == (text, None)
+    # Only the last block counts; an earlier example stays in the prose.
+    text = "Format:\n\n" + control + "\n\nDone.\n\n" + control.replace("plan.md", "final.md")
+    assert artefacts.split_announcement(text) == ("Format:\n\n" + control + "\n\nDone.", {"name": "final.md", "path": "final.md"})
+    with pytest.raises(WorkspaceError):
+        artefacts.split_announcement("Reply\n```lgt-artefact\n{}\n```")
+
+
 @pytest.mark.asyncio
 async def test_setup_announcement_update_and_mutations(workspace):
     orch, store, factory, channel = workspace

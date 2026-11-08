@@ -3,7 +3,7 @@ id: 20261021-artefacts
 title: Channel artefacts
 tags: [backend, desktop, api, security]
 created: 2026-10-21
-updated: 2026-10-25
+updated: 2026-11-08
 related: [20261008-context-and-sessions, 20261008-gateway-http, 20261008-screens, 20261025-focus-mode]
 summary: Filesystem artefacts, agent announcements, isolated previews and channel viewer.
 ---
@@ -17,7 +17,7 @@ External rename/removal is reflected by subsequent listings. Cwd changes select
 the new folder; old files remain untouched. Files are never relocated automatically.
 
 `Orchestrator._execute` sets up and injects instructions before every turn.
-`_output` validates announcements after message completion and publishes the
+`_append_output` splits an announcement off each completed message with `artefacts.split_announcement`. The block may be the whole message, or end it after the reply, because agents often add it to their answer instead of sending it alone. Only a block that starts a line and has nothing after it counts, so quoted examples stay inert. The saved text keeps the prose. It validates the announcement and publishes the
 live-only `artefact_open` frame for both creation and update. The persisted message
 also retains metadata for history. `mutate_artefact` serializes rename/delete in the
 mailbox and publishes `artefact_changed`.

@@ -189,6 +189,23 @@ async def test_quiet_artefact_delivers_and_opens_only_the_final_announcement(wor
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("focus", [False, True])
+async def test_reply_ending_with_an_announcement_keeps_its_prose_and_opens_the_artefact(workspace, focus):
+    orch, store, factory, cid = workspace
+    await orch.patch_channel(cid, focus_mode=focus)
+    subscription = orch.bus.subscribe({cid}, 1000)
+    runner = await start(orch, factory, cid)
+    (artefacts.root(runner.turn.channel) / "plan.md").write_text("# Plan")
+    assert "end your final reply with this exact block" in runner.turn.prompt or focus
+    reply = 'Here is the research.\n\nSources: [a](https://example.com)\n\n```lgt-artefact\n{"name":"plan.md","path":"plan.md"}\n```'
+    await finish(store, runner, reply)
+    saved, = [e for e in store.events(cid) if e.kind == "message" and e.author_kind == "agent"]
+    assert saved.payload["text"] == "Here is the research.\n\nSources: [a](https://example.com)"
+    assert saved.payload["artefact"]["name"] == "plan.md"
+    assert [frame["artefact"]["name"] for frame in drain(subscription) if frame["type"] == "artefact_open"] == ["plan.md"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["delegation", "handoff"])
 async def test_only_final_reply_dispatches_transfers_with_visible_history(workspace, mode):
     orch, store, factory, cid = workspace

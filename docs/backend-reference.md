@@ -361,7 +361,7 @@ After finishing each creation or update, the agent emits a complete message:
 ````
 
 `path` is relative to the artefact folder, or absolute inside it. `name` must match
-the filename. No surrounding prose is accepted. Streaming deltas do not activate
+the filename. The block may be the whole message, or end it after the agent's reply (`artefacts.split_announcement`). It must start a line, and nothing may follow it. The backend removes it from the saved text, which keeps the prose; a message that is only the block becomes "Created or updated artefact: <name>". A block quoted mid-message, in a blockquote, or inside another code fence never activates. Streaming deltas do not activate
 the viewer. Validation failure becomes a readable message without moving files
 or failing the whole run. A valid message persists `payload.artefact` (metadata
 plus `cwd`) and emits a live-only `artefact_open` frame with `channel_id` and

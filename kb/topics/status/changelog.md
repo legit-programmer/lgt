@@ -16,6 +16,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-11-08
 
+- Accept an artefact announcement at the end of an agent's reply, not only as a message of its own. The reply keeps its text and gets the Open button. The agent instructions now say to end the reply with the block.
 - Add Ctrl+B to show or hide the left sidebar and Ctrl+Alt+B for the right panel. Both buttons name the shortcut in their tooltip.
 - Make the divider between the conversation and the artefact panel draggable. It works with the keyboard too, double-click resets it to half, and the width is remembered.
 - Collapse long messages from the person to a fixed height, with a fade at the bottom and a Show more / Show less toggle.

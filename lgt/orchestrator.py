@@ -1237,11 +1237,11 @@ class Orchestrator:
             payload.pop("images", None)
         if output.kind == "message":
             try:
-                declared = artefacts.announcement(payload["text"])
+                prose, declared = artefacts.split_announcement(payload["text"])
                 if declared:
                     metadata = artefacts.announced_file(turn.channel, declared)
                     payload["artefact"] = {**metadata, "cwd": turn.channel.cwd}
-                    payload["text"] = f"Created or updated artefact: {metadata['name']}"
+                    payload["text"] = prose or f"Created or updated artefact: {metadata['name']}"
             except (WorkspaceError, KeyError, OSError) as error:
                 payload["text"] = f"Artefact could not be opened: {error}"
                 payload["artefact_error"] = True
