@@ -3,7 +3,7 @@ id: 20261008-harness-adapters
 title: Harness adapters
 tags: [backend, harness]
 created: 2026-10-08
-updated: 2026-11-07
+updated: 2026-11-10
 related: [20261008-run-lifecycle, 20261008-process-hosting, 20261008-full-permission-agents, 20261008-open-gaps, 20261013-skill-invocation, 20261025-focus-mode]
 summary: The harness registry (discovery, catalogs, capability-based validation, runner factory) and the Codex, Claude, Gemini, and custom adapters that turn CLI output into normalized events.
 ---
@@ -11,6 +11,10 @@ summary: The harness registry (discovery, catalogs, capability-based validation,
 # Harness adapters
 
 > Summary: The harness registry (discovery, catalogs, capability-based validation, runner factory) and the Codex, Claude, Gemini, and custom adapters that turn CLI output into normalized events.
+
+## Codex session resume
+
+`CodexAppServerRunner.start` calls `thread_resume(..., include_turns=False)`. The SDK sends `excludeTurns: true`, so a large native history is not returned through the bounded host. This omits response history only; Codex retains its model context. Lgt renders history from its own event log. The pinned SDK and bundled runtime support this option.
 
 ## Registry (`lgt/harnesses.py`)
 

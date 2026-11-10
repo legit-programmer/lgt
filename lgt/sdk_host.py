@@ -222,6 +222,7 @@ def _main() -> int:
         failed = True
         with log_path.open("ab") as log:
             log.write(f"\nSDK host: {error}\n".encode())
+        print(f"SDK host: {error}", file=sys.stderr, flush=True)
         stop()
     finally:
         if proc.poll() is None:
@@ -238,6 +239,6 @@ def _main() -> int:
 if __name__ == "__main__":
     try:
         sys.exit(_main())
-    except BaseException as error:
+    except Exception as error:
         print(f"SDK host failed: {error}", file=sys.stderr)
         sys.exit(2)

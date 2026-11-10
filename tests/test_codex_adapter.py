@@ -184,6 +184,7 @@ async def test_resume_uses_saved_thread_and_bypasses_approvals(tmp_path):
     )
     events = [e async for e in runner.start(sample_turn(tmp_path, resume=True))]
     assert client.call[0:2] == ("resume", "thread-1")
+    assert client.call[2]["include_turns"] is False
     assert client.call[2]["approval_mode"] == ApprovalMode.deny_all
     assert client.call[2]["sandbox"] == Sandbox.full_access
     assert client.thread.turn_kwargs[1]["approval_mode"] == ApprovalMode.deny_all
@@ -264,7 +265,8 @@ async def test_turn_setup_failure_keeps_thread_identity_for_dirty_session(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_real_sdk_fixture_through_bounded_host(tmp_path, monkeypatch):
+@pytest.mark.parametrize("resume", [False, True])
+async def test_real_sdk_fixture_through_bounded_host(tmp_path, monkeypatch, resume):
     from lgt import sdk_host
 
     fixture = Path(__file__).with_name("fake_codex_sdk_server.py")
@@ -281,14 +283,17 @@ async def test_real_sdk_fixture_through_bounded_host(tmp_path, monkeypatch):
             "--", sys.executable, str(fixture),
         ),
     )
-    events = [event async for event in runner.start(sample_turn(tmp_path))]
+    events = [event async for event in runner.start(sample_turn(tmp_path, resume=resume))]
     assert events[-1].data["ok"] is True, events[-1].data
     assert any(event.kind == "process_started" for event in events)
     assert any(event.kind == "text_delta" and event.data["text"] == "Hello" for event in events)
     assert any(event.kind == "message" and event.data["text"] == "Hello from SDK" for event in events)
     assert any(event.kind == "usage" and event.data["tokens_in"] == 7 for event in events)
     requests = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
-    thread_request = next(request for request in requests if request.get("method") == "thread/start")
+    method = "thread/resume" if resume else "thread/start"
+    thread_request = next(request for request in requests if request.get("method") == method)
+    if resume:
+        assert thread_request["params"]["excludeTurns"] is True
     assert thread_request["params"]["approvalPolicy"] == "never"
     assert thread_request["params"]["sandbox"] == "danger-full-access"
     assert log.stat().st_size > 65536
@@ -375,6 +380,7 @@ async def test_sdk_host_rejects_oversized_line(tmp_path, monkeypatch):
     events = [event async for event in runner.start(replace(sample_turn(tmp_path), prompt="oversize"))]
     assert events[-1].data["ok"] is False
     assert "exceeds 512 bytes" in log.read_text(encoding="utf-8", errors="replace")
+    assert "exceeds 512 bytes" in events[-1].data["error"]["message"]
 
 
 def test_sdk_host_stdin_eof_stops_child_ignoring_eof(tmp_path):

@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-11-08
+updated: 2026-11-10
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,10 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2026-11-10
+
+- Resume Codex sessions without returning historical turns, preserving native model context while avoiding the 1 MiB host limit. Invalidate sessions when resume fails during startup, and report the host error through SDK stderr. Regression coverage uses the real SDK with a fake large-history server and verifies cold recovery after startup failure.
 
 ## 2026-11-08
 

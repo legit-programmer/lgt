@@ -288,7 +288,10 @@ class CodexAppServerRunner:
                 if turn.run.session_mode == "resume":
                     if turn.session is None or not turn.session.harness_session_id:
                         raise ValueError("resume run has no Codex thread ID")
-                    thread = await self._startup(client.thread_resume(turn.session.harness_session_id, **common))
+                    # Lgt owns displayed history; returning native turns can exceed
+                    # the host's line limit. This does not discard model context.
+                    thread = await self._startup(client.thread_resume(
+                        turn.session.harness_session_id, include_turns=False, **common))
                 else:
                     thread = await self._startup(client.thread_start(**common))
                 thread_id = thread.id

@@ -61,6 +61,13 @@ def main():
                 "approvalsReviewer": "user", "cwd": cwd, "model": "gpt-test",
                 "modelProvider": "openai", "sandbox": {"type": "dangerFullAccess"},
             }
+            if method == "thread/resume" and not params.get("excludeTurns"):
+                # A long native session must not be replayed through the host.
+                answer["thread"]["turns"] = [{
+                    "id": "old-turn", "status": "completed", "items": [{
+                        "id": "old-message", "type": "agentMessage", "text": "x" * (2 * 1024 * 1024),
+                    }],
+                }]
             reply(request, answer)
         elif method == "turn/start":
             turn_id = "turn-1"

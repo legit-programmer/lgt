@@ -3,7 +3,7 @@ id: 20261008-run-lifecycle
 title: Run lifecycle
 tags: [backend, runs]
 created: 2026-10-08
-updated: 2026-11-02
+updated: 2026-11-10
 related: [20261008-dispatch-and-queue, 20261008-harness-adapters, 20261008-context-and-sessions, 20261008-live-state, 20261025-focus-mode]
 summary: Run statuses and the events they emit, how runner output becomes log events, cancellation, failure normalization, and orphan recovery after a crash.
 ---
@@ -39,7 +39,7 @@ summary: Run statuses and the events they emit, how runner output becomes log ev
 ## Finishing (`_finish`)
 
 - `completed`: writes a `Session` with `last_seen_seq = delta_end_seq`, clean for Focus-on turns and dirty for quiet turns. It never uses the channel's current max seq, which would silently drop messages queued during the run.
-- `failed` or `cancelled` after the run started: marks the session `dirty`, so the next turn rebuilds cold.
+- `failed` or `cancelled` after reaching `running`, or while `starting` a resumed session: marks the session `dirty`, so the next turn rebuilds cold. A resume failure before `run_started` cannot leave a clean session in a retry loop. Queued cancellations do not invalidate a session.
 - In all cases it clears the partial, publishes the event, pumps the queue, and on completion considers a checkpoint.
 
 Terminal `run_status` events written by `Orchestrator._finish` always include `final_seq: int | null`. For completed Focus-on runs, it identifies the last committed agent message unless its phase is `commentary`. Unlabelled messages qualify. For completed Focus-off runs, it identifies the final message committed at completion. Runs with no final reply, failed runs, and cancelled runs use `null`. Non-terminal statuses omit the field. Older events without the field retain inline rendering.

@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from lgt.models import Agent, Run, Session, WorkspaceError
+from lgt.models import Agent, NormalizedEvent, Run, Session, WorkspaceError
 from lgt.orchestrator import Orchestrator
 from lgt.context import render_delta
 from lgt.replies import REPLY_QUOTE_MAX_CHARS
@@ -33,6 +33,36 @@ def append_reply_source(store, channel, text):
     question = store.append_event(channel.channel_id, "message", "human", "local", {"text": "question"})
     return store.append_event(channel.channel_id, "message", "agent", "beta",
                               {"text": text, "author_handle": "beta"}, chain_id=question.chain_id)
+
+
+@pytest.mark.asyncio
+async def test_failed_resume_before_run_started_rebuilds_next_turn(workspace):
+    orch, store, factory, channel = workspace
+    await orch.send_message(channel.channel_id, "@alpha first task")
+    await eventually(lambda: len(factory.started) == 1)
+    factory.started[0].finish()
+    await eventually(lambda: store.get_session("alpha", channel.channel_id) is not None)
+    assert store.get_session("alpha", channel.channel_id).last_run_status == "clean"
+
+    attempted = []
+
+    class FailedResume:
+        async def start(self, turn):
+            attempted.append(turn)
+            yield NormalizedEvent("run_finished", {"ok": False, "error": "resume failed"})
+
+    orch.runner_factory = lambda _: FailedResume()
+    await orch.send_message(channel.channel_id, "@alpha second task")
+    await eventually(lambda: store.get_session("alpha", channel.channel_id).last_run_status == "dirty")
+    assert attempted[0].run.session_mode == "resume"
+    assert store.get_run(attempted[0].run.run_id).status == "failed"
+
+    orch.runner_factory = factory
+    await orch.send_message(channel.channel_id, "@alpha retry")
+    await eventually(lambda: len(factory.started) == 2)
+    assert factory.started[1].turn.run.session_mode == "cold"
+    assert "second task" in factory.started[1].turn.prompt
+    factory.started[1].finish()
 
 
 @pytest.mark.asyncio

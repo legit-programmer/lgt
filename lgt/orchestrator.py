@@ -1405,7 +1405,7 @@ class Orchestrator:
                     run.cwd, run.delta_end_seq, turn.agent.fingerprint(),
                     "clean" if turn.channel.focus_mode else "dirty",
                 ))
-            elif run.status == "running":
+            elif run.status == "running" or (run.status == "starting" and run.session_mode == "resume"):
                 session = self.store.get_session(run.agent_id, run.channel_id)
                 if session:
                     self.store.put_session(replace(session, last_run_status="dirty"))
