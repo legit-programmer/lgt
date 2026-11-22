@@ -15,7 +15,8 @@ from typing import Any
 
 from openai_codex import AsyncCodex, CodexConfig
 
-from .codex_adapter import CodexAppServerRunner, bundled_codex_binary
+from .codex_adapter import CodexAppServerRunner
+from .cli_discovery import resolve_codex_binary
 from .models import Agent, WorkspaceError
 from .oneshot import CLIOutputLimitError, CLIProcessError, invoke_cli
 from .processes import read_lines, spawn_command
@@ -128,12 +129,18 @@ class HarnessRegistry:
         self.gemini_command = gemini_command
         self._catalog: list[dict[str, Any]] = []
         self._custom_cache: dict[tuple[str, ...], dict[str, Any]] = {}
-        self.skill_adapters = {"codex": CodexSkillDiscovery(codex_bin), "claude": ClaudeSkillDiscovery()}
+        self.skill_adapters = {"codex": CodexSkillDiscovery(self.codex_executable), "claude": ClaudeSkillDiscovery()}
         self._refresh_static()
 
     def _refresh_static(self) -> None:
+        try:
+            self._codex_path = resolve_codex_binary(self.codex_bin)
+            codex_error = None
+        except FileNotFoundError as error:
+            self._codex_path = None
+            codex_error = str(error)
         definitions = (
-            ("codex", (self.codex_bin or bundled_codex_binary(),),
+            ("codex", (self._codex_path or "",),
              {"resume": True, "interrupt": True, "text_delta": True, "allowed_tools": False,
               "image_input": True, "usage": True, "rate_limits": True},
              [], CODEX_TOOLS),
@@ -157,6 +164,13 @@ class HarnessRegistry:
             self._catalog.append({"harness": name, "found": bool(path) if binary else True,
                 "path": path, "version": None, "auth": "unknown", "capabilities": capabilities,
                 "models": models, "tools": _tools(tools)})
+            if name == "codex":
+                self._catalog[-1].update(found=bool(self._codex_path), path=self._codex_path, error=codex_error)
+
+    def codex_executable(self) -> str:
+        if self._codex_path is None:
+            raise FileNotFoundError("Codex CLI is unavailable. Install Codex or set codex_bin, then rescan.")
+        return self._codex_path
 
     async def scan(self) -> list[dict[str, Any]]:
         self._refresh_static()
@@ -178,9 +192,13 @@ class HarnessRegistry:
                 except (OSError, TimeoutError):
                     pass
             if item["harness"] == "codex":
+                detected_version = re.search(r"(\d+)\.(\d+)\.(\d+)", item["version"] or "")
+                if detected_version and tuple(map(int, detected_version.groups())) < (0, 151, 0):
+                    item["error"] = "Codex CLI 0.151.0 or newer is required. Update your installation and rescan."
+                    continue
                 try:
                     async def codex_catalog() -> tuple[list[dict[str, Any]], str]:
-                        async with AsyncCodex(CodexConfig(codex_bin=self.codex_bin,
+                        async with AsyncCodex(CodexConfig(codex_bin=self.codex_executable(),
                                                          cwd=str(self.settings.data_dir))) as client:
                             response = await client.models()
                             models = [_codex_model(model) for model in response.data]
@@ -191,8 +209,8 @@ class HarnessRegistry:
                                 auth = "unknown"
                             return models, auth
                     item["models"], item["auth"] = await asyncio.wait_for(codex_catalog(), 8)
-                except Exception:
-                    pass
+                except Exception as error:
+                    item["error"] = f"Codex model discovery failed ({type(error).__name__}): {str(error)[:300]}"
             elif item["harness"] in ("claude", "gemini"):
                 try:
                     _, help_text, _ = await self._command((*cmd, "--help"))
@@ -340,6 +358,8 @@ class HarnessRegistry:
             entry = next((item for item in self._catalog if item["harness"] == harness), None)
         if entry is None:
             raise WorkspaceError(f"harness {harness} is not probed")
+        if entry.get("error"):
+            raise WorkspaceError(entry["error"])
         return copy.deepcopy(entry["models"])
 
     def validate_agent(self, agent: Agent) -> None:
@@ -349,6 +369,8 @@ class HarnessRegistry:
             raise WorkspaceError(f"unsupported harness: {agent.harness}")
         if harness != "custom" and not entry["found"]:
             raise WorkspaceError(f"{harness} CLI is not installed")
+        if entry.get("error"):
+            raise WorkspaceError(entry["error"])
         if harness == "custom":
             command = getattr(agent, "command", [])
             extra = getattr(agent, "extra_args", [])
@@ -399,7 +421,7 @@ class HarnessRegistry:
                       cancel_grace_seconds=self.settings.cancel_grace_seconds,
                       log_dir=self.settings.log_dir)
         if name == "codex":
-            return CodexAppServerRunner(**kwargs, codex_bin=self.codex_bin,
+            return CodexAppServerRunner(**kwargs, codex_bin=self.codex_executable(),
                 startup_timeout_seconds=self.settings.startup_timeout_seconds,
                 image_max_bytes=self.settings.attachment_max_bytes)
         if name == "claude":

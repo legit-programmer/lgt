@@ -27,6 +27,14 @@ function mount(value = agent) {
 
 const checked = (name: string) => (screen.getByRole("radio", { name }) as HTMLInputElement).checked;
 
+it("shows the backend's model discovery error", async () => {
+  mocks.models.mockRejectedValue(new Error("Codex CLI is unavailable. Install Codex and rescan."));
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "Model and reasoning for builder" }));
+  expect(await screen.findByText("Codex CLI is unavailable. Install Codex and rescan.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+});
+
 it("opens on hover and loads the agent's own provider catalog", async () => {
   mount();
   fireEvent.pointerEnter(screen.getByRole("button", { name: "Model and reasoning for builder" }));

@@ -139,6 +139,31 @@ def test_real_runtime_starts_without_router_or_checkpoint_cli(tmp_path, monkeypa
 
 
 @pytest.mark.asyncio
+async def test_checkpoint_resolves_current_scanned_codex_and_starts_without_it(tmp_path, monkeypatch):
+    from lgt.harnesses import HarnessRegistry
+    async def no_scan(self):
+        return self.list()
+    monkeypatch.setattr(HarnessRegistry, "scan", no_scan)
+    calls = []
+    async def invoke(argv, cwd, prompt, timeout):
+        calls.append((argv, cwd, prompt, timeout))
+        return "ok"
+    monkeypatch.setattr("lgt.runtime.make_cli_invoker", lambda **_: invoke)
+    config = RuntimeConfig(settings(tmp_path), "cli", codex_bin=str(tmp_path / "missing.exe"))
+    runtime = BackendRuntime(config)
+    await runtime.start()
+    try:
+        summary = runtime._orch.summarizer
+        with pytest.raises(FileNotFoundError, match="unavailable"):
+            await summary.invoke(["codex", "exec"], "cwd", "prompt", 3)
+        runtime.harness_registry._codex_path = "refreshed.exe"
+        await summary.invoke(["codex", "exec"], "cwd", "prompt", 3)
+        assert calls == [(["refreshed.exe", "exec"], "cwd", "prompt", 3)]
+    finally:
+        await runtime.close()
+
+
+@pytest.mark.asyncio
 async def test_runtime_keeps_one_writer_and_recovers_after_releasing_lock(tmp_path, monkeypatch):
     async def probe(self):
         return {"version": "fixture", "capabilities": {}}

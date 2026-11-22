@@ -3,7 +3,7 @@ id: 20261008-runtime-and-config
 title: Runtime and configuration
 tags: [backend, config]
 created: 2026-10-08
-updated: 2026-10-18
+updated: 2026-11-22
 related: [20261008-explicit-configuration, 20261008-harness-adapters, 20261008-running-locally, 20261008-event-store, 20261010-desktop-daemon, 20261012-device-pairing]
 summary: How the backend starts (entry point, config loading, lock, harness scan, orchestrator start), every setting, and the data directory layout.
 ---
@@ -65,6 +65,10 @@ Two further rules:
 - `checkpoint_mode` must be `cli` or `deferred`.
 
 `Settings.__post_init__` (`lgt/config.py`) validates types and ranges. For example, `checkpoint_tail_chars` must be smaller than `checkpoint_threshold`, and `allowed_origins` must be exact origins without wildcards.
+
+## Installed Codex
+
+`codex_bin: null` discovers a user-installed executable through `lgt/cli_discovery.py`; it no longer selects an SDK-bundled runtime. An explicit path wins. The harness registry caches the resolved path until the next scan, and default Codex checkpoint execution reads that current path at invocation. Missing Codex leaves the backend usable with other harnesses. See [Harness adapters](harness-adapters.md).
 
 ## Data directory
 

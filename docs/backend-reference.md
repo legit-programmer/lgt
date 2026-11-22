@@ -326,7 +326,9 @@ Direct primary delivery writes `routing_decision` with `method: "primary"`, `rea
 
 `data_dir` expands the home directory marker. A relative path resolves beside the configuration file. The directory holds `workspace.sqlite3`, `workspace.lock`, managed `workspaces`, uploaded `attachments`, and per-run `logs`.
 
-`codex_bin` overrides the native CLI used by the SDK host and its probe. Its default is the runtime installed with the pinned SDK. `claude_command`, `gemini_command`, and `codex_checkpoint_command` are argv arrays. A null Codex checkpoint command uses the bundled native CLI. Commands launch without shell interpolation.
+`codex_bin` optionally selects a locally installed Codex executable. With null, `cli_discovery.resolve_codex_binary` checks PATH, then common user installation locations (`~/.local/bin`, `~/.cargo/bin`, Windows npm/Scoop and Unix Homebrew/Volta locations). Windows npm launchers resolve to the native executable in the installed package, without a shell. An invalid explicit override never falls back. Codex 0.151.0 or newer is required; model discovery also checks protocol compatibility through the pinned Python SDK. No Codex executable is bundled.
+
+`POST /harnesses/scan` resolves the executable again. Catalog `path` and `version` describe that installation; optional `error` reports missing, incompatible or failed Codex discovery. Model lookup and agent validation surface this error. New runs, skill discovery and default Codex checkpoints use the scanned executable; existing runs are not restarted. `claude_command`, `gemini_command`, and `codex_checkpoint_command` remain explicit argv arrays. A non-null checkpoint command overrides discovery. Commands launch without shell interpolation.
 
 `checkpoint_mode` must be `cli` or `deferred`. The CLI summarizer uses `checkpoint_claude_model`, `checkpoint_codex_model`, `checkpoint_timeout_seconds`, `checkpoint_attempts`, and the CLI commands. `startup_timeout_seconds` bounds SDK initialization and thread or turn setup. It does not bound the duration of an active specialist turn.
 

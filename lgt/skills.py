@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from openai_codex import AsyncCodex, CodexConfig
 from openai_codex.generated.v2_all import SkillsListResponse
 
 from .models import Agent
+from .cli_discovery import resolve_codex_binary
 
 
 @dataclass(frozen=True)
@@ -184,12 +186,13 @@ class ClaudeSkillDiscovery:
 
 
 class CodexSkillDiscovery:
-    def __init__(self, codex_bin: str | None = None, client_factory=AsyncCodex) -> None:
+    def __init__(self, codex_bin: str | Callable[[], str] | None = None, client_factory=AsyncCodex) -> None:
         self.codex_bin = codex_bin
         self.client_factory = client_factory
 
     async def discover_skills(self, cwd: str) -> tuple[list[Skill], list[str]]:
-        async with self.client_factory(CodexConfig(codex_bin=self.codex_bin, cwd=cwd)) as client:
+        binary = self.codex_bin() if callable(self.codex_bin) else resolve_codex_binary(self.codex_bin)
+        async with self.client_factory(CodexConfig(codex_bin=binary, cwd=cwd)) as client:
             # Pinned SDK exposes typed protocol requests through its async client.
             response = await client._client.request("skills/list", {"cwds": [cwd], "forceReload": True},
                                                     response_model=SkillsListResponse)

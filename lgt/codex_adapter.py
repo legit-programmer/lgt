@@ -16,6 +16,7 @@ from openai_codex import (
 )
 
 from .attachments import VIEWABLE_IMAGE_TYPES
+from .cli_discovery import resolve_codex_binary
 from .models import NormalizedEvent, Turn
 from .streaming_adapter import tool_call, tool_result, usage, structured_error
 
@@ -60,15 +61,6 @@ _INPUT_FIELDS = frozenset({
 def _tool_input(item: dict[str, Any]) -> dict[str, Any]:
     """Keep only call arguments; completed items also contain uncapped output."""
     return {key: value for key, value in item.items() if key in _INPUT_FIELDS}
-
-
-def bundled_codex_binary(codex_bin: str | None = None) -> str:
-    """Resolve the native CLI installed with the pinned official SDK."""
-    if codex_bin is not None:
-        return codex_bin
-    from openai_codex.client import _resolve_codex_bin
-
-    return str(_resolve_codex_bin(CodexConfig()))
 
 
 class CodexAppServerRunner:
@@ -124,7 +116,7 @@ class CodexAppServerRunner:
     async def probe(self) -> dict[str, Any]:
         """Validate the installed SDK and app-server executable without a model call."""
         from importlib.metadata import version
-        binary = bundled_codex_binary(self.codex_bin)
+        binary = resolve_codex_binary(self.codex_bin)
         process = await asyncio.create_subprocess_exec(
             binary, "app-server", "--help",
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -146,7 +138,7 @@ class CodexAppServerRunner:
     def _launch_args(self, run_id: str) -> tuple[str, ...]:
         if self.launch_args_override is not None:
             return self.launch_args_override
-        binary = bundled_codex_binary(self.codex_bin)
+        binary = resolve_codex_binary(self.codex_bin)
         log_file = self.log_dir / f"{run_id}.stderr.log"
         return (
             sys.executable, str(Path(__file__).with_name("sdk_host.py")),

@@ -93,8 +93,10 @@ def main() -> None:
         run("uv", "export", "--quiet", "--frozen", "--no-dev", "--no-emit-project",
             "--no-hashes", "--output-file", requirements)
         # This modifies only our staging copy, never uv's managed installation.
+        # The export is complete. Resolving again would restore the SDK's
+        # deliberately excluded openai-codex-cli-bin dependency.
         run("uv", "pip", "install", "--break-system-packages", "--python", python,
-            "--requirements", requirements)
+            "--no-deps", "--requirements", requirements)
         site_packages = Path(run(
             python, "-c", "import sysconfig; print(sysconfig.get_path('purelib'))", capture=True
         ))

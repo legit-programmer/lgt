@@ -77,7 +77,7 @@ function InferenceEditor({ agent }: { agent: Agent }) {
         <Popover.Close asChild><button className="fv-icon-btn fv-icon-btn--sm" aria-label="Close agent settings"><X /></button></Popover.Close>
       </header>
       {models.isPending ? <p className="fv-meta fv-inference-state" role="status">Loading available models…</p> : models.isError ? (
-        <div className="fv-inference-state" role="alert"><p className="fv-meta">Could not load this provider's models.</p><button className="fv-btn fv-btn--sm" onClick={() => void models.refetch()}>Retry</button></div>
+        <div className="fv-inference-state" role="alert"><p className="fv-meta">{models.error instanceof Error ? models.error.message : "Could not load this provider's models."}</p><button className="fv-btn fv-btn--sm" onClick={() => void models.refetch()}>Retry</button></div>
       ) : (
         <>
           <fieldset className="fv-inference-field" disabled={locked}>

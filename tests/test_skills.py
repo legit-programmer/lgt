@@ -1,4 +1,5 @@
 from __future__ import annotations
+import sys
 
 import json
 from dataclasses import replace
@@ -109,7 +110,7 @@ async def test_codex_discovery_uses_native_enabled_inventory_and_provenance(tmp_
         async def request(self, method, params, **kwargs):
             calls.append((method, params))
             return response
-    skills, errors = await CodexSkillDiscovery(client_factory=Client).discover_skills(str(tmp_path))
+    skills, errors = await CodexSkillDiscovery(codex_bin=sys.executable, client_factory=Client).discover_skills(str(tmp_path))
     assert calls == [("skills/list", {"cwds": [str(tmp_path)], "forceReload": True})]
     assert not errors and len(skills) == 1
     assert not skills[0].enabled and skills[0].plugin_id == "tools@market"

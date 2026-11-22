@@ -3,7 +3,7 @@ id: 20261008-running-locally
 title: Running locally
 tags: [ops, config]
 created: 2026-10-08
-updated: 2026-10-18
+updated: 2026-11-22
 related: [20261010-desktop-daemon, 20261008-runtime-and-config, 20261008-origins-and-media, 20261008-testing]
 summary: Step-by-step commands to run the backend and the desktop app together for development, including the config the desktop needs and how to point the app at another backend.
 ---
@@ -16,7 +16,9 @@ summary: Step-by-step commands to run the backend and the desktop app together f
 
 - Python 3.13 with `uv`.
 - Node.js 22 with pnpm 10, and Rust stable (MSVC on Windows) for the desktop app.
-- At least one harness CLI that is installed and signed in. The Codex CLI ships with the pinned SDK; Claude Code or Gemini are optional.
+- At least one harness CLI that is installed and signed in. Codex, Claude Code and Gemini are installed separately; Lgt bundles none of their executables. Codex must be at least 0.151.0. Rescan after updating or installing a CLI.
+
+The development environment uses `uv sync`. The pinned Codex SDK dependency metadata deliberately excludes its CLI package. Release builds install the exported dependency list without resolving dependencies again, and verify that `codex_cli_bin` is absent. Do not replace this with a plain `pip install openai-codex`, which reinstalls the bundled CLI.
 
 ## Backend
 

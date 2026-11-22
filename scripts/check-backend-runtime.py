@@ -16,7 +16,7 @@ from pathlib import Path
 
 
 async def check_process_host() -> None:
-    from lgt.codex_adapter import bundled_codex_binary
+    import importlib.util
     from lgt.processes import spawn_command
 
     tree = await spawn_command(
@@ -29,10 +29,7 @@ async def check_process_host() -> None:
         assert stdout.strip() == b"lgt-process-host-ok", stdout
     finally:
         await tree.close()
-    binary = Path(bundled_codex_binary())
-    assert binary.is_file(), binary
-    completed = subprocess.run([str(binary), "--version"], capture_output=True, check=True, timeout=15)
-    assert b"codex" in completed.stdout.lower(), completed.stdout
+    assert importlib.util.find_spec("codex_cli_bin") is None, "Release must not contain a Codex executable package"
 
 
 def request(port: int, token: str | None = None, method: str = "GET") -> dict:
@@ -98,4 +95,4 @@ if __name__ == "__main__":
     asyncio.run(check_process_host())
     if arguments.daemon:
         check_daemon()
-    print("Bundled interpreter, child process host and Codex binary verified.")
+    print("Bundled interpreter and child process host verified; no bundled Codex executable.")

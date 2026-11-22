@@ -448,15 +448,17 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
 function CliCard({ harness, selected, onSelect }: { harness: Harness; selected: boolean; onSelect: () => void }) {
   const custom = harness.harness === "custom";
   const missing = !harness.found && !custom;
-  const detail = custom
+  const detail = harness.error ?? (custom
     ? "any command that speaks stdio"
     : harness.found
       ? [harness.path ? displayPath(harness.path, 34) : null, harness.version].filter(Boolean).join(" · ")
-      : "not found on PATH";
+      : "not found on PATH");
   const badge = custom
     ? { text: "command", tone: "" }
     : missing
       ? { text: "install", tone: "fv-chip--failed" }
+      : harness.error
+        ? { text: "check CLI", tone: "fv-chip--failed" }
       : harness.auth === "signed_out"
         ? { text: "sign in", tone: "fv-chip--failed" }
         : { text: "detected", tone: "fv-chip--success" };

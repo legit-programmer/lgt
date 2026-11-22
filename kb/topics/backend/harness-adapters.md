@@ -3,7 +3,7 @@ id: 20261008-harness-adapters
 title: Harness adapters
 tags: [backend, harness]
 created: 2026-10-08
-updated: 2026-11-10
+updated: 2026-11-22
 related: [20261008-run-lifecycle, 20261008-process-hosting, 20261008-full-permission-agents, 20261008-open-gaps, 20261013-skill-invocation, 20261025-focus-mode]
 summary: The harness registry (discovery, catalogs, capability-based validation, runner factory) and the Codex, Claude, Gemini, and custom adapters that turn CLI output into normalized events.
 ---
@@ -14,7 +14,13 @@ summary: The harness registry (discovery, catalogs, capability-based validation,
 
 ## Codex session resume
 
-`CodexAppServerRunner.start` calls `thread_resume(..., include_turns=False)`. The SDK sends `excludeTurns: true`, so a large native history is not returned through the bounded host. This omits response history only; Codex retains its model context. Lgt renders history from its own event log. The pinned SDK and bundled runtime support this option.
+`CodexAppServerRunner.start` calls `thread_resume(..., include_turns=False)`. The SDK sends `excludeTurns: true`, so a large native history is not returned through the bounded host. This omits response history only; Codex retains its model context. Lgt renders history from its own event log. The pinned SDK supports this option; locally installed Codex must be at least 0.151.0.
+
+## Local Codex discovery
+
+`lgt/cli_discovery.py` resolves an explicit `codex_bin`, PATH, then common installation locations. Windows npm shims resolve to their native executable without a shell. Missing explicit paths fail instead of falling back. Lgt ships the Python SDK only: `pyproject.toml` overrides the pinned dependency metadata to omit its executable package, and the release builder installs the exported lockfile with `--no-deps`.
+
+Rescanning refreshes the executable used by model discovery, new runs, skills and default checkpoints. The catalog reports the actual path/version and an optional `error`; missing Codex does not prevent backend startup. Existing runs keep their original process.
 
 ## Registry (`lgt/harnesses.py`)
 

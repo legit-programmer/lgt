@@ -14,6 +14,13 @@ dependencies = [
 [tool.uv]
 package = false
 
+# Keep the protocol SDK, but require a user-installed Codex executable.
+# Mirrors the pinned SDK metadata except for openai-codex-cli-bin.
+[[tool.uv.dependency-metadata]]
+name = "openai-codex"
+version = "0.160.1"
+requires-dist = ["pydantic>=2.12", "packaging>=26.2"]
+
 [dependency-groups]
 dev = [
     "httpx>=0.28.1",

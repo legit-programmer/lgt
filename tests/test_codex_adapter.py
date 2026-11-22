@@ -15,6 +15,12 @@ from lgt.codex_adapter import CodexAppServerRunner
 from lgt.models import Agent, Channel, Run, Session, Turn
 
 
+@pytest.fixture(autouse=True)
+def fake_local_binary(monkeypatch):
+    # Fake clients never launch it; SDK integration tests supply their own host.
+    monkeypatch.setattr("lgt.codex_adapter.resolve_codex_binary", lambda _: sys.executable)
+
+
 def sample_turn(tmp_path, *, resume=False):
     cwd = str(tmp_path)
     agent = Agent("a", "codex", "Codex", "helper", "codex", "gpt-test", "Be concise.")

@@ -70,6 +70,7 @@ export interface HarnessTool {
 }
 
 export interface Harness {
+  error?: string | null;
   harness: HarnessId;
   found: boolean;
   path: string | null;

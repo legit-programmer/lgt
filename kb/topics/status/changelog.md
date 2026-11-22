@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-11-10
+updated: 2026-11-22
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,10 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2026-11-22
+
+- Discover user-installed Codex for models, runs, skills and checkpoints, including Windows npm native executables. Rescan refreshes the selected path; missing or incompatible CLIs report errors without preventing backend startup. Remove the Codex executable dependency from development and release installs while retaining the pinned Python SDK. Surface discovery errors in the agent UI.
 
 ## 2026-11-10
 

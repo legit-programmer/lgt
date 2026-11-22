@@ -7,7 +7,7 @@ from dataclasses import MISSING, dataclass, fields
 from pathlib import Path
 from typing import Any
 
-from .codex_adapter import CodexAppServerRunner, bundled_codex_binary
+from .codex_adapter import CodexAppServerRunner
 from .config import Settings
 from .gateway import create_app
 from .harnesses import HarnessRegistry
@@ -137,16 +137,22 @@ class BackendRuntime:
             self.harness_info = next((entry for entry in self.harness_registry.list() if entry["harness"] == "codex"), {})
             summarizer = None
             if self.config.checkpoint_mode == "cli":
-                binary = bundled_codex_binary(self.config.codex_bin)
+                cli_invoke = make_cli_invoker(output_limit_bytes=self.settings.ndjson_line_limit)
+
+                async def invoke_checkpoint(argv, cwd, prompt, timeout_seconds):
+                    if not self.config.codex_checkpoint_command and argv[0] == "codex":
+                        argv = [self.harness_registry.codex_executable(), *argv[1:]]
+                    return await cli_invoke(argv, cwd, prompt, timeout_seconds)
+
                 summarizer = CLISummarizer(
                     claude_command=list(self.config.claude_command),
-                    codex_command=list(self.config.codex_checkpoint_command or (binary,)),
+                    codex_command=list(self.config.codex_checkpoint_command or ("codex",)),
                     cwd=str(self.settings.data_dir),
                     timeout_seconds=self.settings.checkpoint_timeout_seconds,
                     attempts=self.settings.checkpoint_attempts,
                     claude_model=self.settings.checkpoint_claude_model,
                     codex_model=self.settings.checkpoint_codex_model,
-                    invoke=make_cli_invoker(output_limit_bytes=self.settings.ndjson_line_limit),
+                    invoke=invoke_checkpoint,
                 )
             self._orch = Orchestrator(
                 self._store, self.settings, self.harness_registry.runner,
