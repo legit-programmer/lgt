@@ -6,8 +6,8 @@ import type { Channel } from "../../api/types";
 import { reportError } from "../../store/workspace";
 
 const choices = [
-  ["deferred", "Deferred", "Skip new summaries. Fresh sessions replay retained history, using any existing checkpoint."],
-  ["cli", "Automatic summaries", "When history grows long, use an extra model call after a completed run. Fresh sessions get a summary plus recent messages."],
+  ["deferred", "Deferred", "Skip new summaries. Fresh sessions replay retained history, using any existing checkpoint. Agents keep the most context, but each fresh start costs more tokens."],
+  ["cli", "Automatic summaries", "When history grows long, use an extra model call after a completed run. Fresh sessions get a summary plus recent messages. Each fresh start costs fewer tokens, but older details are condensed."],
 ] as const;
 
 export function CheckpointModeButton({ channel }: { channel: Channel }) {

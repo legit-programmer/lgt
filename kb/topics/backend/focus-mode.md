@@ -12,7 +12,7 @@ summary: Per-channel and DM Focus controls determine streaming, retained history
 
 `Channel.focus_mode` defaults to false for new channels, DMs and migrated databases. `PATCH /channels/{id}` accepts `focus_mode`; the mailbox saves it, appends `channel_changed`, and publishes authoritative channel summaries and context. Running turns keep their captured `Turn.channel` settings. A toggle affects the next dispatched turn.
 
-The Focus tooltip explains streaming and session reuse. The adjacent checkpoint selector controls a separate per-channel setting. Deferred skips new summaries. Automatic summaries can make an extra model call after a completed run when history reaches the configured threshold. Both modes can use an existing valid checkpoint.
+The Focus tooltip explains streaming and session reuse. The adjacent checkpoint selector controls a separate per-channel setting. Deferred skips new summaries. Automatic summaries can make an extra model call after a completed run when history reaches the configured threshold. Both modes can use an existing valid checkpoint. The selector states the tradeoff: Deferred keeps the most context but each fresh start costs more tokens; automatic summaries cost fewer tokens per fresh start but condense older details.
 
 ## Storage and delivery
 

@@ -14,7 +14,10 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 
 Add new entries at the top. Use `git log --oneline` for the full history.
 
-- 2026-11-26 ? Added a Focus tooltip and per-channel checkpoint selection in channel and DM headers.
+## 2026-11-26
+
+- Checkpoint selector descriptions now state the context-versus-token-cost tradeoff of each mode.
+- Added a Focus tooltip and per-channel checkpoint selection in channel and DM headers.
 
 ## 2026-11-22
 
