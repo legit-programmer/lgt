@@ -98,6 +98,7 @@ class Channel:
     ownership_version: int = 0
     allow_handoff: bool = True
     focus_mode: bool = False
+    checkpoint_mode: str = "deferred"
 
 
 @dataclass(frozen=True)

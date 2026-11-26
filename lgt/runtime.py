@@ -121,7 +121,7 @@ class BackendRuntime:
         self._lock.acquire()
         try:
             self.settings.data_dir.mkdir(parents=True, exist_ok=True)
-            self._store = Store(self.settings.database_path)
+            self._store = Store(self.settings.database_path, default_checkpoint_mode=self.config.checkpoint_mode)
             self.harness_registry = HarnessRegistry(self.settings, self.config.codex_bin,
                 self.config.claude_command, self.config.gemini_command)
             await self.harness_registry.scan()
@@ -135,25 +135,23 @@ class BackendRuntime:
                 elif isinstance(result, BaseException):
                     raise result
             self.harness_info = next((entry for entry in self.harness_registry.list() if entry["harness"] == "codex"), {})
-            summarizer = None
-            if self.config.checkpoint_mode == "cli":
-                cli_invoke = make_cli_invoker(output_limit_bytes=self.settings.ndjson_line_limit)
+            cli_invoke = make_cli_invoker(output_limit_bytes=self.settings.ndjson_line_limit)
 
-                async def invoke_checkpoint(argv, cwd, prompt, timeout_seconds):
-                    if not self.config.codex_checkpoint_command and argv[0] == "codex":
-                        argv = [self.harness_registry.codex_executable(), *argv[1:]]
-                    return await cli_invoke(argv, cwd, prompt, timeout_seconds)
+            async def invoke_checkpoint(argv, cwd, prompt, timeout_seconds):
+                if not self.config.codex_checkpoint_command and argv[0] == "codex":
+                    argv = [self.harness_registry.codex_executable(), *argv[1:]]
+                return await cli_invoke(argv, cwd, prompt, timeout_seconds)
 
-                summarizer = CLISummarizer(
-                    claude_command=list(self.config.claude_command),
-                    codex_command=list(self.config.codex_checkpoint_command or ("codex",)),
-                    cwd=str(self.settings.data_dir),
-                    timeout_seconds=self.settings.checkpoint_timeout_seconds,
-                    attempts=self.settings.checkpoint_attempts,
-                    claude_model=self.settings.checkpoint_claude_model,
-                    codex_model=self.settings.checkpoint_codex_model,
-                    invoke=invoke_checkpoint,
-                )
+            summarizer = CLISummarizer(
+                claude_command=list(self.config.claude_command),
+                codex_command=list(self.config.codex_checkpoint_command or ("codex",)),
+                cwd=str(self.settings.data_dir),
+                timeout_seconds=self.settings.checkpoint_timeout_seconds,
+                attempts=self.settings.checkpoint_attempts,
+                claude_model=self.settings.checkpoint_claude_model,
+                codex_model=self.settings.checkpoint_codex_model,
+                invoke=invoke_checkpoint,
+            )
             self._orch = Orchestrator(
                 self._store, self.settings, self.harness_registry.runner,
                 self.harness_registry.artifact_exists,

@@ -69,7 +69,7 @@ def _channel(row: sqlite3.Row) -> Channel:
         created_at=row["created_at"], archived_at=row["archived_at"],
         primary_agent_id=row["primary_agent_id"], ownership_version=row["ownership_version"],
         allow_handoff=bool(row["allow_handoff"]),
-        focus_mode=bool(row["focus_mode"]),
+        focus_mode=bool(row["focus_mode"]), checkpoint_mode=row["checkpoint_mode"],
     )
 
 
@@ -145,7 +145,8 @@ class Store:
     non-human root events without a chain raise ``WorkspaceError``.
     """
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, *, default_checkpoint_mode: str = "deferred"):
+        self.default_checkpoint_mode = default_checkpoint_mode
         self.conn = sqlite3.connect(str(path), isolation_level=None, timeout=30)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
@@ -230,6 +231,7 @@ class Store:
                 "primary_agent_id": "TEXT REFERENCES agents(agent_id)",
                 "ownership_version": "INTEGER NOT NULL DEFAULT 0",
                 "allow_handoff": "INTEGER NOT NULL DEFAULT 1 CHECK (allow_handoff IN (0, 1))",
+                "checkpoint_mode": "TEXT NOT NULL DEFAULT 'deferred' CHECK (checkpoint_mode IN ('deferred', 'cli'))",
                 "focus_mode": "INTEGER NOT NULL DEFAULT 0 CHECK (focus_mode IN (0, 1))",
             },
             "dispatch_queue": {"task_owner_id": "TEXT REFERENCES agents(agent_id)"},
@@ -240,6 +242,8 @@ class Store:
                 for column, declaration in columns.items():
                     if column not in existing:
                         self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+                        if table == "channels" and column == "checkpoint_mode":
+                            self.conn.execute("UPDATE channels SET checkpoint_mode = ?", (self.default_checkpoint_mode,))
             self.conn.execute(
                 """UPDATE runs SET tokens_total = tokens_in + tokens_out
                    WHERE tokens_total = 0 AND (tokens_in != 0 OR tokens_out != 0)"""
@@ -382,14 +386,14 @@ class Store:
                 """INSERT INTO channels (
                        channel_id, kind, name, cwd, cwd_managed, next_seq,
                        rendered_chars_since_checkpoint, created_at, archived_at,
-                       primary_agent_id, ownership_version, allow_handoff, focus_mode
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       primary_agent_id, ownership_version, allow_handoff, focus_mode, checkpoint_mode
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     channel.channel_id, channel.kind, channel.name, channel.cwd,
                     int(channel.cwd_managed), channel.next_seq,
                     channel.rendered_chars_since_checkpoint, channel.created_at,
                     channel.archived_at, channel.primary_agent_id, channel.ownership_version,
-                    int(channel.allow_handoff), int(channel.focus_mode),
+                    int(channel.allow_handoff), int(channel.focus_mode), channel.checkpoint_mode,
                 ),
             )
             for member_kind, member_id in members:
@@ -473,7 +477,8 @@ class Store:
 
     def patch_channel(self, channel_id: str, *, name: str | None = None,
                       archived: bool | None = None, allow_handoff: bool | None = None,
-                      focus_mode: bool | None = None) -> Channel:
+                      focus_mode: bool | None = None,
+                      checkpoint_mode: str | None = None) -> Channel:
         with self.transaction():
             channel = self.get_channel(channel_id)
             if name is not None:
@@ -487,6 +492,9 @@ class Store:
             if allow_handoff is not None:
                 self.conn.execute("UPDATE channels SET allow_handoff = ? WHERE channel_id = ?",
                                   (int(allow_handoff), channel_id))
+            if checkpoint_mode is not None:
+                self.conn.execute("UPDATE channels SET checkpoint_mode = ? WHERE channel_id = ?",
+                                  (checkpoint_mode, channel_id))
             if focus_mode is not None:
                 self.conn.execute("UPDATE channels SET focus_mode = ? WHERE channel_id = ?",
                                   (int(focus_mode), channel_id))

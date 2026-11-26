@@ -167,6 +167,7 @@ export interface Channel {
   ownership_version: number;
   allow_handoff: boolean;
   focus_mode: boolean;
+  checkpoint_mode: "deferred" | "cli";
 }
 
 export interface ChannelSummary extends Channel {

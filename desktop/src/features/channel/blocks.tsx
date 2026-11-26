@@ -454,7 +454,8 @@ export function Notice({ event, ctx }: { event: WorkspaceEvent; ctx: BlockContex
       return (
         <div className="fv-notice">
           {payload.focus_mode !== undefined ? <Focus /> : payload.allow_handoff !== undefined ? <ArrowLeftRight /> : <Hash />}
-          <span>{payload.archived_at ? "channel archived" : payload.focus_mode !== undefined ?
+          <span>{payload.archived_at ? "channel archived" : payload.checkpoint_mode !== undefined ?
+            `checkpoints ? ${payload.checkpoint_mode === "cli" ? "automatic summaries" : "deferred"}` : payload.focus_mode !== undefined ?
             `focus mode ${payload.focus_mode ? "on" : "off"} · applies from the next turn` : payload.allow_handoff !== undefined ?
             `agent handoffs ${payload.allow_handoff ? "enabled" : "disabled"}` : `channel is now #${String(payload.name)}`}</span>
         </div>

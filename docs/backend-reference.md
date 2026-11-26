@@ -145,7 +145,7 @@ Absent requirements remain unknown; an empty array explicitly declares none. Cla
 | PATCH | `/agents/{agent_id}/inference` | Update model and/or reasoning level while preserving the provider. |
 | POST, DELETE | `/agents/{agent_id}/retire`, `/agents/{agent_id}` | Soft retirement. The POST uses the `/retire` path; DELETE uses the agent path. |
 | GET, POST | `/channels` | List or create channels and DMs. |
-| PATCH | `/channels/{channel_id}` | Update `name`, `allow_handoff`, `primary_agent_id`, or `focus_mode`; at least one field is required. |
+| PATCH | `/channels/{channel_id}` | Update `name`, `allow_handoff`, `primary_agent_id`, `focus_mode`, or `checkpoint_mode`; at least one field is required. |
 | POST | `/channels/{channel_id}/unarchive` | Restore an archived channel. A retired agent's DM stays archived. |
 | POST | `/channels/{channel_id}/read` | Advance the server read cursor with `{"seq": 12}`. |
 | GET | `/channels/{channel_id}/context?agent_id=` | Session mode, message count, reported context tokens, window size, and checkpoint. |
@@ -330,7 +330,9 @@ Direct primary delivery writes `routing_decision` with `method: "primary"`, `rea
 
 `POST /harnesses/scan` resolves the executable again. Catalog `path` and `version` describe that installation; optional `error` reports missing, incompatible or failed Codex discovery. Model lookup and agent validation surface this error. New runs, skill discovery and default Codex checkpoints use the scanned executable; existing runs are not restarted. `claude_command`, `gemini_command`, and `codex_checkpoint_command` remain explicit argv arrays. A non-null checkpoint command overrides discovery. Commands launch without shell interpolation.
 
-`checkpoint_mode` must be `cli` or `deferred`. The CLI summarizer uses `checkpoint_claude_model`, `checkpoint_codex_model`, `checkpoint_timeout_seconds`, `checkpoint_attempts`, and the CLI commands. `startup_timeout_seconds` bounds SDK initialization and thread or turn setup. It does not bound the duration of an active specialist turn.
+Channels and DMs store their own `checkpoint_mode`. New channels and existing channels migrated from an older database start with the configured mode. PATCH selects `deferred` (skip new summaries) or `cli` (generate summaries after eligible completed runs). The selection appears on channel summaries and in the `channel_changed` event. A summary already in progress can finish.
+
+The configured default `checkpoint_mode` must be `cli` or `deferred`. The CLI summarizer uses `checkpoint_claude_model`, `checkpoint_codex_model`, `checkpoint_timeout_seconds`, `checkpoint_attempts`, and the CLI commands. `startup_timeout_seconds` bounds SDK initialization and thread or turn setup. It does not bound the duration of an active specialist turn.
 
 For existing configuration files, the loader maps `router_model`, `codex_router_model`, `router_attempts`, and `codex_router_command` to their checkpoint equivalents. The old `router_timeout_seconds` supplies checkpoint and startup timeouts. Supplying both old and corresponding new names is rejected. `router_context_events` and `route_after_active` are accepted and ignored; they enable no router behavior.
 

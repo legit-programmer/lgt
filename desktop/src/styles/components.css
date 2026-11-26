@@ -1566,3 +1566,10 @@ button.fv-tool:hover {
     transition: none;
   }
 }
+
+.fv-mode-help { width: min(20rem, calc(100vw - 16px)); }
+.fv-checkpoint-options { min-width: 0; margin: 0; padding: 0; border: 0; }
+.fv-checkpoint-options legend { padding: var(--space-250); font-weight: 600; }
+.fv-checkpoint-options label { align-items: baseline; white-space: normal; }
+.fv-checkpoint-options input { accent-color: var(--accent); }
+.fv-checkpoint-options small { display: block; color: var(--text-2); font: var(--type-meta); }

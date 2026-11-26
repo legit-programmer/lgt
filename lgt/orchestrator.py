@@ -214,7 +214,8 @@ class Orchestrator:
             path = Path(cwd) if cwd else self.settings.workspace_dir / channel_id
             if cwd is None:
                 path.mkdir(parents=True, exist_ok=True)
-            channel = Channel(channel_id, "dm", agent.name, str(path), cwd is None)
+            channel = Channel(channel_id, "dm", agent.name, str(path), cwd is None,
+                              checkpoint_mode=self.store.default_checkpoint_mode)
             self.store.create_channel(channel, [("human", self.human_id), ("agent", agent.agent_id)])
         else:
             channel = existing
@@ -248,6 +249,7 @@ class Orchestrator:
         if managed:
             path.mkdir(parents=True, exist_ok=True)
         channel = Channel(channel_id, kind, name.strip(), str(path), managed,
+                          checkpoint_mode=self.store.default_checkpoint_mode,
                           primary_agent_id=agents[0] if kind == "dm" else primary_agent_id)
         self.store.create_channel(channel, [("human", self.human_id), *[("agent", a) for a in agents]])
         self._refresh_subscriptions()
@@ -542,7 +544,8 @@ class Orchestrator:
 
     async def patch_channel(self, channel_id: str, name: str | None = None,
                             archived: bool | None = None, allow_handoff: bool | None = None,
-                            primary_agent_id: str | None = None, focus_mode: bool | None = None) -> Channel:
+                            primary_agent_id: str | None = None, focus_mode: bool | None = None,
+                            checkpoint_mode: str | None = None) -> Channel:
         def patch() -> Channel:
             channel = self.store.get_channel(channel_id)
             if not any(member["member_kind"] == "human" and member["member_id"] == self.human_id
@@ -559,7 +562,7 @@ class Orchestrator:
                     raise WorkspaceError("the primary agent must be an available channel member")
             with self.store.transaction():
                 self.store.patch_channel(channel_id, name=name, archived=archived, allow_handoff=allow_handoff,
-                                         focus_mode=focus_mode)
+                                         focus_mode=focus_mode, checkpoint_mode=checkpoint_mode)
                 if archived:
                     for queued in self.store.queue(channel_id):
                         if queued.state in PENDING_QUEUE_STATES:
@@ -568,6 +571,7 @@ class Orchestrator:
                                      {"name": self.store.get_channel(channel_id).name,
                                       "archived_at": self.store.get_channel(channel_id).archived_at,
                                       **({"allow_handoff": allow_handoff} if allow_handoff is not None else {}),
+                                      **({"checkpoint_mode": checkpoint_mode} if checkpoint_mode is not None else {}),
                                       **({"focus_mode": focus_mode} if focus_mode is not None else {})})
                 ownership = self._set_owner(event, primary_agent_id, "user_selection") if primary_agent_id is not None else None
             self._publish(event)
@@ -624,10 +628,11 @@ class Orchestrator:
         with self.store.transaction():
             for agent in agents:
                 self.store.put_agent(agent)
-                dm = Channel(new_id(), "dm", agent.name, cwd, False)
+                dm = Channel(new_id(), "dm", agent.name, cwd, False, checkpoint_mode=self.store.default_checkpoint_mode)
                 self.store.create_channel(dm, [("human", self.human_id), ("agent", agent.agent_id)])
                 self.store.set_agent_dm_channel(agent.agent_id, dm.channel_id)
             general = Channel(new_id(), "channel", "general", cwd, False,
+                              checkpoint_mode=self.store.default_checkpoint_mode,
                               primary_agent_id=agents[agent_templates.index(primary_agent_template)].agent_id)
             self.store.create_channel(general, [("human", self.human_id), *[("agent", agent.agent_id) for agent in agents]])
         self._refresh_subscriptions()
@@ -1536,7 +1541,7 @@ class Orchestrator:
         if self.summarizer is None or self._closing or cid in self._checkpoint_tasks:
             return
         channel = self.store.get_channel(cid)
-        if channel.rendered_chars_since_checkpoint < self.settings.checkpoint_threshold:
+        if channel.checkpoint_mode != "cli" or channel.rendered_chars_since_checkpoint < self.settings.checkpoint_threshold:
             return
         events = self.store.events(cid)
         plan = cold_plan(events)

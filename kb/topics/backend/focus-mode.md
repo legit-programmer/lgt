@@ -3,7 +3,7 @@ id: 20261025-focus-mode
 title: Focus mode
 tags: [backend, desktop, context, runs, ui]
 created: 2026-10-25
-updated: 2026-11-02
+updated: 2026-11-26
 related: [20261008-context-and-sessions, 20261008-run-lifecycle, 20261008-harness-adapters, 20261008-screens, 20261008-timeline-model, 20261008-event-store, 20261021-artefacts]
 summary: Per-channel and DM Focus controls determine streaming, retained history, final-reply selection and native session reuse.
 ---
@@ -11,6 +11,8 @@ summary: Per-channel and DM Focus controls determine streaming, retained history
 # Focus mode
 
 `Channel.focus_mode` defaults to false for new channels, DMs and migrated databases. `PATCH /channels/{id}` accepts `focus_mode`; the mailbox saves it, appends `channel_changed`, and publishes authoritative channel summaries and context. Running turns keep their captured `Turn.channel` settings. A toggle affects the next dispatched turn.
+
+The Focus tooltip explains streaming and session reuse. The adjacent checkpoint selector controls a separate per-channel setting. Deferred skips new summaries. Automatic summaries can make an extra model call after a completed run when history reaches the configured threshold. Both modes can use an existing valid checkpoint.
 
 ## Storage and delivery
 

@@ -1,3 +1,4 @@
+import * as Tooltip from "@radix-ui/react-tooltip";
 import { Focus } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../api/client";
@@ -17,11 +18,20 @@ export function FocusModeToggle({ channel }: { channel: Channel }) {
     }
   };
   return (
-    <button className={`fv-btn fv-btn--sm${channel.focus_mode ? " fv-btn--primary" : ""}`}
-      aria-label="Focus mode" aria-pressed={channel.focus_mode} disabled={saving}
-      title={`${channel.focus_mode ? "Show completed replies only" : "Stream all agent activity"} · applies from the next turn`}
-      onClick={() => void toggle()}>
-      <Focus /><span>Focus {channel.focus_mode ? "on" : "off"}</span>
-    </button>
+    <Tooltip.Root>
+      <Tooltip.Trigger asChild>
+        <button className={`fv-btn fv-btn--sm${channel.focus_mode ? " fv-btn--primary" : ""}`}
+          aria-label="Focus mode" aria-pressed={channel.focus_mode} disabled={saving}
+          onClick={() => void toggle()}>
+          <Focus /><span>Focus {channel.focus_mode ? "on" : "off"}</span>
+        </button>
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Content className="fv-tooltip fv-glass fv-mode-help" sideOffset={6} collisionPadding={8}>
+          <strong>Focus on</strong> streams progress and tools into a thread and resumes the session when possible.
+          <br /><strong>Focus off</strong> shows the final reply and tool count. Each turn starts fresh from channel history.
+        </Tooltip.Content>
+      </Tooltip.Portal>
+    </Tooltip.Root>
   );
 }

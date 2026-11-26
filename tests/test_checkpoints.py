@@ -31,7 +31,7 @@ class DeferredSummarizer:
 
 @pytest.fixture
 async def checkpoint_workspace(tmp_path):
-    store = Store(tmp_path / "checkpoint.sqlite3")
+    store = Store(tmp_path / "checkpoint.sqlite3", default_checkpoint_mode="cli")
     runner_factory = ControlledFactory()
     summarizer = DeferredSummarizer()
     orch = Orchestrator(
@@ -70,7 +70,7 @@ def checkpoint_events(store, channel_id: str):
 
 @pytest.mark.asyncio
 async def test_async_checkpoint_keeps_its_captured_covers_seq_when_messages_arrive(tmp_path):
-    store = Store(tmp_path / "captured.sqlite3")
+    store = Store(tmp_path / "captured.sqlite3", default_checkpoint_mode="cli")
     runner_factory = ControlledFactory()
     summarizer = DeferredSummarizer()
     orch = Orchestrator(
@@ -117,7 +117,7 @@ async def test_async_checkpoint_keeps_its_captured_covers_seq_when_messages_arri
 
 @pytest.mark.asyncio
 async def test_checkpoint_retains_the_recent_raw_tail_for_cold_rebuild(tmp_path):
-    store = Store(tmp_path / "tail.sqlite3")
+    store = Store(tmp_path / "tail.sqlite3", default_checkpoint_mode="cli")
     runner_factory = ControlledFactory()
     summarizer = DeferredSummarizer()
     orch = Orchestrator(
@@ -154,7 +154,7 @@ async def test_checkpoint_retains_the_recent_raw_tail_for_cold_rebuild(tmp_path)
 
 @pytest.mark.asyncio
 async def test_rolling_checkpoint_prompt_includes_the_previous_summary(tmp_path):
-    store = Store(tmp_path / "rolling.sqlite3")
+    store = Store(tmp_path / "rolling.sqlite3", default_checkpoint_mode="cli")
     runner_factory = ControlledFactory()
     summarizer = DeferredSummarizer()
     orch = Orchestrator(
@@ -191,7 +191,7 @@ async def test_rolling_checkpoint_prompt_includes_the_previous_summary(tmp_path)
 @pytest.mark.parametrize("change", ["reset", "edit"])
 @pytest.mark.asyncio
 async def test_reset_or_edit_to_covered_seq_while_pending_rejects_stale_checkpoint(tmp_path, change):
-    store = Store(tmp_path / f"stale-{change}.sqlite3")
+    store = Store(tmp_path / f"stale-{change}.sqlite3", default_checkpoint_mode="cli")
     runner_factory = ControlledFactory()
     summarizer = DeferredSummarizer()
     orch = Orchestrator(
@@ -230,7 +230,7 @@ async def test_reset_or_edit_to_covered_seq_while_pending_rejects_stale_checkpoi
 
 @pytest.mark.asyncio
 async def test_failed_summary_keeps_previous_checkpoint_and_counter(tmp_path):
-    store = Store(tmp_path / "failure.sqlite3")
+    store = Store(tmp_path / "failure.sqlite3", default_checkpoint_mode="cli")
     runner_factory = ControlledFactory()
     summarizer = DeferredSummarizer()
     orch = Orchestrator(
@@ -270,7 +270,7 @@ async def test_failed_summary_keeps_previous_checkpoint_and_counter(tmp_path):
 
 @pytest.mark.asyncio
 async def test_raw_tool_result_does_not_increase_rendered_checkpoint_counter(tmp_path):
-    store = Store(tmp_path / "tool-result.sqlite3")
+    store = Store(tmp_path / "tool-result.sqlite3", default_checkpoint_mode="cli")
     runner_factory = ControlledFactory()
     summarizer = DeferredSummarizer()
     orch = Orchestrator(
@@ -301,3 +301,14 @@ async def test_raw_tool_result_does_not_increase_rendered_checkpoint_counter(tmp
     finally:
         await orch.close()
         store.close()
+
+
+@pytest.mark.asyncio
+async def test_deferred_channel_skips_new_summaries(checkpoint_workspace):
+    orch, store, factory, channel, summarizer = checkpoint_workspace
+    other = orch.create_channel("another channel", agent_ids=["alpha"], primary_agent_id="alpha")
+    changed = await orch.patch_channel(channel.channel_id, checkpoint_mode="deferred")
+    assert changed.checkpoint_mode == "deferred"
+    assert store.get_channel(other.channel_id).checkpoint_mode == "cli"
+    await start_and_finish(orch, factory, channel, "long history " * 30)
+    assert not summarizer.calls
