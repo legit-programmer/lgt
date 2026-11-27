@@ -15,6 +15,7 @@ import { Toasts } from "./components/Toasts";
 import { TopBar } from "./components/TopBar";
 import { StartupOverlay } from "./components/StartupOverlay";
 import { ConnectionDialog } from "./features/settings/ConnectionDialog";
+import { SettingsScreen } from "./features/settings/SettingsScreen";
 import { ScanOverlay } from "./components/ScanOverlay";
 import { PathPromptHost } from "./components/PathPrompt";
 import { isMobile, useCompactLayout, useTouchPanels } from "./lib/platform";
@@ -221,6 +222,7 @@ function Workspace() {
         {view.kind === "agent-new" ? <AgentForm key="new" agentId={null} /> : null}
         {view.kind === "agent-edit" ? <AgentForm key={view.agentId} agentId={view.agentId} /> : null}
         {view.kind === "onboarding" ? <Onboarding /> : null}
+        {view.kind === "settings" ? <SettingsScreen /> : null}
       </main>
       <CommandPalette />
       <NewChannelDialog />

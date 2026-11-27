@@ -3,14 +3,14 @@ id: 20261008-screens
 title: Screens and features
 tags: [desktop, ui]
 created: 2026-10-08
-updated: 2026-11-08
+updated: 2026-11-28
 related: [20261008-timeline-model, 20261008-live-state, 20261008-design-system, 20261008-open-gaps, 20261013-skill-invocation, 20261021-artefacts, 20261025-focus-mode]
-summary: Which desktop/src/features file implements each screen of Lgt Screens.pdf, which backend routes each uses, and which design elements are deliberately omitted.
+summary: Which desktop/src/features file implements each screen of Lgt Screens.pdf and the Settings page, which backend routes each uses, and which design elements are deliberately omitted.
 ---
 
 # Screens and features
 
-> Summary: Which desktop/src/features file implements each screen of Lgt Screens.pdf, which backend routes each uses, and which design elements are deliberately omitted.
+> Summary: Which desktop/src/features file implements each screen of Lgt Screens.pdf and the Settings page, which backend routes each uses, and which design elements are deliberately omitted.
 
 ## Map
 
@@ -26,8 +26,18 @@ The composer lists skills across Codex and Claude installations through `/` and 
 | 5. Onboarding | `features/onboarding/Onboarding.tsx` | `/harnesses`, `/templates`, `/bootstrap` |
 | New channel | `features/channel/NewChannelDialog.tsx` | `POST /channels` with nonempty members and explicit `primary_agent_id` |
 | Ctrl/⌘ K palette | `features/palette/CommandPalette.tsx` | `/search`, `/unarchive` |
+| Settings (sidebar gear, `#/settings/<section>`) | `features/settings/SettingsScreen.tsx`, `DevicesSettings.tsx`, `ConnectionDialog.tsx` | `PATCH /me`, `GET`/`PATCH /workspace/settings`, `/harnesses`, `/connection`, `/devices` |
 
 **Shortcuts** (one `keydown` handler in `App.tsx`): Ctrl/⌘ K opens the palette; Ctrl/⌘ B shows or hides the left sidebar; Ctrl/⌘ Alt B shows or hides the right panel; Alt ← / → go back and forward. The B shortcuts match the physical key (`event.code`), because Alt changes `event.key` on some layouts. The sidebar and panel buttons name their shortcut in a tooltip and in `aria-keyshortcuts`.
+
+## Settings (`features/settings/SettingsScreen.tsx`)
+
+The sidebar gear opens a page with a section list and one section at a time:
+- **Profile:** display name (`PATCH /me`).
+- **Appearance:** theme and, on the Windows shell, the frosted window. These are this window's local preferences (`store/ui.ts`), the same ones the sidebar and channel menu toggle.
+- **Checkpoints:** the summary model. CLI cards for Claude Code and Codex, then the selected CLI's catalog models plus `default · <configured model>`. Each click sends `PATCH /workspace/settings` and shows the server's answer; a rejected choice keeps the saved one and shows the error. Below it, the configured limits and default mode, read-only. The channel's bookmark popover links here.
+- **Devices:** only for the local administrator (`/connection`), the former devices dialog.
+- **Connection:** the backend address and the pairing dialog, which used to be a sidebar button.
 
 ## Top bar
 

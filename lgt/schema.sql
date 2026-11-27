@@ -150,6 +150,14 @@ CREATE TABLE IF NOT EXISTS human_profiles (
     display_name TEXT NOT NULL
 );
 
+-- Workspace preferences chosen at runtime, such as the checkpoint summarizer.
+-- Each value is JSON; a missing key means the configured default applies.
+CREATE TABLE IF NOT EXISTS workspace_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL CHECK (json_valid(value)),
+    updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS attachments_message_idx ON attachments(channel_id, message_seq);
 CREATE INDEX IF NOT EXISTS dispatch_queue_event_idx ON dispatch_queue(channel_id, event_seq);
 

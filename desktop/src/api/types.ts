@@ -276,6 +276,27 @@ export interface Profile {
   display_name: string;
 }
 
+/** The CLIs that can write checkpoint summaries. */
+export type SummarizerHarness = "claude" | "codex";
+
+/** GET /workspace/settings and the workspace_settings frame. */
+export interface WorkspaceSettings {
+  checkpoint_summarizer: {
+    /** Tried first; the other CLI is the fallback, with its configured model. */
+    harness: SummarizerHarness;
+    /** null uses the harness's configured model (default_models). */
+    model: string | null;
+    /** Configured models; a null Codex model leaves the choice to the Codex CLI. */
+    default_models: Record<SummarizerHarness, string | null>;
+  };
+  checkpoints: {
+    default_mode: "deferred" | "cli";
+    threshold_chars: number;
+    tail_chars: number;
+    summary_chars: number;
+  };
+}
+
 export interface Command {
   name: string;
   description: string;
@@ -466,6 +487,7 @@ export type ServerFrame =
       channel_id?: string; harness?: string } & Partial<TokenCounters>)
   | { type: "harness_limits"; harness: string; limits: HarnessLimits | null }
   | ({ type: "me" } & Profile)
+  | ({ type: "workspace_settings" } & WorkspaceSettings)
   | ({ type: "agent" } & Agent)
   | { type: "cursor"; last_id: number }
   | { type: "resync"; channels: string[]; last_id?: number }

@@ -45,7 +45,7 @@ An existing `config.local.json` is used in development and must allow the deskto
 
 Set `settings.listen_host` to `0.0.0.0`, choose a stable `listen_port`, and set `advertised_url` to the HTTP(S) origin reachable by your clients. Include their browser/webview origins in `allowed_origins`, then restart the daemon. Remote listeners automatically use authenticated daemon mode, even without `--daemon`.
 
-On the host desktop, open **Settings → Devices**, name the connection, and generate its QR code. A mobile client can scan the JSON payload; another desktop can use **Connect to a workspace** and paste the copied pairing code. The credential is stored in client local storage and survives daemon restarts. Revoke it from the host's Devices settings to reject future requests and disconnect active sockets. Device administration and shutdown require the host's local daemon token over loopback.
+On the host desktop, open **Settings → Devices**, name the connection, and generate its QR code. A mobile client can scan the JSON payload; another desktop can use **Settings → Connection → Connect to a workspace** and paste the copied pairing code. The credential is stored in client local storage and survives daemon restarts. Revoke it from the host's Devices settings to reject future requests and disconnect active sockets. Device administration and shutdown require the host's local daemon token over loopback.
 
 The daemon accepts inbound connections; routing through a VPN or a public HTTPS endpoint is configured separately. Use an encrypted network or HTTPS for bearer credentials. Pairing does not establish network reachability.
 

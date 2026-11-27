@@ -3,7 +3,7 @@ id: 20261008-event-store
 title: Event store
 tags: [backend, storage]
 created: 2026-10-08
-updated: 2026-10-25
+updated: 2026-11-28
 related: [20261008-glossary, 20261008-dispatch-and-queue, 20261008-live-state, 20261008-attachments, 20261008-mutable-channel-cwd, 20261025-focus-mode]
 summary: The SQLite schema, the append-only event log and its event kinds, triggers that enforce invariants, migrations, FTS search, and the summary and usage queries.
 ---
@@ -32,6 +32,7 @@ summary: The SQLite schema, the append-only event log and its event kinds, trigg
 | `read_cursors` | The last read seq per channel and human. |
 | `harness_limits` | The latest plan-limit snapshot per harness. |
 | `human_profiles` | Display names. |
+| `workspace_settings` | JSON workspace preferences by key; today only `checkpoint_summarizer`. A missing key means the configured default applies. |
 | `search_fts` | An FTS5 virtual table over message and tool text, created by `_migrate`. |
 
 ## Invariants enforced in SQL

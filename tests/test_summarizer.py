@@ -104,6 +104,34 @@ class CLISummarizerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(schema_paths), 1)
         self.assertFalse(schema_paths[0].exists())
 
+    async def test_selected_codex_runs_first_and_claude_falls_back_with_its_configured_model(self) -> None:
+        invocations: list[list[str]] = []
+
+        async def invoke(argv: list[str], _cwd: str, _prompt: str, _timeout: float) -> str:
+            invocations.append(argv)
+            if argv[0] == "codex":
+                raise TimeoutError("injected timeout")
+            return json.dumps({"structured_output": {"summary": "From Claude"}})
+
+        result = await make_summarizer(invoke, attempts=1).summarize(
+            "Context", 80, harness="codex", model="gpt-chosen")
+        self.assertEqual(result, "From Claude")
+        self.assertEqual([argv[0] for argv in invocations], ["codex", "claude"])
+        self.assertEqual(invocations[0][invocations[0].index("-m") + 1], "gpt-chosen")
+        self.assertEqual(invocations[1][:4], ["claude", "-p", "--model", "haiku"])
+
+    async def test_a_selected_claude_model_replaces_the_configured_one(self) -> None:
+        invocations: list[list[str]] = []
+
+        async def invoke(argv: list[str], _cwd: str, _prompt: str, _timeout: float) -> str:
+            invocations.append(argv)
+            return json.dumps({"structured_output": {"summary": "Done"}})
+
+        await make_summarizer(invoke).summarize("Context", 80, model="sonnet")
+        self.assertEqual(invocations[0][:4], ["claude", "-p", "--model", "sonnet"])
+        with self.assertRaises(ValueError):
+            await make_summarizer(invoke).summarize("Context", 80, harness="gemini")
+
     async def test_retry_counts_and_bad_codex_turn_fail_without_inventing_a_summary(self) -> None:
         invocations: list[list[str]] = []
 

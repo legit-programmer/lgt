@@ -3,7 +3,7 @@ id: 20261008-live-state
 title: Live state frames
 tags: [backend, api]
 created: 2026-10-08
-updated: 2026-10-18
+updated: 2026-11-28
 related: [20261008-websocket-protocol, 20261008-event-store, 20261008-screens, 20261008-context-and-sessions]
 summary: The server-computed state behind the sidebar, status dots, activity lines, context header and usage — channel summaries, agent statuses, context stats, usage totals, plan limits, profile — and when each is published.
 ---
@@ -24,6 +24,7 @@ Context frames go through `_context_frames`, which skips (and logs) an agent who
 | Usage totals by agent | `GET /usage` | `Store.usage` | Every usage update |
 | Plan limits | `GET /harnesses/{h}/limits` | `Store.get_harness_limits` | A harness `limits` event (Codex rate-limit windows) |
 | Profile | `GET /me` | `Store.get_human_profile` | `PATCH /me` |
+| Workspace settings: `checkpoint_summarizer {harness, model, default_models}`, read-only `checkpoints` limits | `GET /workspace/settings` | `Orchestrator.workspace_settings` | `PATCH /workspace/settings` (`workspace_settings` frame) |
 
 ## Rules
 

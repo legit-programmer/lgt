@@ -19,6 +19,9 @@ SUMMARY_SCHEMA: dict[str, Any] = {
 
 Invoke = Callable[[list[str], str, str, float], Awaitable[str]]
 
+#: The CLIs that can write checkpoint summaries, in their default order.
+SUMMARIZER_HARNESSES = ("claude", "codex")
+
 
 class SummaryOutputError(ValueError):
     """A summarization CLI returned output outside the summary contract."""
@@ -135,8 +138,10 @@ def _diagnostic(provider: str, attempt: int, attempts: int, error: Exception) ->
 
 
 class CLISummarizer:
-    """Summarize with Claude first and ephemeral Codex as fallback.
+    """Summarize with the selected CLI first and the other one as fallback.
 
+    Claude is the default first choice. A call may select Codex instead, and a
+    model for the selected CLI; the fallback always uses its configured model.
     ``invoke`` owns subprocess execution and must raise on nonzero exits and
     timeouts. It is injected so tests do not need to execute either CLI.
     """
@@ -172,12 +177,12 @@ class CLISummarizer:
         self.codex_model = codex_model
         self.invoke = invoke
 
-    async def _invoke_claude(self, prompt: str) -> str:
+    async def _invoke_claude(self, prompt: str, model: str | None) -> str:
         argv = [
             *self.claude_command,
             "-p",
             "--model",
-            self.claude_model,
+            model or self.claude_model,
             "--output-format",
             "json",
             "--json-schema",
@@ -189,7 +194,7 @@ class CLISummarizer:
         ]
         return await self.invoke(argv, self.cwd, prompt, self.timeout_seconds)
 
-    async def _invoke_codex(self, prompt: str) -> str:
+    async def _invoke_codex(self, prompt: str, model: str | None) -> str:
         schema_file = tempfile.NamedTemporaryFile(
             mode="w", encoding="utf-8", suffix=".json", prefix="lgt-summarizer-", delete=False,
         )
@@ -207,37 +212,38 @@ class CLISummarizer:
                 "--output-schema",
                 str(schema_path),
             ]
-            if self.codex_model is not None:
-                argv.extend(["-m", self.codex_model])
+            model = model or self.codex_model
+            if model is not None:
+                argv.extend(["-m", model])
             argv.append("-")
             return await self.invoke(argv, self.cwd, prompt, self.timeout_seconds)
         finally:
             schema_path.unlink(missing_ok=True)
 
-    async def summarize(self, prompt: str, max_chars: int) -> str:
+    async def summarize(self, prompt: str, max_chars: int, *,
+                        harness: str = "claude", model: str | None = None) -> str:
+        """Try ``harness`` with ``model`` (None: its configured model), then the other CLI."""
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("prompt must be a nonempty string")
         if max_chars <= 0:
             raise ValueError("max_chars must be positive")
+        if harness not in SUMMARIZER_HARNESSES:
+            raise ValueError(f"unsupported summarizer harness: {harness}")
         summary_prompt = build_summary_prompt(prompt, max_chars)
         failures: list[str] = []
+        fallback = next(name for name in SUMMARIZER_HARNESSES if name != harness)
 
-        for attempt in range(1, self.attempts + 1):
-            try:
-                output = await self._invoke_claude(summary_prompt)
-                return parse_claude_output(output, max_chars)
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:
-                failures.append(_diagnostic("claude", attempt, self.attempts, error))
-
-        for attempt in range(1, self.attempts + 1):
-            try:
-                output = await self._invoke_codex(summary_prompt)
-                return parse_codex_output(output, max_chars)
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:
-                failures.append(_diagnostic("codex", attempt, self.attempts, error))
+        for provider, chosen in ((harness, model), (fallback, None)):
+            for attempt in range(1, self.attempts + 1):
+                try:
+                    if provider == "claude":
+                        output = await self._invoke_claude(summary_prompt, chosen)
+                        return parse_claude_output(output, max_chars)
+                    output = await self._invoke_codex(summary_prompt, chosen)
+                    return parse_codex_output(output, max_chars)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:
+                    failures.append(_diagnostic(provider, attempt, self.attempts, error))
 
         raise SummarizerError("All summarization CLI attempts failed: " + "; ".join(failures)[:512])

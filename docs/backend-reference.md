@@ -163,6 +163,7 @@ Absent requirements remain unknown; an empty array explicitly declares none. Cla
 | GET | `/templates` | Starter presets filtered by detected harnesses, models, and tools. |
 | POST | `/bootstrap` | Atomically create `agent_templates` and #general in the supplied existing `cwd`, with explicit `primary_agent_template` from those templates. |
 | GET, PATCH | `/me` | Persistent local display name. PATCH accepts `{"display_name": "..."}`. |
+| GET, PATCH | `/workspace/settings` | Workspace preferences: the checkpoint summarizer and the configured checkpoint limits. PATCH accepts `{"checkpoint_summarizer": {"harness": "claude" \| "codex", "model": "..." \| null}}`; see [Configuration](#configuration). |
 | POST | `/runs/{run_id}/cancel` | Cancel a run. |
 | POST | `/channels/{channel_id}/messages` | Append a human message and dispatch or queue work. |
 | POST | `/channels/{channel_id}/reply-preview` | Resolve a bounded text-only reply quote without writing an event. |
@@ -267,7 +268,7 @@ Client commands use a `type` field:
 
 A `queue` frame carries a channel's full list of pending deliveries whenever it changes. An empty list means nothing is pending. After the cursor replay, the socket sends one `queue` frame for each channel with pending deliveries. New deliveries always target a specific agent.
 
-After replay, the server sends current `channel_summary`, `agent_status`, `context`, `usage`, available `harness_limits`, and `me` frames. These snapshots are captured before replay is sent. Live changes use the same frame types. `channel_summary`, `agent_status`, and `context` flatten their HTTP object into the frame beside `type`. A `usage` frame carries a run's token counters or grouped `totals`; a limits update includes `harness` and `limits`. An `agent` frame announces creation, configuration changes, or retirement. Global agent, usage-limit, and profile updates reach every connected window.
+After replay, the server sends current `channel_summary`, `agent_status`, `context`, `usage`, available `harness_limits`, `me`, and `workspace_settings` frames. These snapshots are captured before replay is sent. Live changes use the same frame types. `channel_summary`, `agent_status`, and `context` flatten their HTTP object into the frame beside `type`. A `usage` frame carries a run's token counters or grouped `totals`; a limits update includes `harness` and `limits`. An `agent` frame announces creation, configuration changes, or retirement. Global agent, usage-limit, profile, and workspace-settings updates reach every connected window. `workspace_settings` flattens the `GET /workspace/settings` object beside `type` and is published after each successful PATCH.
 
 A deletion uses `deleted: true` in `edit_message`. Commands produce durable event frames. Errors produce an error frame. Text deltas are live only. A subscriber whose live buffer overflows receives `resync` and closes with code `1013`.
 
@@ -332,7 +333,19 @@ Direct primary delivery writes `routing_decision` with `method: "primary"`, `rea
 
 Channels and DMs store their own `checkpoint_mode`. New channels and existing channels migrated from an older database start with the configured mode. PATCH selects `deferred` (skip new summaries) or `cli` (generate summaries after eligible completed runs). The selection appears on channel summaries and in the `channel_changed` event. A summary already in progress can finish.
 
-The configured default `checkpoint_mode` must be `cli` or `deferred`. The CLI summarizer uses `checkpoint_claude_model`, `checkpoint_codex_model`, `checkpoint_timeout_seconds`, `checkpoint_attempts`, and the CLI commands. `startup_timeout_seconds` bounds SDK initialization and thread or turn setup. It does not bound the duration of an active specialist turn.
+The configured default `checkpoint_mode` must be `cli` or `deferred`. The CLI summarizer uses `checkpoint_claude_model`, `checkpoint_codex_model`, `checkpoint_timeout_seconds`, `checkpoint_attempts`, and the CLI commands.
+
+The workspace chooses which CLI writes summaries, stored in the `workspace_settings` table and changed with `PATCH /workspace/settings`:
+
+```json
+{
+  "checkpoint_summarizer": {"harness": "codex", "model": "gpt-6.2-sol",
+                            "default_models": {"claude": "haiku", "codex": null}},
+  "checkpoints": {"default_mode": "deferred", "threshold_chars": 100000, "tail_chars": 25000, "summary_chars": 10000}
+}
+```
+
+Until it is changed, Claude runs first with `checkpoint_claude_model`. The selected `harness` gets `checkpoint_attempts` tries with `model`, or with its configured model when `model` is null (`default_models`; a null Codex model lets the Codex CLI choose). The other CLI then gets the same number of tries with its configured model. PATCH requires `claude` or `codex`, an installed CLI, and a model id from that harness's `/harnesses` catalog (400 otherwise); unknown fields are 422. A change applies to the next summary. A summary already running keeps its CLI. `checkpoints` reports the configured limits and default mode; they are read-only. `startup_timeout_seconds` bounds SDK initialization and thread or turn setup. It does not bound the duration of an active specialist turn.
 
 For existing configuration files, the loader maps `router_model`, `codex_router_model`, `router_attempts`, and `codex_router_command` to their checkpoint equivalents. The old `router_timeout_seconds` supplies checkpoint and startup timeouts. Supplying both old and corresponding new names is rejected. `router_context_events` and `route_after_active` are accepted and ignored; they enable no router behavior.
 

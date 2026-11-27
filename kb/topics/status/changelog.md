@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-11-26
+updated: 2026-11-28
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,10 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2026-11-28
+
+- Added a Settings page (sidebar gear, `#/settings`) holding profile, appearance, checkpoint, device and connection settings. Its Checkpoints section chooses the CLI (Claude Code or Codex) and model that write checkpoint summaries, through `GET`/`PATCH /workspace/settings` and a `workspace_settings` frame; the choice is stored in the new `workspace_settings` table. The other CLI remains the fallback with its configured model. The devices dialog became a section, and the sidebar's connection button moved into Settings → Connection.
 
 ## 2026-11-26
 

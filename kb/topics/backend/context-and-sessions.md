@@ -3,7 +3,7 @@ id: 20261008-context-and-sessions
 title: Context and sessions
 tags: [backend, context]
 created: 2026-10-08
-updated: 2026-10-25
+updated: 2026-11-28
 related: [20261008-run-lifecycle, 20261008-mutable-channel-cwd, 20261008-glossary, 20261008-live-state, 20261012-message-replies, 20261025-focus-mode]
 summary: How a turn's prompt is rendered from the log, when a harness session is resumed versus rebuilt cold, how resets and edits invalidate sessions, and how checkpoints summarize old context.
 ---
@@ -59,7 +59,7 @@ Otherwise `cold_plan` starts from the newest valid checkpoint, or from the event
 
 - Every rendered append updates `channels.rendered_chars_since_checkpoint`.
 - After a completed run, when the counter passes `checkpoint_threshold`, `_maybe_checkpoint` keeps a tail of about `checkpoint_tail_chars` and asks the summarizer to compress the rest into at most `checkpoint_summary_chars`.
-- `CLISummarizer` (`lgt/summarizer.py`) uses Claude, then the Codex fallback, with the configured checkpoint model.
+- `CLISummarizer` (`lgt/summarizer.py`) tries the workspace's selected CLI first, then the other one. `Orchestrator.checkpoint_summarizer` reads the selection from the `workspace_settings` table: Claude with `checkpoint_claude_model` until the user picks another in Settings → Checkpoints (`PATCH /workspace/settings`). A null model means the harness's configured model; the fallback always uses its configured model.
 - The result is appended as `context_checkpoint` with `covers_through_seq`, unless a reset or an edit inside the covered range happened while it was being generated.
 - Checkpoints only run when `checkpoint_mode` is `cli`.
 

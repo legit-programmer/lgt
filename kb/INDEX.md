@@ -57,7 +57,7 @@ Format: `id` — **Title** — `path` — description.
 - `20261008-desktop-architecture` — **Desktop architecture** — `topics/desktop/desktop-architecture.md` — How the shell starts the daemon, shows the launch overlay, and connects the React app, plus a file map of desktop/.
 - `20261012-mobile-client` — **Mobile client (Android and iOS)** — `topics/desktop/mobile-client.md` — How the same Tauri app builds for Android and iOS as a paired-only client - compiled-out daemon, pairing boot, QR scanning, phone layout, back button, and mobile file saving.
 - `20261008-origins-and-media` — **Origins, CSP and media loading** — `topics/desktop/origins-and-media.md` — Which origins the backend must allow for each way of running the app, the Tauri CSP, and why attachment thumbnails and downloads are fetched with CORS into blob URLs.
-- `20261008-screens` — **Screens and features** — `topics/desktop/screens.md` — Which desktop/src/features file implements each screen of Lgt Screens.pdf, which backend routes each uses, and which design elements are deliberately omitted.
+- `20261008-screens` — **Screens and features** — `topics/desktop/screens.md` — Which desktop/src/features file implements each screen of Lgt Screens.pdf and the Settings page, which backend routes each uses, and which design elements are deliberately omitted.
 - `20261008-timeline-model` — **Timeline model** — `topics/desktop/timeline-model.md` — The rules buildTimeline uses to turn a channel's events into blocks — human messages, run segments with tool groups, routing notices, run failures, dividers, notices — and how the Timeline component scrolls and marks read.
 
 ### decisions

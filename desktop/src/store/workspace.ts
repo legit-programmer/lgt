@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { api, ApiError } from "../api/client";
 import type {
   Agent, AgentStatus, ChannelSummary, ContextStats, HarnessLimits, Profile, QueueItem,
-  RunStatus, RunStatusPayload, ServerFrame, UsageRow, WorkspaceEvent,
+  RunStatus, RunStatusPayload, ServerFrame, UsageRow, WorkspaceEvent, WorkspaceSettings,
 } from "../api/types";
 
 export type Connection = "connecting" | "open" | "reconnecting" | "unreachable";
@@ -43,6 +43,8 @@ interface WorkspaceState {
   lastEventId: number | null;
 
   me: Profile | null;
+  /** Workspace preferences from the workspace_settings frame; null until the server sends them. */
+  workspaceSettings: WorkspaceSettings | null;
   agents: Record<string, Agent>;
   statuses: Record<string, AgentStatus>;
   channels: Record<string, ChannelSummary>;
@@ -111,6 +113,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   bootError: null,
   lastEventId: null,
   me: null,
+  workspaceSettings: null,
   agents: {},
   statuses: {},
   channels: {},
@@ -254,6 +257,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       case "me": {
         const { type: _type, ...profile } = frame;
         set({ me: profile });
+        return;
+      }
+      case "workspace_settings": {
+        const { type: _type, ...workspaceSettings } = frame;
+        set({ workspaceSettings });
         return;
       }
       case "agent": {

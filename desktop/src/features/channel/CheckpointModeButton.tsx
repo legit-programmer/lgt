@@ -3,6 +3,7 @@ import { Bookmark } from "lucide-react";
 import { useId, useState } from "react";
 import { api } from "../../api/client";
 import type { Channel } from "../../api/types";
+import { useUi } from "../../store/ui";
 import { reportError } from "../../store/workspace";
 
 const choices = [
@@ -13,6 +14,7 @@ const choices = [
 export function CheckpointModeButton({ channel }: { channel: Channel }) {
   const group = useId();
   const [saving, setSaving] = useState(false);
+  const navigate = useUi((s) => s.navigate);
   async function select(mode: Channel["checkpoint_mode"]) {
     setSaving(true);
     try {
@@ -39,6 +41,12 @@ export function CheckpointModeButton({ channel }: { channel: Channel }) {
               </label>
             ))}
           </fieldset>
+          <Popover.Close asChild>
+            <button type="button" className="fv-btn fv-btn--ghost fv-btn--sm fv-checkpoint-settings"
+              onClick={() => navigate({ kind: "settings", section: "checkpoints" })}>
+              Choose the summary model…
+            </button>
+          </Popover.Close>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

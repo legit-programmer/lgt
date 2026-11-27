@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({ devices: vi.fn(), pairDevice: vi.fn(), revokeD
 vi.mock("../../api/client", () => ({ api: mocks }));
 vi.mock("../../store/workspace", () => ({ reportError: vi.fn() }));
 vi.mock("qrcode", () => ({ default: { toDataURL: vi.fn().mockResolvedValue("data:image/png;base64,code") } }));
-import { DevicesDialog } from "./DevicesDialog";
+import { DevicesSettings } from "./DevicesSettings";
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -16,7 +16,7 @@ describe("device settings", () => {
     const pairing = { type: "lgt-device", version: 1, url: "https://lgt.example", device_id: "phone", name: "iPhone", token: "secret" };
     mocks.devices.mockResolvedValueOnce([]).mockResolvedValueOnce([device]);
     mocks.pairDevice.mockResolvedValue({ device, pairing });
-    const view = render(<DevicesDialog open onOpenChange={() => {}} />);
+    const view = render(<DevicesSettings />);
     await screen.findByText("No devices paired yet.");
     fireEvent.change(screen.getByLabelText("New connection name"), { target: { value: "iPhone" } });
     fireEvent.click(screen.getByRole("button", { name: "Pair device" }));
@@ -32,9 +32,9 @@ describe("device settings", () => {
     await screen.findByText("Revoked");
     expect(screen.queryByRole("button", { name: "Revoke iPhone" })).toBeNull();
     expect(screen.queryByRole("img")).toBeNull();
-    view.rerender(<DevicesDialog open={false} onOpenChange={() => {}} />);
+    view.unmount();
     mocks.devices.mockResolvedValueOnce([device]);
-    view.rerender(<DevicesDialog open onOpenChange={() => {}} />);
+    render(<DevicesSettings />);
     await waitFor(() => expect(screen.queryByRole("img")).toBeNull());
     expect(screen.queryByRole("button", { name: "Copy pairing code" })).toBeNull();
   });
@@ -42,7 +42,7 @@ describe("device settings", () => {
   it("shows configuration errors when pairing is unavailable", async () => {
     mocks.devices.mockResolvedValue([]);
     mocks.pairDevice.mockRejectedValue(new Error("Configure listen_host and advertised_url before pairing."));
-    render(<DevicesDialog open onOpenChange={() => {}} />);
+    render(<DevicesSettings />);
     await screen.findByText("No devices paired yet.");
     fireEvent.change(screen.getByLabelText("New connection name"), { target: { value: "iPhone" } });
     fireEvent.click(screen.getByRole("button", { name: "Pair device" }));

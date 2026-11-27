@@ -1,0 +1,320 @@
+import { useQuery } from "@tanstack/react-query";
+import { Bookmark, Link, MonitorSmartphone, Palette, UserRound } from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { api, ApiError, backendUrl, isRemoteConnection } from "../../api/client";
+import type { Harness, SummarizerHarness } from "../../api/types";
+import { ProviderLogo } from "../../components/ProviderLogo";
+import { TopBarSlot } from "../../components/TopBar";
+import { windowGlassAvailable } from "../../lib/windowGlass";
+import { SETTINGS_SECTIONS, useUi, type SettingsSection } from "../../store/ui";
+import { reportError, useWorkspace } from "../../store/workspace";
+import { ConnectionDialog } from "./ConnectionDialog";
+import { DevicesSettings } from "./DevicesSettings";
+import "./SettingsScreen.css";
+
+const SECTION_LABEL: Record<SettingsSection, string> = {
+  profile: "Profile",
+  appearance: "Appearance",
+  checkpoints: "Checkpoints",
+  devices: "Devices",
+  connection: "Connection",
+};
+
+const SECTION_ICON: Record<SettingsSection, ReactNode> = {
+  profile: <UserRound />,
+  appearance: <Palette />,
+  checkpoints: <Bookmark />,
+  devices: <MonitorSmartphone />,
+  connection: <Link />,
+};
+
+const SUMMARIZER_NAME: Record<SummarizerHarness, string> = { claude: "Claude Code", codex: "Codex" };
+
+/** Settings page (#/settings/<section>): workspace preferences from the server, plus this window's display preferences. */
+export function SettingsScreen() {
+  const view = useUi((s) => s.view);
+  const navigate = useUi((s) => s.navigate);
+  const [localAdmin, setLocalAdmin] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void api.connectionInfo().then((info) => { if (current) setLocalAdmin(info.local_admin); }, reportError);
+    return () => { current = false; };
+  }, []);
+
+  // Device pairing is administered only from the computer running the workspace.
+  const sections = SETTINGS_SECTIONS.filter((name) => name !== "devices" || localAdmin);
+  const requested = view.kind === "settings" ? view.section : undefined;
+  const section = requested && sections.includes(requested) ? requested : "profile";
+
+  return (
+    <div className="form-screen fv-pane-glass">
+      <TopBarSlot target="title">
+        <h1 className="topbar-heading">Settings</h1>
+      </TopBarSlot>
+      <div className="form-scroll">
+        <div className="settings-layout">
+          <nav className="settings-nav" aria-label="Settings sections">
+            {sections.map((name) => (
+              <button key={name} type="button" aria-current={name === section ? "page" : undefined}
+                onClick={() => navigate({ kind: "settings", section: name }, { replace: true })}>
+                {SECTION_ICON[name]}
+                {SECTION_LABEL[name]}
+              </button>
+            ))}
+          </nav>
+          <div className="settings-main">
+            <h2 className="settings-title">{SECTION_LABEL[section]}</h2>
+            {section === "profile" ? <ProfileSettings /> : null}
+            {section === "appearance" ? <AppearanceSettings /> : null}
+            {section === "checkpoints" ? <CheckpointSettings /> : null}
+            {section === "devices" ? <DevicesSettings /> : null}
+            {section === "connection" ? <ConnectionSettings /> : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ProfileSettings() {
+  const me = useWorkspace((s) => s.me);
+  const [name, setName] = useState(me?.display_name ?? "");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { setName(me?.display_name ?? ""); }, [me?.display_name]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setSaving(true);
+    try {
+      useWorkspace.setState({ me: await api.updateMe(trimmed) });
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="fv-field">
+      <label htmlFor="settings-display-name">Display name</label>
+      <div className="settings-inline">
+        <input id="settings-display-name" className="fv-input" value={name} maxLength={100}
+          onChange={(e) => setName(e.target.value)} />
+        <button type="submit" className="fv-btn fv-btn--primary"
+          disabled={saving || !name.trim() || name.trim() === me?.display_name}>Save</button>
+      </div>
+      <span className="fv-hint">Shown on your messages in every conversation.</span>
+    </form>
+  );
+}
+
+function AppearanceSettings() {
+  const theme = useUi((s) => s.theme);
+  const toggleTheme = useUi((s) => s.toggleTheme);
+  const frosted = useUi((s) => s.frosted);
+  const toggleFrosted = useUi((s) => s.toggleFrosted);
+  return (
+    <>
+      <div className="fv-field">
+        <span className="fv-field-label">Theme</span>
+        <div className="fv-segmented" role="group" aria-label="Theme">
+          {(["dark", "light"] as const).map((option) => (
+            <button key={option} type="button" aria-pressed={theme === option}
+              onClick={() => { if (theme !== option) toggleTheme(); }}>
+              {option === "dark" ? "Dark" : "Light"}
+            </button>
+          ))}
+        </div>
+        <span className="fv-hint">Saved for this window.</span>
+      </div>
+      {windowGlassAvailable() ? (
+        <div className="settings-row">
+          <div className="settings-row-text">
+            <span className="fv-field-label" id="settings-frosted">Frosted window</span>
+            <span className="fv-hint">Lets the desktop show through the window. Uses more of the GPU.</span>
+          </div>
+          <button type="button" role="switch" className="fv-switch" aria-checked={frosted}
+            aria-labelledby="settings-frosted" onClick={toggleFrosted} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function CheckpointSettings() {
+  const settings = useWorkspace((s) => s.workspaceSettings);
+  const harnesses = useQuery({ queryKey: ["harnesses"], queryFn: api.harnesses });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [unsupported, setUnsupported] = useState(false);
+
+  // The socket snapshot normally carries these. A backend started before they existed answers 404.
+  useEffect(() => {
+    if (settings) return;
+    let current = true;
+    void api.workspaceSettings().then(
+      (value) => { if (current) useWorkspace.setState({ workspaceSettings: value }); },
+      (failure) => {
+        if (!current) return;
+        if (failure instanceof ApiError && failure.status === 404) setUnsupported(true);
+        else reportError(failure);
+      },
+    );
+    return () => { current = false; };
+  }, [settings]);
+
+  const choose = async (harness: SummarizerHarness, model: string | null) => {
+    setSaving(true);
+    setError(null);
+    try {
+      useWorkspace.setState({ workspaceSettings: await api.setCheckpointSummarizer(harness, model) });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not save the summary model.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (unsupported) {
+    return <p className="fv-hint" role="alert">This backend is older than the app. Quit Lgt and start it again to choose a summary model.</p>;
+  }
+  if (!settings) return <p className="fv-meta" role="status">Loading…</p>;
+
+  const { checkpoint_summarizer: chosen, checkpoints } = settings;
+  const catalog = (harnesses.data ?? []).filter((h): h is Harness & { harness: SummarizerHarness } =>
+    h.harness === "claude" || h.harness === "codex");
+  const selected = catalog.find((h) => h.harness === chosen.harness);
+  const other: SummarizerHarness = chosen.harness === "claude" ? "codex" : "claude";
+  const otherFound = catalog.find((h) => h.harness === other)?.found ?? false;
+  const configured = chosen.default_models[chosen.harness];
+  const model = selected?.models.find((m) => m.id === chosen.model);
+  const offered = chosen.model === null || !selected || !!model || !!selected.error;
+
+  return (
+    <>
+      <p className="settings-lede">
+        Channels set to <strong>Automatic summaries</strong> condense older history after a completed run, so a fresh
+        session starts from a summary plus recent messages. Choose which CLI and model write those summaries.
+      </p>
+
+      <section className="settings-group" aria-labelledby="settings-summarizer">
+        <h3 className="fv-label" id="settings-summarizer">Summary model</h3>
+        <div className="cli-grid" role="radiogroup" aria-label="Summarizer CLI">
+          {catalog.map((harness) => (
+            <SummarizerCard key={harness.harness} harness={harness} selected={harness.harness === chosen.harness}
+              disabled={saving || !harness.found}
+              onSelect={() => { if (harness.harness !== chosen.harness) void choose(harness.harness, null); }} />
+          ))}
+          {harnesses.isLoading ? <p className="fv-meta">Looking for CLIs on this machine…</p> : null}
+        </div>
+
+        <div className="fv-field">
+          <span className="fv-field-label">Model</span>
+          <div className="fv-segmented model-picker" role="group" aria-label="Summary model">
+            <button type="button" aria-pressed={chosen.model === null} disabled={saving}
+              onClick={() => { if (chosen.model !== null) void choose(chosen.harness, null); }}>
+              {configured ? `default · ${configured.toLowerCase()}` : "default"}
+            </button>
+            {selected?.models.map((m) => (
+              <button type="button" key={m.id} aria-pressed={chosen.model === m.id} disabled={saving}
+                onClick={() => { if (chosen.model !== m.id) void choose(chosen.harness, m.id); }}>
+                {m.label.toLowerCase()}
+              </button>
+            ))}
+            {chosen.model && !model ? <button type="button" aria-pressed disabled>{chosen.model.toLowerCase()}</button> : null}
+          </div>
+          {selected?.error ? <span className="fv-error-text">{selected.error}</span> : null}
+          <span className={offered ? "fv-hint" : "fv-error-text"}>
+            {chosen.model
+              ? model
+                ? `${model.label} · ${model.description}`
+                : offered
+                  ? `Uses ${chosen.model}.`
+                  : `${SUMMARIZER_NAME[chosen.harness]} no longer offers ${chosen.model}. Choose another model.`
+              : configured
+                ? `Uses ${configured}, the model set in your config file.`
+                : `Leaves the choice to the ${SUMMARIZER_NAME[chosen.harness]} CLI.`}
+          </span>
+        </div>
+        <p className="fv-hint">
+          {otherFound
+            ? `If ${SUMMARIZER_NAME[chosen.harness]} can't write a summary, Lgt tries ${SUMMARIZER_NAME[other]} with its default model.`
+            : `${SUMMARIZER_NAME[other]} isn't installed, so there's no fallback if ${SUMMARIZER_NAME[chosen.harness]} fails.`}
+        </p>
+        {error ? <p className="fv-error-text" role="alert">{error}</p> : null}
+      </section>
+
+      <section className="settings-group" aria-labelledby="settings-checkpoint-limits">
+        <h3 className="fv-label" id="settings-checkpoint-limits">When summaries happen</h3>
+        <dl className="settings-facts">
+          <dt>Starts after</dt>
+          <dd>{chars(checkpoints.threshold_chars)} of new history</dd>
+          <dt>Keeps word for word</dt>
+          <dd>the last {chars(checkpoints.tail_chars)}</dd>
+          <dt>Summary limit</dt>
+          <dd>{chars(checkpoints.summary_chars)}</dd>
+          <dt>New channels start in</dt>
+          <dd>{checkpoints.default_mode === "cli" ? "Automatic summaries" : "Deferred"}</dd>
+        </dl>
+        <p className="fv-hint">These limits come from your config file. Each channel picks its own mode from the bookmark button in its header.</p>
+      </section>
+    </>
+  );
+}
+
+function chars(count: number): string {
+  return `${count.toLocaleString("en-US")} characters`;
+}
+
+function SummarizerCard({ harness, selected, disabled, onSelect }: {
+  harness: Harness & { harness: SummarizerHarness };
+  selected: boolean;
+  disabled: boolean;
+  onSelect: () => void;
+}) {
+  const detail = !harness.found ? "not found on this computer" : harness.version ?? harness.path ?? "detected";
+  const badge = !harness.found
+    ? { text: "install", tone: "fv-chip--failed" }
+    : harness.error
+      ? { text: "check CLI", tone: "fv-chip--failed" }
+      : harness.auth === "signed_out"
+        ? { text: "sign in", tone: "fv-chip--failed" }
+        : { text: "detected", tone: "fv-chip--success" };
+  return (
+    <button type="button" role="radio" aria-checked={selected} disabled={disabled}
+      className={`cli-card${selected ? " is-selected" : ""}`} onClick={onSelect} title={harness.error ?? detail}>
+      <span className="fv-radio" data-checked={selected} />
+      <span className="cli-icon"><ProviderLogo harness={harness.harness} /></span>
+      <span className="cli-text">
+        <span className="cli-name">{SUMMARIZER_NAME[harness.harness]}</span>
+        <span className="cli-detail">{detail}</span>
+      </span>
+      <span className={`fv-chip ${badge.tone}`}>{badge.text}</span>
+    </button>
+  );
+}
+
+function ConnectionSettings() {
+  const [open, setOpen] = useState(false);
+  const remote = isRemoteConnection();
+  return (
+    <>
+      <dl className="settings-facts">
+        <dt>Workspace</dt>
+        <dd>{remote ? "Paired with another computer" : "Running on this computer"}</dd>
+        <dt>Address</dt>
+        <dd>{backendUrl()}</dd>
+      </dl>
+      <div>
+        <button type="button" className="fv-btn" onClick={() => setOpen(true)}>
+          <Link /> {remote ? "Change workspace" : "Connect to a workspace"}
+        </button>
+      </div>
+      <p className="fv-hint">Pair this app with a workspace running on another computer by scanning or pasting its pairing code.</p>
+      <ConnectionDialog open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+

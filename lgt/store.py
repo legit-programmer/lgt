@@ -1087,6 +1087,19 @@ class Store:
         row = self.conn.execute("SELECT display_name FROM human_profiles WHERE human_id = ?", (human_id,)).fetchone()
         return {"human_id": human_id, "display_name": row["display_name"] if row else "You"}
 
+    def get_workspace_setting(self, key: str) -> Any:
+        """Return a stored workspace preference, or None while the configured default applies."""
+        row = self.conn.execute("SELECT value FROM workspace_settings WHERE key = ?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else None
+
+    def set_workspace_setting(self, key: str, value: Any) -> None:
+        with self.transaction():
+            self.conn.execute(
+                """INSERT INTO workspace_settings(key, value, updated_at) VALUES (?, ?, ?)
+                   ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
+                (key, json.dumps(value, separators=(",", ":")), utc_now()),
+            )
+
     def set_human_profile(self, human_id: str, display_name: str) -> dict[str, str]:
         if not display_name.strip():
             raise WorkspaceError("display name cannot be empty")

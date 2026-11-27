@@ -1573,3 +1573,4 @@ button.fv-tool:hover {
 .fv-checkpoint-options label { align-items: baseline; white-space: normal; }
 .fv-checkpoint-options input { accent-color: var(--accent); }
 .fv-checkpoint-options small { display: block; color: var(--text-2); font: var(--type-meta); }
+.fv-checkpoint-settings { width: 100%; justify-content: flex-start; margin-top: var(--space-100); }

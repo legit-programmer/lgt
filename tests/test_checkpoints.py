@@ -14,11 +14,14 @@ from tests.support import ControlledFactory, eventually, settings
 class DeferredSummarizer:
     def __init__(self) -> None:
         self.calls: list[tuple[str, int]] = []
+        self.choices: list[tuple[str, str | None]] = []
         self.pending: list[asyncio.Future[str]] = []
 
-    async def summarize(self, prompt: str, max_chars: int) -> str:
+    async def summarize(self, prompt: str, max_chars: int, *, harness: str = "claude",
+                        model: str | None = None) -> str:
         future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self.calls.append((prompt, max_chars))
+        self.choices.append((harness, model))
         self.pending.append(future)
         return await future
 
@@ -312,3 +315,13 @@ async def test_deferred_channel_skips_new_summaries(checkpoint_workspace):
     assert store.get_channel(other.channel_id).checkpoint_mode == "cli"
     await start_and_finish(orch, factory, channel, "long history " * 30)
     assert not summarizer.calls
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_uses_the_selected_summarizer(checkpoint_workspace):
+    orch, store, runner_factory, channel, summarizer = checkpoint_workspace
+    store.set_workspace_setting("checkpoint_summarizer", {"harness": "codex", "model": "gpt-test"})
+    await start_and_finish(orch, runner_factory, channel, "SELECTED " + ("detail " * 20))
+    await eventually(lambda: len(summarizer.calls) == 1)
+    assert summarizer.choices == [("codex", "gpt-test")]
+    summarizer.resolve(0, "Summary")

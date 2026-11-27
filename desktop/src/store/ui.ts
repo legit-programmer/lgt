@@ -6,7 +6,12 @@ export type View =
   | { kind: "channel"; channelId: string; anchorSeq?: number }
   | { kind: "agent-new"; returnTo?: View; harness?: string; addToChannelId?: string }
   | { kind: "agent-edit"; agentId: string; returnTo?: View; harness?: string }
-  | { kind: "onboarding" };
+  | { kind: "onboarding" }
+  | { kind: "settings"; section?: SettingsSection };
+
+/** The sections of the Settings screen (features/settings/SettingsScreen.tsx). */
+export const SETTINGS_SECTIONS = ["profile", "appearance", "checkpoints", "devices", "connection"] as const;
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** "thread" shows one run's progress messages and tools; see features/channel/ThreadPanel.tsx. */
 export type DetailTab = "agents" | "run" | "artefacts" | "thread";
@@ -65,6 +70,8 @@ export function viewToHash(view: View): string {
       return `#/agents/${view.agentId}`;
     case "onboarding":
       return "#/onboarding";
+    case "settings":
+      return view.section ? `#/settings/${view.section}` : "#/settings";
     default:
       return "";
   }
@@ -76,6 +83,10 @@ export function viewFromHash(hash: string): View {
   if (parts[0] === "agents" && parts[1] === "new") return { kind: "agent-new" };
   if (parts[0] === "agents" && parts[1]) return { kind: "agent-edit", agentId: decodeURIComponent(parts[1]) };
   if (parts[0] === "onboarding") return { kind: "onboarding" };
+  if (parts[0] === "settings") {
+    const section = SETTINGS_SECTIONS.find((name) => name === parts[1]);
+    return section ? { kind: "settings", section } : { kind: "settings" };
+  }
   return { kind: "home" };
 }
 

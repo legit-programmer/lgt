@@ -115,6 +115,15 @@ class ProfilePatch(_StrictModel):
     display_name: str = Field(min_length=1, max_length=100)
 
 
+class CheckpointSummarizerChoice(_StrictModel):
+    harness: Literal["claude", "codex"]
+    model: str | None = Field(default=None, min_length=1)
+
+
+class WorkspaceSettingsPatch(_StrictModel):
+    checkpoint_summarizer: CheckpointSummarizerChoice
+
+
 class DeviceName(_StrictModel):
     name: str = Field(min_length=1, max_length=100)
 
@@ -629,6 +638,15 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     @app.patch("/me")
     async def patch_profile(body: ProfilePatch):
         return _plain(await orch.update_profile(body.display_name))
+
+    @app.get("/workspace/settings")
+    async def get_workspace_settings():
+        return _plain(orch.workspace_settings())
+
+    @app.patch("/workspace/settings")
+    async def patch_workspace_settings(body: WorkspaceSettingsPatch):
+        choice = body.checkpoint_summarizer
+        return _plain(await orch.update_checkpoint_summarizer(choice.harness, choice.model))
 
     @app.get("/agents")
     async def list_agents():

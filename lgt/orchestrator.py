@@ -30,13 +30,19 @@ from .transfers import message_transfers, parse_inline_transfers, parse_transfer
 from .run_errors import duration_ms, failure_text, normalize_error
 from .replies import reply_snapshot
 from .skills import Skill, skill_instructions
+from .summarizer import SUMMARIZER_HARNESSES
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
 class Summarizer(Protocol):
-    async def summarize(self, prompt: str, max_chars: int) -> str: ...
+    async def summarize(self, prompt: str, max_chars: int, *,
+                        harness: str = "claude", model: str | None = None) -> str: ...
+
+
+#: Workspace setting key for the CLI and model that write checkpoint summaries.
+CHECKPOINT_SUMMARIZER_KEY = "checkpoint_summarizer"
 
 
 class ChannelMailbox:
@@ -505,6 +511,7 @@ class Orchestrator:
             if limits:
                 frames.append({"type": "harness_limits", "harness": harness["harness"], "limits": limits})
         frames.append({"type": "me", **self.store.get_human_profile(self.human_id)})
+        frames.append({"type": "workspace_settings", **self.workspace_settings()})
         return frames
 
     async def mark_read(self, channel_id: str, seq: int) -> dict[str, Any]:
@@ -595,6 +602,45 @@ class Orchestrator:
         profile = self.store.get_human_profile(self.human_id)
         self.bus.publish({"type": "me", **profile})
         return profile
+
+    def checkpoint_summarizer(self) -> dict[str, Any]:
+        """The CLI and model that write checkpoint summaries; model None means its configured model."""
+        saved = self.store.get_workspace_setting(CHECKPOINT_SUMMARIZER_KEY)
+        if (isinstance(saved, dict) and saved.get("harness") in SUMMARIZER_HARNESSES
+                and (saved.get("model") is None or isinstance(saved.get("model"), str))):
+            return {"harness": saved["harness"], "model": saved.get("model")}
+        return {"harness": "claude", "model": None}
+
+    def workspace_settings(self) -> dict[str, Any]:
+        return {
+            "checkpoint_summarizer": {
+                **self.checkpoint_summarizer(),
+                "default_models": {"claude": self.settings.checkpoint_claude_model,
+                                   "codex": self.settings.checkpoint_codex_model},
+            },
+            "checkpoints": {
+                "default_mode": self.store.default_checkpoint_mode,
+                "threshold_chars": self.settings.checkpoint_threshold,
+                "tail_chars": self.settings.checkpoint_tail_chars,
+                "summary_chars": self.settings.checkpoint_summary_chars,
+            },
+        }
+
+    async def update_checkpoint_summarizer(self, harness: str, model: str | None) -> dict[str, Any]:
+        if harness not in SUMMARIZER_HARNESSES:
+            raise WorkspaceError(f"checkpoint summaries support {' and '.join(SUMMARIZER_HARNESSES)}, not {harness}")
+        entry = next((item for item in self.harness_registry.list() if item["harness"] == harness), None)
+        if entry is None or not entry.get("found"):
+            raise WorkspaceError(f"{harness} CLI is not installed")
+        if model is not None:
+            if entry.get("error"):
+                raise WorkspaceError(entry["error"])
+            if model not in {item["id"] for item in entry.get("models", [])}:
+                raise WorkspaceError(f"model {model} is not offered by {harness}")
+        self.store.set_workspace_setting(CHECKPOINT_SUMMARIZER_KEY, {"harness": harness, "model": model})
+        current = self.workspace_settings()
+        self.bus.publish({"type": "workspace_settings", **current})
+        return current
 
     def templates(self) -> list[dict[str, Any]]:
         from .services import template_catalog
@@ -1569,7 +1615,9 @@ class Orchestrator:
     async def _checkpoint(self, turn: Turn, prompt: str, covers: int, reset_seq: int, snapshot_end: int) -> None:
         cid = turn.channel.channel_id
         try:
-            summary = await self.summarizer.summarize(prompt, self.settings.checkpoint_summary_chars)
+            choice = self.checkpoint_summarizer()
+            summary = await self.summarizer.summarize(prompt, self.settings.checkpoint_summary_chars,
+                                                      harness=choice["harness"], model=choice["model"])
             if not summary.strip() or len(summary) > self.settings.checkpoint_summary_chars:
                 raise ValueError("checkpoint summary is empty or over its size limit")
 

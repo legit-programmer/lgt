@@ -3,7 +3,7 @@ id: 20261008-runtime-and-config
 title: Runtime and configuration
 tags: [backend, config]
 created: 2026-10-08
-updated: 2026-11-26
+updated: 2026-11-28
 related: [20261008-explicit-configuration, 20261008-harness-adapters, 20261008-running-locally, 20261008-event-store, 20261010-desktop-daemon, 20261012-device-pairing]
 summary: How the backend starts (entry point, config loading, lock, harness scan, orchestrator start), every setting, and the data directory layout.
 ---
@@ -20,7 +20,7 @@ summary: How the backend starts (entry point, config loading, lock, harness scan
    1. Acquires `RuntimeLock` on `data_dir/workspace.lock` (`lgt/locking.py`). A second backend on the same data directory fails to start.
    2. Opens `Store` (`data_dir/workspace.sqlite3`), which applies `schema.sql` and `_migrate`.
    3. Builds `HarnessRegistry` and calls `scan()` to detect paths, versions, auth, models and capabilities.
-   4. Builds `CLISummarizer` for channels that select automatic summaries. The configured mode seeds new and migrated channels.
+   4. Builds `CLISummarizer` for channels that select automatic summaries. The configured mode seeds new and migrated channels. Which CLI and model write the summaries is a workspace setting (`GET`/`PATCH /workspace/settings`), stored in SQLite rather than the config file.
    5. Builds the `Orchestrator` with the registry's runner factory and its `artifact_exists`.
    6. Calls `Orchestrator.start()`. That marks leftover active runs `failed` with code `orphaned`, replays the durable queue of every channel, and starts the attachment retention loop.
 4. `BackendRuntime.__getattr__` forwards to the orchestrator, so the gateway treats the runtime as an orchestrator.
