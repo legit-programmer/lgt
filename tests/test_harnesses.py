@@ -234,3 +234,51 @@ async def test_custom_probe_rejects_broken_contract_and_reaps_process(tmp_path, 
     registry = HarnessRegistry(settings(tmp_path))
     with pytest.raises(WorkspaceError, match="custom harness probe failed"):
         await registry.probe_custom([sys.executable, FIXTURE])
+
+
+async def steered_run(tmp_path, monkeypatch, mode):
+    import asyncio
+
+    monkeypatch.setenv("LGT_FAKE_HARNESS", "claude")
+    monkeypatch.setenv("LGT_FAKE_STEER", mode)
+    runner = ClaudeRunner((sys.executable, FIXTURE), tool_output_cap=100, line_limit=8192,
+                          cancel_grace_seconds=.1, log_dir=tmp_path)
+    events = []
+    async with asyncio.timeout(20):
+        async for event in runner.start(turn(tmp_path, "claude")):
+            events.append(event)
+            if event.kind == "tool_call":
+                assert await runner.steer("use blue") is True
+    # stdin closed with the first result, so later input is refused.
+    assert await runner.steer("too late") is False
+    return events
+
+
+@pytest.mark.asyncio
+async def test_claude_steering_input_joins_the_running_turn(tmp_path, monkeypatch):
+    events = await steered_run(tmp_path, monkeypatch, "inject")
+    assert "turn_completed" not in [e.kind for e in events]
+    assert events[-1].data["ok"] is True and events[-1].data["exit_code"] == 0
+    assert events[-1].data["final_message"] == {"text": "handled use blue"}
+
+
+@pytest.mark.asyncio
+async def test_claude_follow_up_turn_marks_the_earlier_answer(tmp_path, monkeypatch):
+    events = await steered_run(tmp_path, monkeypatch, "followup")
+    kinds = [e.kind for e in events]
+    boundary = kinds.index("turn_completed")
+    assert events[boundary].data == {"final_message": {"text": "first answer"}}
+    messages = [(i, e.data["text"]) for i, e in enumerate(events) if e.kind == "message"]
+    assert messages == [(messages[0][0], "first answer"), (boundary + 1, "then use blue")]
+    assert messages[0][0] < boundary
+    assert kinds.count("turn_completed") == 1 and kinds.count("run_finished") == 1
+    assert events[-1].data["ok"] is True and events[-1].data["final_message"] == {"text": "then use blue"}
+
+
+def test_claude_runner_refuses_steering_without_a_process(tmp_path):
+    import asyncio
+
+    runner = ClaudeRunner(("claude",), tool_output_cap=100, line_limit=8192,
+                          cancel_grace_seconds=.1, log_dir=tmp_path)
+    assert asyncio.run(runner.steer("hello")) is False
+    assert not hasattr(GeminiRunner, "steer") and not hasattr(CustomRunner, "steer")

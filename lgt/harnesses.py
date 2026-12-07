@@ -142,20 +142,20 @@ class HarnessRegistry:
         definitions = (
             ("codex", (self._codex_path or "",),
              {"resume": True, "interrupt": True, "text_delta": True, "allowed_tools": False,
-              "image_input": True, "usage": True, "rate_limits": True},
+              "image_input": True, "usage": True, "rate_limits": True, "steer": True},
              [], CODEX_TOOLS),
             ("claude", self.claude_command,
              {"resume": True, "interrupt": True, "text_delta": True, "allowed_tools": True,
-              "image_input": True, "usage": True, "rate_limits": False},
+              "image_input": True, "usage": True, "rate_limits": False, "steer": True},
              [_model("sonnet", "Balance of speed and depth", True),
               _model("opus", "Deep reasoning"), _model("haiku", "Fast responses")], CLAUDE_TOOLS),
             ("gemini", self.gemini_command,
              {"resume": True, "interrupt": True, "text_delta": True, "allowed_tools": False,
-              "image_input": False, "usage": True, "rate_limits": False},
+              "image_input": False, "usage": True, "rate_limits": False, "steer": False},
              [_model("auto", "CLI selects a suitable model", True),
               _model("pro", "Complex reasoning"), _model("flash", "Fast balanced responses"),
               _model("flash-lite", "Fast simple responses")], GEMINI_TOOLS),
-            ("custom", (), {name: False for name in CAPABILITIES}, [], ()),
+            ("custom", (), {**{name: False for name in CAPABILITIES}, "steer": False}, [], ()),
         )
         self._catalog = []
         for name, command, capabilities, models, tools in definitions:
@@ -224,6 +224,7 @@ class HarnessRegistry:
                             _claude_reasoning(item["models"], item["version"], help_text)
                             item["capabilities"]["allowed_tools"] = "--tools" in help_text
                             item["capabilities"]["image_input"] = "--input-format" in help_text
+                            item["capabilities"]["steer"] = "--input-format" in help_text
                 except (OSError, TimeoutError):
                     pass
         return self.list()
@@ -327,7 +328,7 @@ class HarnessRegistry:
         models = [_validated_model_modes(model) for model in models]
         descriptor = {"harness": "custom", "found": True, "path": binary,
                       "version": str(contract.get("version", "1")), "auth": "unknown",
-                      "capabilities": {key: caps[key] for key in CAPABILITIES},
+                      "capabilities": {**{key: caps[key] for key in CAPABILITIES}, "steer": False},
                       "models": models, "tools": tools}
         self._custom_cache[argv] = descriptor
         return dict(descriptor)

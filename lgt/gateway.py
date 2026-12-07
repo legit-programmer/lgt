@@ -193,6 +193,10 @@ class CancelDeliveryBody(_StrictModel):
     agent_ids: list[str] | None = None
 
 
+class SteerDeliveryBody(_StrictModel):
+    agent_id: str | None = Field(default=None, min_length=1)
+
+
 class EditMessageBody(_StrictModel):
     text: str | None = None
     deleted: bool | None = None
@@ -1028,6 +1032,12 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     async def cancel_delivery(channel_id: str, seq: int, body: CancelDeliveryBody | None = None):
         _require_channel(orch, channel_id)
         event = await orch.cancel_delivery(channel_id, seq, body.agent_ids if body else None)
+        return _event_payload(event, orch.store)
+
+    @app.post("/channels/{channel_id}/messages/{seq}/steer")
+    async def steer_delivery(channel_id: str, seq: int, body: SteerDeliveryBody | None = None):
+        _require_channel(orch, channel_id)
+        event = await orch.steer_delivery(channel_id, seq, body.agent_id if body else None)
         return _event_payload(event, orch.store)
 
     @app.patch("/channels/{channel_id}/messages/{seq}")

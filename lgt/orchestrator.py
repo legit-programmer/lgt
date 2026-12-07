@@ -19,7 +19,7 @@ from .attachments import AttachmentTooLarge, normalize_media_type, remove_files,
 from .broadcast import EventBus
 from .config import Settings
 from . import artefacts, tool_images
-from .context import cold_plan, render_delta, render_turn, rendered_size, resolve_session
+from .context import cold_plan, render_delta, render_steer, render_turn, rendered_size, resolve_session
 from .models import (
     PENDING_QUEUE_STATES, Agent, Attachment, Channel, Event, NormalizedEvent, QueueItem,
     Run, Runner, RunnerFactory, Session,
@@ -105,6 +105,9 @@ class Orchestrator:
         self._last_messages: dict[str, tuple[int, str | None]] = {}
         self._tool_counts: dict[str, Counter[str]] = defaultdict(Counter)
         self._cancelled: set[str] = set()
+        # Queue items being steered into a running turn, by queue_id -> run_id.
+        # The pump must not dispatch them while the harness answers.
+        self._steering: dict[int, str] = {}
         self._published_queues: dict[str, list[dict[str, Any]]] = {}
         self._published_summaries: dict[str, dict[str, Any]] = {}
         self._published_statuses: dict[str, dict[str, Any]] = {}
@@ -937,6 +940,8 @@ class Orchestrator:
                 pending = [q for q in pending if q.agent_id in wanted]
             if not pending:
                 raise WorkspaceError("this message has no pending deliveries to cancel")
+            if any(q.queue_id in self._steering for q in pending):
+                raise WorkspaceError("this message is being steered into a running turn")
             cancelled_ids = {q.queue_id for q in pending}
             still_reaching = any(
                 q.queue_id not in cancelled_ids
@@ -972,6 +977,87 @@ class Orchestrator:
 
         return await self._call(channel_id, cancel)
 
+    async def steer_delivery(self, channel_id: str, target_seq: int, agent_id: str | None = None) -> Event:
+        """Deliver a queued message into its busy recipient's running turn.
+
+        The harness must accept the input before the delivery counts as made.
+        If the run ends or refuses first, the message stays queued and is sent
+        with the agent's next turn, as if steering had not been asked for.
+        """
+        if self._closing:
+            raise WorkspaceError("backend is shutting down")
+
+        def reserve():
+            self._assert_channel(channel_id)
+            message = self.store.get_event(channel_id, target_seq)
+            if message.kind != "message":
+                raise WorkspaceError("only messages can be steered")
+            pending = [q for q in self.store.queue(channel_id, "awaiting_agent", event_seq=target_seq)
+                       if q.queue_id not in self._steering]
+            if agent_id is not None:
+                wanted = self._resolve_agent_reference(agent_id)
+                pending = [q for q in pending if q.agent_id == wanted]
+            if not pending:
+                raise WorkspaceError("this message has no queued delivery to steer")
+            if len(pending) > 1:
+                raise WorkspaceError("this message is queued for several agents; choose one to steer")
+            item = pending[0]
+            run, runner, reason = self._steer_target(channel_id, item)
+            if reason:
+                raise WorkspaceError(reason)
+            self._steering[item.queue_id] = run.run_id
+            self._publish_queue(channel_id)
+            files = tuple(self.store.message_attachments(channel_id, [target_seq]))
+            return item, run, runner, render_steer(self.store, channel_id, target_seq), files
+
+        item, run, runner, prompt, files = await self._call(channel_id, reserve)
+        accepted = False
+        try:
+            accepted = bool(await runner.steer(prompt, files))
+        except Exception:
+            log.exception("steering input was not delivered")
+
+        def commit() -> Event:
+            self._steering.pop(item.queue_id, None)
+            if not accepted:
+                self._pump(channel_id)
+                handle = self.store.get_agent(run.agent_id).handle
+                raise WorkspaceError(f"{handle}'s run ended before it could take the message; "
+                                     "it stays queued for the next turn")
+            message = self.store.get_event(channel_id, target_seq)
+            current = next((q for q in self.store.queue(channel_id, event_seq=target_seq)
+                            if q.queue_id == item.queue_id), None)
+            with self.store.transaction():
+                if current is not None and current.state in PENDING_QUEUE_STATES:
+                    self.store.update_queue(item.queue_id, state="dispatched")
+                event = self._append(channel_id, "delivery_steered", "human", self.human_id, {
+                    "target_seq": target_seq, "agent_id": run.agent_id, "run_id": run.run_id,
+                }, chain_id=message.chain_id)
+            self._publish(event)
+            self._pump(channel_id)
+            return event
+
+        return await self._call(channel_id, commit)
+
+    def _steer_target(self, channel_id: str, item: QueueItem) -> tuple[Run | None, Runner | None, str | None]:
+        """The running turn a queued item could be steered into, or why it cannot."""
+        message = self.store.get_event(channel_id, item.event_seq)
+        if message.author_kind != "human" or message.author_id != self.human_id:
+            return None, None, "only your own messages can be steered"
+        if message.payload.get("skill"):
+            return None, None, "a skill invocation needs a turn of its own"
+        run = next((r for r in self.store.list_runs(channel_id, active_only=True)
+                    if r.agent_id == item.agent_id), None)
+        handle = self.store.get_agent(item.agent_id).handle if item.agent_id else "the agent"
+        if run is None or run.run_id in self._cancelled:
+            return None, None, f"{handle} has no running turn to steer into"
+        if run.status != "running":
+            return None, None, f"{handle}'s turn has not started yet"
+        runner = self._runners.get(run.run_id)
+        if runner is None or not callable(getattr(runner, "steer", None)):
+            return None, None, f"{run.harness} cannot take messages during a run"
+        return run, runner, None
+
     def _resolve_agent_reference(self, value: str) -> str:
         value = value.removeprefix("@")
         for agent in self.store.list_agents():
@@ -980,10 +1066,16 @@ class Orchestrator:
         raise KeyError(value)
 
     def queue_items(self, channel_id: str) -> list[dict[str, Any]]:
-        """Pending deliveries: messages awaiting routing or a busy agent."""
+        """Pending deliveries: messages awaiting routing or a busy agent.
+
+        ``steerable`` says whether the item can be steered into its
+        recipient's running turn now.
+        """
         return [
             {"queue_id": q.queue_id, "event_seq": q.event_seq, "agent_id": q.agent_id,
-             "state": q.state, "created_at": q.created_at}
+             "state": q.state, "created_at": q.created_at,
+             "steerable": (q.state == "awaiting_agent" and q.queue_id not in self._steering
+                           and self._steer_target(channel_id, q)[2] is None)}
             for q in self.store.queue(channel_id)
             if q.state in PENDING_QUEUE_STATES
         ]
@@ -1055,6 +1147,8 @@ class Orchestrator:
 
         batches: dict[str, list[QueueItem]] = defaultdict(list)
         for queued in self.store.queue(channel_id, "awaiting_agent"):
+            if queued.queue_id in self._steering:
+                continue
             if (queued.agent_id not in self._agent_ids(channel_id)
                     or self.store.get_agent(queued.agent_id).retired_at):
                 self.store.update_queue(queued.queue_id, state="cancelled")
@@ -1194,6 +1288,8 @@ class Orchestrator:
                                  self._run_payload(self.store.get_run(run.run_id)),
                                  run_id=run.run_id, chain_id=trigger.chain_id, hop=trigger.hop)
         self._publish(event)
+        # Queued messages for this agent become steerable once its turn runs.
+        self._publish_queue(run.channel_id)
 
     def _output(self, turn: Turn, output: NormalizedEvent) -> None:
         run = self.store.get_run(turn.run.run_id)
@@ -1205,6 +1301,15 @@ class Orchestrator:
             return
         if output.kind != "run_finished":
             self._status(turn, "running")
+        if output.kind == "turn_completed":
+            # A steered run answered once and went on to handle the steering
+            # input. With Focus on, that answer is already committed.
+            if not turn.channel.focus_mode:
+                pending = self._pending_messages.pop(run.run_id, None)
+                final = data.get("final_message") or pending
+                if final and final.get("text", "").strip():
+                    self._append_output(turn, NormalizedEvent("message", final))
+            return
         if not turn.channel.focus_mode:
             self._set_activity(run.run_id, "working", "Working")
             if output.kind == "text_delta":

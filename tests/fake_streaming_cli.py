@@ -48,6 +48,27 @@ elif mode == "custom":
             send({"type": "run_finished", "ok": True})
         else:
             print("not-json", flush=True)
+elif mode == "claude" and (steer_mode := os.environ.get("LGT_FAKE_STEER")):
+    # Stream-json input stays open: a second line is steering input. The real
+    # CLI adds it at the next tool boundary ("inject") or, once the turn is
+    # answering, runs it as a follow-up turn ("followup").
+    sys.stdin.readline()
+    send({"type": "system", "session_id": "claude-1"})
+    send({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "sleep 1"}}]}})
+    steer = json.loads(sys.stdin.readline())["message"]["content"][0]["text"]
+    send({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}})
+    if steer_mode == "inject":
+        send({"type": "assistant", "message": {"content": [{"type": "text", "text": f"handled {steer}"}]}})
+        send({"type": "result", "is_error": False, "result": f"handled {steer}"})
+    else:
+        send({"type": "assistant", "message": {"content": [{"type": "text", "text": "first answer"}]}})
+        send({"type": "result", "is_error": False, "result": "first answer"})
+        send({"type": "system", "session_id": "claude-1"})
+        send({"type": "assistant", "message": {"content": [{"type": "text", "text": f"then {steer}"}]}})
+        send({"type": "result", "is_error": False, "result": f"then {steer}"})
+    if sys.stdin.read():  # The runner closes stdin after the first result.
+        sys.exit(3)
 elif mode == "claude":
     if path := os.environ.get("LGT_FAKE_TRACE"):
         with open(path, "w", encoding="utf-8") as trace:

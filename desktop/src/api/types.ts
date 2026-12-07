@@ -52,6 +52,8 @@ export interface HarnessCapabilities {
   image_input: boolean;
   usage: boolean;
   rate_limits: boolean;
+  /** Takes queued messages into a running turn. */
+  steer: boolean;
 }
 
 export interface HarnessModel {
@@ -309,6 +311,8 @@ export interface QueueItem {
   agent_id: string | null;
   state: "awaiting_route" | "awaiting_agent";
   created_at: string;
+  /** The recipient's running turn can take this message now. */
+  steerable: boolean;
 }
 
 export interface AttachmentSummary {

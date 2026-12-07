@@ -80,6 +80,7 @@ Adapters expose per-model reasoning modes and defaults through the harness catal
 | Change working directory | `PUT /channels/{id}/cwd`, `cwd_changed` event, cold rebuild of affected sessions | [backend reference](../docs/backend-reference.md#channel-changes) |
 | Remove an agent from a channel (× in the detail panel) | `DELETE /channels/{id}/members/{agent_id}`, `member_removed` / `member_added` events | same |
 | Queued message, "sends when it's free", Cancel | `GET /channels/{id}/queue`, live `queue` frame, `POST /channels/{id}/messages/{seq}/cancel`, `cancel_delivery` WS command, `delivery_cancelled` event | same |
+| Steer a queued message into the recipient's running turn | `steerable` on queue items, `POST /channels/{id}/messages/{seq}/steer`, `delivery_steered` event, `capabilities.steer` on harnesses | same |
 | Attachments (paperclip button) | `POST /channels/{id}/attachments`, `GET`/`DELETE /attachments/{id}`, `attachments` on messages, images passed to Codex as native inputs | same |
 
 ## P0: the screens can't work without these

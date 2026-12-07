@@ -271,6 +271,8 @@ export const api = {
   cancelDelivery: (channelId: string, seq: number, agentIds?: string[]) =>
     post<WorkspaceEvent>(`/channels/${enc(channelId)}/messages/${seq}/cancel`,
       agentIds ? { agent_ids: agentIds } : undefined),
+  steerDelivery: (channelId: string, seq: number, agentId: string) =>
+    post<WorkspaceEvent>(`/channels/${enc(channelId)}/messages/${seq}/steer`, { agent_id: agentId }),
 
   uploadAttachment: (channelId: string, file: File) =>
     request<Attachment>("POST", `/channels/${enc(channelId)}/attachments${query({ filename: file.name })}`, file),

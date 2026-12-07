@@ -3,8 +3,8 @@ id: 20261008-context-and-sessions
 title: Context and sessions
 tags: [backend, context]
 created: 2026-10-08
-updated: 2026-11-28
-related: [20261008-run-lifecycle, 20261008-mutable-channel-cwd, 20261008-glossary, 20261008-live-state, 20261012-message-replies, 20261025-focus-mode]
+updated: 2026-12-08
+related: [20261008-run-lifecycle, 20261008-mutable-channel-cwd, 20261008-glossary, 20261008-live-state, 20261012-message-replies, 20261025-focus-mode, 20261208-message-steering]
 summary: How a turn's prompt is rendered from the log, when a harness session is resumed versus rebuilt cold, how resets and edits invalidate sessions, and how checkpoints summarize old context.
 ---
 
@@ -28,7 +28,7 @@ summary: How a turn's prompt is rendered from the log, when a harness session is
 - Edits are applied as of `to_seq`. Deleted messages are skipped.
 - Replies carry a text-only, bounded snapshot as labeled reference context before the actual reply, even when the source is outside this delta. Channel `assigned_messages` includes the same quote metadata.
 - Tool calls collapse to one line per run, and raw tool output is never rendered. Quiet `tool_summary` events render the same names/counts line.
-- In `resume` mode, the agent's own messages and tools are omitted, because its session already has them.
+- In `resume` mode, the agent's own messages and tools are omitted, because its session already has them. So are messages steered into its runs (`steered_seqs` over `delivery_steered` events); see [Message steering](message-steering.md).
 - `cwd_changed`, `member_added`, `member_removed` and `system` events render as `[system]` lines.
 - Attachment paths are resolved at render time, so the log never stores data-directory paths.
 - `render_turn` prepends `<context_checkpoint>` summary text when the plan uses a checkpoint.
@@ -51,7 +51,7 @@ A stored session resumes only if all of these hold:
 - `last_seen_seq <= end_seq`;
 - the harness artifact still exists (`artifact_exists`, for example Codex's rollout file under `CODEX_HOME/sessions`);
 - the session is within `session_ttl_seconds`, when one is set;
-- no `context_reset` or focus-setting change happened, and no edit touched a seq the session had already seen.
+- no `context_reset` or focus-setting change happened, and no edit touched a seq the session had already seen, including a message steered into it (an edit made after the steering).
 
 Otherwise `cold_plan` starts from the newest valid checkpoint, or from the event after the last reset. Custom harnesses (protocol v1) always run cold.
 

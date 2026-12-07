@@ -3,8 +3,8 @@ id: 20261008-timeline-model
 title: Timeline model
 tags: [desktop, ui]
 created: 2026-10-08
-updated: 2026-11-08
-related: [20261008-client-state, 20261008-screens, 20261008-event-store, 20261008-run-lifecycle, 20261012-message-replies, 20261025-focus-mode]
+updated: 2026-12-08
+related: [20261008-client-state, 20261008-screens, 20261008-event-store, 20261008-run-lifecycle, 20261012-message-replies, 20261025-focus-mode, 20261208-message-steering]
 summary: The rules buildTimeline uses to turn a channel's events into blocks — human messages, run segments with tool groups, routing notices, run failures, dividers, notices — and how the Timeline component scrolls and marks read.
 ---
 
@@ -23,12 +23,12 @@ summary: The rules buildTimeline uses to turn a channel's events into blocks —
 
 | Block | From | Notes |
 | --- | --- | --- |
-| `human` | Human `message` | `message_edit` events are applied (edited text, `deleted`). A `queue` item marks it `queuedFor` (`awaiting_agent`) or `awaitingRoute`, which renders the dashed queued style with Cancel. Deleted messages are hidden. |
+| `human` | Human `message` | `message_edit` events are applied (edited text, `deleted`). A `queue` item marks it `queuedFor` (`awaiting_agent`) or `awaitingRoute`, which renders the dashed queued style with Cancel. Items the server reports `steerable` also fill `steerableFor`, which adds a Steer button per recipient ([steering](../backend/message-steering.md)). Deleted messages are hidden. |
 | `run` | Agent `message`, `tool_call`, `tool_result` and `tool_summary` events with the same `run_id` | One block per **segment** of a run. A segment ends at a human message or a context reset, so later output appears after the interruption. A run with no output yet still gets a block at its `queued`/`running` status event. |
 | `routing` | `routing_decision` | Recipient chips and reason. Historical router decisions remain readable; historical suggestions are text only. |
 | `run_end` | Terminal `run_status` that is `failed` or `cancelled` | Failure uses the server's `text`. Cancellation shows the duration. |
 | `divider` | `context_reset`, `context_checkpoint` | |
-| `notice` | `member_added`, `member_removed`, `cwd_changed`, `channel_changed`, `delivery_cancelled`, `ownership_changed`, `agent_transfer`, `system` | Ownership selections and transfer outcomes stay visible in history. |
+| `notice` | `member_added`, `member_removed`, `cwd_changed`, `channel_changed`, `delivery_cancelled`, `delivery_steered`, `ownership_changed`, `agent_transfer`, `system` | Ownership selections and transfer outcomes stay visible in history. |
 
 - **Live segment:** the last segment of a run whose status is `queued`, `starting` or `running` is live. It shows the working badge with an elapsed clock, the partial text with a caret, the last three tool rows, and Stop.
 - **Tool groups:** finished segments with two or more tools collapse into "ran N tools · read · bash ×2 · pass/err · duration". Each child row expands to its output.

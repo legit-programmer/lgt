@@ -3,8 +3,8 @@ id: 20261025-focus-mode
 title: Focus mode
 tags: [backend, desktop, context, runs, ui]
 created: 2026-10-25
-updated: 2026-11-26
-related: [20261008-context-and-sessions, 20261008-run-lifecycle, 20261008-harness-adapters, 20261008-screens, 20261008-timeline-model, 20261008-event-store, 20261021-artefacts]
+updated: 2026-12-08
+related: [20261008-context-and-sessions, 20261008-run-lifecycle, 20261008-harness-adapters, 20261008-screens, 20261008-timeline-model, 20261008-event-store, 20261021-artefacts, 20261208-message-steering]
 summary: Per-channel and DM Focus controls determine streaming, retained history, final-reply selection and native session reuse.
 ---
 
@@ -17,7 +17,7 @@ The Focus tooltip explains streaming and session reuse. The adjacent checkpoint 
 ## Storage and delivery
 
 - **On:** existing full streaming. `_output` publishes text deltas and `_append_output` commits all completed messages and raw tool calls/results, with normal transfer handling.
-- **Off:** `_output` drops deltas and raw tools before storage/publication, retains tool counts, and holds only the latest possible final reply in memory. Tool activity invalidates earlier candidate replies. Explicit commentary cannot become a final reply. Only successful termination commits the final message through `_append_output`; questions and transfers are ordinary final replies. Failed/cancelled turns discard pending text. `_finish` writes a `tool_summary` when tools ran, including on failure/cancellation.
+- **Off:** `_output` drops deltas and raw tools before storage/publication, retains tool counts, and holds only the latest possible final reply in memory. Tool activity invalidates earlier candidate replies. Explicit commentary cannot become a final reply. Only successful termination commits the final message through `_append_output`; questions and transfers are ordinary final replies. Failed/cancelled turns discard pending text. A steered run that answers and then continues emits `turn_completed`, which commits that answer as its own reply so the steering input cannot replace it ([Message steering](message-steering.md)). `_finish` writes a `tool_summary` when tools ran, including on failure/cancellation.
 - `tool_summary` stores `author_handle`, `tools` (name → count) and `total`, with the agent author and run ID. No arguments or results are stored. `render_delta` renders the same condensed tool line as full-history runs; checkpoint sizing includes it.
 - Activity for quiet turns is generic `working` / `Working`. Usage, queue, run status and failure notices remain live. There are no quiet partial snapshots to recover on reconnect.
 - Existing Focus-on history is preserved. Turning Focus on cannot recover discarded quiet activity.

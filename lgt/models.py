@@ -18,7 +18,7 @@ TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 EVENT_KINDS = frozenset({
     "message", "tool_call", "tool_result", "run_status", "routing_decision",
     "context_reset", "context_checkpoint", "message_edit", "system",
-    "cwd_changed", "member_added", "member_removed", "delivery_cancelled",
+    "cwd_changed", "member_added", "member_removed", "delivery_cancelled", "delivery_steered",
     "channel_changed", "agent_retired", "ownership_changed", "agent_transfer",
 })
 PENDING_QUEUE_STATES = frozenset({"awaiting_route", "awaiting_agent"})
@@ -217,6 +217,10 @@ class NormalizedEvent:
 
 
 class Runner(Protocol):
+    """Runs one turn. A runner that can take input mid-run also defines
+    ``async steer(prompt, attachments) -> bool``, returning True only when the
+    harness accepted the input for the running turn."""
+
     def start(self, turn: Turn) -> AsyncIterator[NormalizedEvent]: ...
 
     async def cancel(self, reason: str) -> None: ...

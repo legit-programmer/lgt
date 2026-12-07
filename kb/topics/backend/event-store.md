@@ -3,8 +3,8 @@ id: 20261008-event-store
 title: Event store
 tags: [backend, storage]
 created: 2026-10-08
-updated: 2026-11-28
-related: [20261008-glossary, 20261008-dispatch-and-queue, 20261008-live-state, 20261008-attachments, 20261008-mutable-channel-cwd, 20261025-focus-mode]
+updated: 2026-12-08
+related: [20261008-glossary, 20261008-dispatch-and-queue, 20261008-live-state, 20261008-attachments, 20261008-mutable-channel-cwd, 20261025-focus-mode, 20261208-message-steering]
 summary: The SQLite schema, the append-only event log and its event kinds, triggers that enforce invariants, migrations, FTS search, and the summary and usage queries.
 ---
 
@@ -63,6 +63,7 @@ The original `channels_cwd_immutable` trigger is dropped; see [mutable channel c
 | `context_reset`, `context_checkpoint` | Human, summarizer | Context boundaries |
 | `cwd_changed`, `member_added`, `member_removed`, `channel_changed` | Human | Channel changes |
 | `delivery_cancelled` | Human | Cancelled pending deliveries |
+| `delivery_steered` | Human | A queued message steered into a running turn: `target_seq`, `agent_id`, `run_id` ([steering](message-steering.md)) |
 | `system` | System | For example `max_hops` and `/cancel` notices |
 
 ## Migrations

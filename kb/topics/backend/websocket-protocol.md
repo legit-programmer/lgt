@@ -3,7 +3,7 @@ id: 20261008-websocket-protocol
 title: WebSocket protocol
 tags: [backend, api]
 created: 2026-10-08
-updated: 2026-11-28
+updated: 2026-12-08
 related: [20261008-live-state, 20261008-client-state, 20261008-gateway-http, 20261008-open-gaps, 20261010-desktop-daemon, 20261012-device-pairing]
 summary: The /ws cursor handshake, replay and snapshot order, every server frame type, client commands, and overflow/resync behavior of the event bus.
 ---
@@ -29,7 +29,7 @@ Device sockets register an `asyncio.Event` with `device_auth.DeviceAuth`. Revoca
 | `event` | `{event: {id, channel_id, seq, ts, kind, author_kind, author_id, run_id, chain_id, hop, payload}}` | yes |
 | `delta` | `{run_id, channel_id, text}`: live text | no |
 | `partial_snapshot` | `{run_id, channel_id, text}`: catch-up for a streaming run | no |
-| `queue` | `{channel_id, items: [{queue_id, event_seq, agent_id, state, created_at}]}`: the full pending list | no |
+| `queue` | `{channel_id, items: [{queue_id, event_seq, agent_id, state, created_at, steerable}]}`: the full pending list; `steerable` says the item can be [steered](message-steering.md) into its recipient's running turn now | no |
 | `channel_summary`, `agent_status`, `context`, `me`, `workspace_settings` | The HTTP object, flattened beside `type` | no |
 | `usage` | A run's counters plus agent `totals` | no |
 | `harness_limits` | `{harness, limits}` | no |

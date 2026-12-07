@@ -23,6 +23,20 @@ def render_tool_summary(counts: dict[str, int]) -> str:
     return f"(ran {sum(counts.values())} tools: {names})"
 
 
+def steered_seqs(events: list[Event], agent_id: str) -> dict[int, int]:
+    """Messages steered into the agent's runs: message seq -> steering event seq."""
+    return {event.payload["target_seq"]: event.seq for event in events
+            if event.kind == "delivery_steered" and event.payload.get("agent_id") == agent_id}
+
+
+def _message_lines(store: Store, event: Event, label: str, edit: dict) -> list[str]:
+    text = edit.get("text", event.payload.get("text", ""))
+    lines = [f"[{label}] {render_reply(event.payload.get('reply'))}{text}"]
+    for attachment in event.payload.get("attachments", ()):
+        lines.append(_attachment_line(store, attachment))
+    return lines
+
+
 def render_delta(
     store: Store, agent_id: str, channel_id: str,
     from_seq: int, to_seq: int, mode: SessionMode,
@@ -35,6 +49,8 @@ def render_delta(
         if event.kind == "message_edit":
             target = event.payload["target_seq"]
             edits.setdefault(target, {}).update(event.payload)
+    # A resumed session already holds the messages steered into its runs.
+    steered = steered_seqs(all_events, agent_id) if mode == "resume" else {}
 
     selected = [event for event in all_events if from_seq <= event.seq <= to_seq]
     tools: dict[str, Counter[str]] = {}
@@ -53,13 +69,12 @@ def render_delta(
         if event.kind == "message":
             if mode == "resume" and event.author_kind == "agent" and event.author_id == agent_id:
                 continue
+            if event.seq in steered:
+                continue
             edit = edits.get(event.seq, {})
             if edit.get("deleted", False):
                 continue
-            text = edit.get("text", event.payload.get("text", ""))
-            lines.append(f"[{label}] {render_reply(event.payload.get('reply'))}{text}")
-            for attachment in event.payload.get("attachments", ()):
-                lines.append(_attachment_line(store, attachment))
+            lines.extend(_message_lines(store, event, label, edit))
         elif event.kind == "tool_call":
             key = event.run_id or f"author:{event.author_id}"
             if key not in tools or key in emitted_tools:
@@ -86,6 +101,26 @@ def render_delta(
 
     name = html.escape(channel.name, quote=True)
     return f'<channel name="{name}" new_since="{from_seq - 1}">\n' + "\n".join(lines) + "\n</channel>"
+
+
+def render_steer(store: Store, channel_id: str, seq: int) -> str:
+    """Input for a message steered into a running turn, with edits made while it was queued."""
+    channel = store.get_channel(channel_id)
+    message = store.get_event(channel_id, seq)
+    edit: dict = {}
+    for event in store.events(channel_id, from_seq=seq + 1):
+        if event.kind == "message_edit" and event.payload["target_seq"] == seq:
+            edit.update(event.payload)
+    handles = {agent.agent_id: agent.handle for agent in store.list_agents()}
+    label = message.payload.get("author_handle", handles.get(message.author_id, message.author_id))
+    name = html.escape(channel.name, quote=True)
+    return (
+        "<steering>\nThe user sent this message while you were working. It is part of your "
+        "current task: take it into account, adjust what you are doing if it asks you to, "
+        "and continue.\n</steering>\n"
+        f'<channel name="{name}" new_since="{seq - 1}">\n'
+        + "\n".join(_message_lines(store, message, label, edit)) + "\n</channel>"
+    )
 
 
 def _attachment_line(store: Store, attachment: dict) -> str:
@@ -149,13 +184,16 @@ def resolve_session(
             last_used = datetime.fromisoformat(session.last_used_at)
             valid = (datetime.now(timezone.utc) - last_used).total_seconds() <= ttl_seconds
         if valid:
+            # The session also saw messages steered into it, as of the steering.
+            steered = steered_seqs(events, agent.agent_id)
             valid = not any(
                 event.seq > session.last_seen_seq
                 and (
                     event.kind == "context_reset"
                     or (event.kind == "channel_changed" and "focus_mode" in event.payload)
                     or (event.kind == "message_edit"
-                        and event.payload["target_seq"] <= session.last_seen_seq)
+                        and (event.payload["target_seq"] <= session.last_seen_seq
+                             or event.seq > steered.get(event.payload["target_seq"], event.seq)))
                 )
                 for event in events
             )

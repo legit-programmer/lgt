@@ -53,7 +53,7 @@ function select(node: Node) {
 
 function renderHuman() {
   return render(<HumanMessage ctx={ctx} block={{ type: "human", key: "msg:1", event: message,
-    text: message.payload.text, edited: false, deleted: false, attachments: [], queuedFor: [],
+    text: message.payload.text, edited: false, deleted: false, attachments: [], queuedFor: [], steerableFor: [],
     awaitingRoute: false, cont: false }} />);
 }
 

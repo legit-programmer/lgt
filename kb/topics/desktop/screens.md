@@ -3,8 +3,8 @@ id: 20261008-screens
 title: Screens and features
 tags: [desktop, ui]
 created: 2026-10-08
-updated: 2026-11-28
-related: [20261008-timeline-model, 20261008-live-state, 20261008-design-system, 20261008-open-gaps, 20261013-skill-invocation, 20261021-artefacts, 20261025-focus-mode]
+updated: 2026-12-08
+related: [20261008-timeline-model, 20261008-live-state, 20261008-design-system, 20261008-open-gaps, 20261013-skill-invocation, 20261021-artefacts, 20261025-focus-mode, 20261208-message-steering]
 summary: Which desktop/src/features file implements each screen of Lgt Screens.pdf and the Settings page, which backend routes each uses, and which design elements are deliberately omitted.
 ---
 
@@ -19,7 +19,7 @@ The composer lists skills across Codex and Claude installations through `/` and 
 | Design screen | Files | Backend |
 | --- | --- | --- |
 | Sidebar: DMs, channels, footer | `features/sidebar/Sidebar.tsx`, `ProfileDialog.tsx` | Channel summaries, agent statuses, `PATCH /me` |
-| 1. Channel view and detail panel | `features/channel/ChannelScreen.tsx` (headers, cwd menu, primary indicator and handoff toggle), `Timeline.tsx`, `blocks.tsx`, `Composer.tsx`, `DetailPanel.tsx` (Agents and Run tabs), `ThreadPanel.tsx` (a run's thread), `RenameDialog.tsx` | Events, messages, members, cwd, queue, cancel delivery, runs, run logs, limits, rename, archive, server-computed routing state and `allow_handoff` channel patch |
+| 1. Channel view and detail panel | `features/channel/ChannelScreen.tsx` (headers, cwd menu, primary indicator and handoff toggle), `Timeline.tsx`, `blocks.tsx`, `Composer.tsx`, `DetailPanel.tsx` (Agents and Run tabs), `ThreadPanel.tsx` (a run's thread), `RenameDialog.tsx` | Events, messages, members, cwd, queue, cancel and steer delivery ([steering](../backend/message-steering.md)), runs, run logs, limits, rename, archive, server-computed routing state and `allow_handoff` channel patch |
 | 2. DM view | `ChannelScreen.tsx` (`DmHeader`) | `context` frames (messages in context, tokens), `/new` |
 | 3. New or edit agent | `features/agents/AgentForm.tsx` | `/harnesses`, `/harnesses/scan`, `/harnesses/custom/probe`, `POST /agents`, `PUT /agents/{id}`, `/agents/{id}/retire` |
 | 4. Empty channel | `features/channel/EmptyChannel.tsx` | `/cwd` and channel membership/primary state |

@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-11-28
+updated: 2026-12-08
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,10 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2026-12-08
+
+- Added message steering. A queued message for a busy agent can be steered into its running turn (`POST /channels/{id}/messages/{seq}/steer`, `steerable` on queue items, `delivery_steered` event, Steer button on queued messages). Codex uses app-server `turn/steer`; Claude keeps stream-json stdin open until its first result. If the turn ends first, the message stays queued. Resumed sessions skip steered messages, and with Focus off an answer given before the steering input is kept as its own reply.
 
 ## 2026-11-28
 

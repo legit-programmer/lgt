@@ -27,6 +27,8 @@ export interface HumanBlock {
   deleted: boolean;
   attachments: AttachmentSummary[];
   queuedFor: string[];
+  /** Recipients whose running turn can take the queued message now. */
+  steerableFor: string[];
   awaitingRoute: boolean;
   cont: boolean;
 }
@@ -100,7 +102,7 @@ export interface RunState {
 const ACTIVE: ReadonlySet<RunStatus> = new Set(["queued", "starting", "running"]);
 const TERMINAL: ReadonlySet<RunStatus> = new Set(["completed", "failed", "cancelled"]);
 const NOTICE_KINDS = new Set([
-  "member_added", "member_removed", "cwd_changed", "channel_changed", "delivery_cancelled", "system",
+  "member_added", "member_removed", "cwd_changed", "channel_changed", "delivery_cancelled", "delivery_steered", "system",
   "ownership_changed", "agent_transfer",
 ]);
 
@@ -125,10 +127,14 @@ export function buildTimeline(
   }
 
   const queuedFor = new Map<number, string[]>();
+  const steerableFor = new Map<number, string[]>();
   const awaitingRoute = new Set<number>();
   for (const item of queue) {
     if (item.state === "awaiting_route") awaitingRoute.add(item.event_seq);
-    else if (item.agent_id) queuedFor.set(item.event_seq, [...(queuedFor.get(item.event_seq) ?? []), item.agent_id]);
+    else if (item.agent_id) {
+      queuedFor.set(item.event_seq, [...(queuedFor.get(item.event_seq) ?? []), item.agent_id]);
+      if (item.steerable) steerableFor.set(item.event_seq, [...(steerableFor.get(item.event_seq) ?? []), item.agent_id]);
+    }
   }
 
   const blocks: Block[] = [];
@@ -186,6 +192,7 @@ export function buildTimeline(
             deleted: edit?.deleted === true,
             attachments: payload.attachments ?? [],
             queuedFor: queuedFor.get(event.seq) ?? [],
+            steerableFor: steerableFor.get(event.seq) ?? [],
             awaitingRoute: awaitingRoute.has(event.seq),
             cont: false,
           });

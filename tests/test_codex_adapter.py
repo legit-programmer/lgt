@@ -419,3 +419,60 @@ def test_sdk_host_stdin_eof_stops_child_ignoring_eof(tmp_path):
         if host.poll() is None:
             host.kill()
             host.wait()
+
+
+class SteerHandle(FakeHandle):
+    def __init__(self, notes, refuse=False):
+        super().__init__(notes)
+        self.refuse = refuse
+        self.steered = []
+
+    async def steer(self, value):
+        if self.refuse:
+            raise RuntimeError("expectedTurnId does not match the active turn")
+        self.steered.append(value)
+
+
+async def steered_codex_run(tmp_path, handle, attachments=()):
+    runner = CodexAppServerRunner(tool_output_cap=100, line_limit=1000, cancel_grace_seconds=.1,
+                                  log_dir=tmp_path, client_factory=lambda _: FakeClient(handle))
+    assert await runner.steer("before the turn") is False
+    events, accepted = [], None
+    async for event in runner.start(sample_turn(tmp_path)):
+        events.append(event)
+        if event.kind == "message" and accepted is None:
+            accepted = await runner.steer("use blue", attachments)
+    assert await runner.steer("after the turn") is False
+    return events, accepted
+
+
+@pytest.mark.asyncio
+async def test_steering_continues_past_a_final_answer_as_a_new_reply(tmp_path):
+    image = tmp_path / "shot.png"
+    image.write_bytes(b"png")
+    from lgt.models import Attachment
+    handle = SteerHandle([
+        note("item/completed", item={"id": "m1", "type": "agentMessage", "text": "first", "phase": "final_answer"}),
+        note("item/started", item={"id": "u1", "type": "userMessage"}),
+        note("item/completed", item={"id": "m2", "type": "agentMessage", "text": "second", "phase": "final_answer"}),
+        note("turn/completed", turn=NS(id="t", status="completed")),
+    ])
+    events, accepted = await steered_codex_run(
+        tmp_path, handle, (Attachment("i", "c", "shot.png", "image/png", 3, "", str(image)),))
+    assert accepted is True
+    [steered] = handle.steered
+    assert steered[0].text == "use blue" and steered[1].path == str(image)
+    assert [e.kind for e in events] == ["run_started", "message", "turn_completed", "message", "run_finished"]
+    assert events[-1].data["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_refused_steering_reports_false_and_marks_no_boundary(tmp_path):
+    handle = SteerHandle([
+        note("item/completed", item={"id": "m1", "type": "agentMessage", "text": "only", "phase": "final_answer"}),
+        note("item/started", item={"id": "r1", "type": "reasoning"}),
+        note("turn/completed", turn=NS(id="t", status="completed")),
+    ], refuse=True)
+    events, accepted = await steered_codex_run(tmp_path, handle)
+    assert accepted is False
+    assert "turn_completed" not in [e.kind for e in events]

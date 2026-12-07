@@ -42,7 +42,7 @@ describe("workspace frames", () => {
 
   it("stores flattened snapshot frames", () => {
     const apply = useWorkspace.getState().applyFrame;
-    apply({ type: "queue", channel_id: "c1", items: [{ queue_id: 1, event_seq: 3, agent_id: "a1", state: "awaiting_agent", created_at: "" }] });
+    apply({ type: "queue", channel_id: "c1", items: [{ queue_id: 1, event_seq: 3, agent_id: "a1", state: "awaiting_agent", created_at: "", steerable: false }] });
     apply({ type: "agent_status", agent_id: "a1", state: "working", active_runs: [{ run_id: "r9", channel_id: "c1", started_at: "t" }], activity: null, last_failure: null });
     apply({ type: "me", human_id: "local", display_name: "Sam" });
     const state = useWorkspace.getState();

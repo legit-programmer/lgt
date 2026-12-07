@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 import shutil
@@ -17,8 +18,10 @@ from openai_codex import (
 
 from .attachments import VIEWABLE_IMAGE_TYPES
 from .cli_discovery import resolve_codex_binary
-from .models import NormalizedEvent, Turn
+from .models import Attachment, NormalizedEvent, Turn
 from .streaming_adapter import tool_call, tool_result, usage, structured_error
+
+log = logging.getLogger(__name__)
 
 
 def _field(value: Any, key: str, default: Any = None) -> Any:
@@ -31,13 +34,17 @@ def _value(value: Any) -> Any:
     return getattr(value, "value", value)
 
 
-def _turn_input(turn: Turn) -> Any:
+def _input(prompt: str, attachments: tuple[Attachment, ...] = (), skills: tuple = ()) -> Any:
     """Send attached images as native inputs; the prompt already names every file."""
-    images = [a for a in turn.attachments if a.media_type in VIEWABLE_IMAGE_TYPES]
-    skills = [SkillInput(skill.name, skill.path) for skill in turn.skills]
-    if not images and not skills:
-        return turn.prompt
-    return [TextInput(turn.prompt), *skills, *(LocalImageInput(a.path) for a in images)]
+    images = [a for a in attachments if a.media_type in VIEWABLE_IMAGE_TYPES]
+    skill_inputs = [SkillInput(skill.name, skill.path) for skill in skills]
+    if not images and not skill_inputs:
+        return prompt
+    return [TextInput(prompt), *skill_inputs, *(LocalImageInput(a.path) for a in images)]
+
+
+def _turn_input(turn: Turn) -> Any:
+    return _input(turn.prompt, turn.attachments, turn.skills)
 
 
 def _item_dict(item: Any) -> dict[str, Any]:
@@ -98,6 +105,7 @@ class CodexAppServerRunner:
         self._client: AsyncCodex | None = None
         self._turn_handle: Any = None
         self._cancelled = False
+        self._steered = False
         self._finished = asyncio.Event()
 
     @staticmethod
@@ -185,6 +193,23 @@ class CodexAppServerRunner:
         except TimeoutError:
             self._terminate_host()
 
+    async def steer(self, prompt: str, attachments: tuple[Attachment, ...] = ()) -> bool:
+        """Add input to the active turn with ``turn/steer``.
+
+        The request names the turn it expects, so app-server refuses it once
+        that turn has ended, and refuses review and compaction turns.
+        """
+        handle = self._turn_handle
+        if handle is None or self._cancelled:
+            return False
+        try:
+            await handle.steer(_input(prompt, attachments))
+        except Exception as error:
+            log.info("Codex refused steering input: %s", error)
+            return False
+        self._steered = True
+        return True
+
     async def _startup(self, awaitable):
         try:
             if self.startup_timeout_seconds is None:
@@ -221,8 +246,11 @@ class CodexAppServerRunner:
         """Yield normalized events from a single SDK turn and close its host."""
         self._finished.clear()
         self._cancelled = False
+        self._steered = False
         terminal: dict[str, Any] = {"ok": False, "error": None, "exit_code": None, "cancelled": False}
         started = False
+        # Set after a final answer; steering input can make the turn go on.
+        answered = False
         completed = False
         natural_exit_code: int | None = None
         thread_id: str | None = None
@@ -306,6 +334,11 @@ class CodexAppServerRunner:
                         yield notification
                         continue
                     method, payload = notification.method, notification.payload
+                    if answered and self._steered and method in ("item/started", "item/agentMessage/delta"):
+                        # The turn continues past its final answer to handle
+                        # steering input; that answer stays a reply of its own.
+                        answered = False
+                        yield NormalizedEvent("turn_completed", {})
                     if method == "item/agentMessage/delta":
                         yield NormalizedEvent("text_delta", {"text": _field(payload, "delta", "")})
                     elif method == "item/started":
@@ -323,6 +356,7 @@ class CodexAppServerRunner:
                             data = {"text": item.get("text", "")}
                             if item.get("phase") is not None:
                                 data["phase"] = _value(item["phase"])
+                            answered = data.get("phase") == "final_answer"
                             yield NormalizedEvent("message", data)
                         elif kind in _TOOL_TYPES:
                             call_id = item.get("id")

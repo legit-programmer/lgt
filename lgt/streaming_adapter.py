@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator
 
 from . import tool_images
-from .models import NormalizedEvent, Turn
+from .models import Attachment, NormalizedEvent, Turn
 from .processes import OversizedLine, ProcessTree, read_lines, spawn_command
 
 
@@ -138,6 +138,10 @@ class StreamingRunner:
     """One subprocess per turn; subclasses translate their native stream."""
 
     terminal_is_last = False
+    #: Keep stdin open until the first terminal event so the run can take
+    #: steering input. Input written before then is always processed: within
+    #: the turn, or as a follow-up turn of the same process.
+    keeps_stdin_open = False
 
     def __init__(self, command: tuple[str, ...], *, tool_output_cap: int, line_limit: int,
                  cancel_grace_seconds: float, log_dir: str | Path) -> None:
@@ -148,6 +152,8 @@ class StreamingRunner:
         self.log_dir = Path(log_dir)
         self._tree: ProcessTree | None = None
         self._cancelled = False
+        self._stdin_open = False
+        self._steered = False
         self._finished = asyncio.Event()
 
     def argv(self, turn: Turn) -> tuple[str, ...]:
@@ -163,6 +169,12 @@ class StreamingRunner:
         """Handle a stdout line over ``line_limit``; failing the run is the default."""
         raise ValueError(f"NDJSON line exceeds {self.line_limit} bytes")
 
+    def _close_stdin(self) -> None:
+        self._stdin_open = False
+        tree = self._tree
+        if tree is not None and tree.process.stdin is not None:
+            tree.process.stdin.close()
+
     async def cancel(self, reason: str) -> None:
         self._cancelled = True
         tree = self._tree
@@ -173,6 +185,7 @@ class StreamingRunner:
     async def start(self, turn: Turn) -> AsyncIterator[NormalizedEvent]:
         self._finished.clear()
         self._cancelled = False
+        self._steered = False
         self.log_dir.mkdir(parents=True, exist_ok=True)
         terminal_seen = False
         terminal: dict[str, Any] = {"ok": False, "error": None, "exit_code": None, "cancelled": False}
@@ -195,26 +208,42 @@ class StreamingRunner:
                 proc.stdin.write(input_bytes)
                 await proc.stdin.drain()
             if proc.stdin:
-                proc.stdin.close()
+                self._stdin_open = self.keeps_stdin_open
+                if not self._stdin_open:
+                    proc.stdin.close()
+            # Output after a terminal event belongs to a follow-up turn that
+            # handles steering input written before stdin closed.
+            turn_ended = False
             async for line in read_lines(proc.stdout, self.line_limit, keep_oversized=True):
                 if terminal_seen and self.terminal_is_last:
                     raise ValueError("custom harness emitted data after its terminal event")
                 if isinstance(line, OversizedLine):
-                    for item in self.oversized(line):
-                        yield item
-                    continue
-                try:
-                    decoded = json.loads(line)
-                except (UnicodeError, json.JSONDecodeError) as exc:
-                    raise ValueError("invalid harness NDJSON") from exc
-                if not isinstance(decoded, dict):
-                    raise ValueError("harness NDJSON event must be an object")
-                for item in self.translate(decoded):
+                    items = self.oversized(line)
+                else:
+                    try:
+                        decoded = json.loads(line)
+                    except (UnicodeError, json.JSONDecodeError) as exc:
+                        raise ValueError("invalid harness NDJSON") from exc
+                    if not isinstance(decoded, dict):
+                        raise ValueError("harness NDJSON event must be an object")
+                    items = self.translate(decoded)
+                for item in items:
                     if item.kind == "run_finished":
-                        terminal_seen = True
+                        if terminal_seen:
+                            # A follow-up turn cannot hide an earlier failure.
+                            item = NormalizedEvent("run_finished", {
+                                **item.data, "ok": terminal["ok"] and item.data.get("ok", False),
+                                "error": terminal["error"] or item.data.get("error")})
+                        terminal_seen = turn_ended = True
                         terminal.update(item.data)
-                    else:
-                        yield item
+                        if self._stdin_open:
+                            self._close_stdin()
+                        continue
+                    if turn_ended and self._steered and item.kind in _TURN_OUTPUT:
+                        turn_ended = False
+                        yield NormalizedEvent("turn_completed",
+                                              {"final_message": terminal.get("final_message")})
+                    yield item
             await proc.wait()
             await log_task
             terminal["exit_code"] = proc.returncode
@@ -234,6 +263,7 @@ class StreamingRunner:
                 if isinstance(terminal["error"], dict):
                     terminal["error"]["exit_code"] = terminal["exit_code"]
         finally:
+            self._stdin_open = False
             if self._tree is not None:
                 await self._tree.close()
             if log_task is not None:
@@ -247,6 +277,7 @@ class StreamingRunner:
         yield NormalizedEvent("run_finished", terminal)
 
 
+_TURN_OUTPUT = frozenset({"text_delta", "message", "tool_call", "tool_result"})
 _TOOL_USE_ID = re.compile(rb'"tool_use_id"\s*:\s*"([^"\\]+)"')
 
 
@@ -268,9 +299,37 @@ class ClaudeRunner(StreamingRunner):
             args += ("--resume", turn.session.harness_session_id)
         return (*args, *getattr(turn.agent, "extra_args", []))
 
+    keeps_stdin_open = True
+
     def stdin(self, turn: Turn) -> bytes:
-        blocks: list[dict[str, Any]] = [{"type": "text", "text": turn.prompt}]
-        for attachment in turn.attachments:
+        return self._user_line(turn.prompt, turn.attachments)
+
+    async def steer(self, prompt: str, attachments: tuple[Attachment, ...] = ()) -> bool:
+        """Write another user message to the running CLI's stream-json input.
+
+        The CLI adds it to the turn at the next tool boundary, or runs it as a
+        follow-up turn when the current one is already answering.
+        """
+        if not self._stdin_open or self._cancelled:
+            return False
+        line = await asyncio.to_thread(self._user_line, prompt, attachments)
+        tree = self._tree
+        if not self._stdin_open or self._cancelled or tree is None or tree.process.stdin is None:
+            return False
+        try:
+            tree.process.stdin.write(line)
+        except (ConnectionError, OSError):
+            return False
+        self._steered = True
+        try:
+            await tree.process.stdin.drain()
+        except (ConnectionError, OSError):
+            pass  # The process is gone; its run fails on its own.
+        return True
+
+    def _user_line(self, prompt: str, attachments: tuple[Attachment, ...]) -> bytes:
+        blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+        for attachment in attachments:
             if attachment.media_type not in {"image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"}:
                 continue
             blocks.append({"type": "document" if attachment.media_type == "application/pdf" else "image",

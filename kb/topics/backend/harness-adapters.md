@@ -3,8 +3,8 @@ id: 20261008-harness-adapters
 title: Harness adapters
 tags: [backend, harness]
 created: 2026-10-08
-updated: 2026-11-22
-related: [20261008-run-lifecycle, 20261008-process-hosting, 20261008-full-permission-agents, 20261008-open-gaps, 20261013-skill-invocation, 20261025-focus-mode]
+updated: 2026-12-08
+related: [20261008-run-lifecycle, 20261008-process-hosting, 20261008-full-permission-agents, 20261008-open-gaps, 20261013-skill-invocation, 20261025-focus-mode, 20261208-message-steering]
 summary: The harness registry (discovery, catalogs, capability-based validation, runner factory) and the Codex, Claude, Gemini, and custom adapters that turn CLI output into normalized events.
 ---
 
@@ -62,7 +62,10 @@ Rescanning refreshes the executable used by model discovery, new runs, skills an
 - bounded stdout lines (`ndjson_line_limit`). An oversized line goes to the runner's `oversized` hook, which fails the run by default. `ClaudeRunner` overrides it for tool results: Claude prints each tool result as one `user` line with images inline as base64, so reading a large screenshot used to kill the run with `NDJSON line exceeds … bytes`. Now the result becomes `[Output omitted: …]` with `truncated: true` and the run continues. Any other oversized Claude line still fails;
 - the stderr log file;
 - terminating the process tree on cancel;
-- the rule that a run fails without a terminal event or with a nonzero exit.
+- the rule that a run fails without a terminal event or with a nonzero exit;
+- with `keeps_stdin_open` (Claude only), stdin stays open until the first terminal event so `steer` can write more input, and output after a terminal event is a follow-up turn announced by `turn_completed`. See [Message steering](message-steering.md).
+
+**Steering.** `CodexAppServerRunner.steer` and `ClaudeRunner.steer` add input to a running turn and return whether the harness accepted it: Codex through `turn/steer` on the active turn handle, Claude as another stream-json user line. Gemini and custom runners define no `steer`. The catalog reports `capabilities.steer` (Claude: when `--input-format` is in its help); custom probes always get `false`, because protocol v1 has no steering input.
 
 **Images in tool results.** Every adapter's `tool_result()` lifts base64 images out into attachments ([attachments](attachments.md#tool-images)). For Codex, an MCP screenshot or a generated image (`imageGeneration`, whose `result` is bare base64) can make one app-server line longer than `ndjson_line_limit`. `sdk_host.py` used to stop forwarding at the limit, so the SDK read half a line and failed with `Invalid JSON-RPC line: '…'`, quoting megabytes of base64 into the failure card. Now the host spools such a line to disk, up to `--spool-limit` (`ndjson_line_limit + 2 × attachment_max_bytes`). It writes the images to `--spool-dir` (`log_dir/<run_id>.images`) and forwards the line with `lgt-spool:<file>` markers in each block's `data` field, which survives the SDK's typed parsing. `tool_result(image_dir=…)` reads the files and deletes them, and the runner removes the directory when the turn ends. Without `--spool-dir`, the host refuses every oversized line as before. Claude's oversized results are still omitted, not spooled.
 
@@ -76,6 +79,7 @@ Each adapter yields `NormalizedEvent(kind, data)` with these kinds:
 - `tool_result`: `tool_call_id`, `is_error`, `exit_code`, `duration_ms`, `bytes`, `lines`, `truncated`, `output`
 - `usage`: increments, or `cumulative` totals, of `tokens_in`, `tokens_out`, `tokens_cached_in`, `tokens_cache_creation`, `tokens_reasoning` and `tokens_total`, plus `context_tokens` and `model_context_window`
 - `limits`
+- `turn_completed`: a steered run answered and continues to handle the steering input; Claude adds the answer as `final_message`
 - `run_finished`
 
 `bytes` and `lines` describe the full output before truncation to `tool_output_cap`.

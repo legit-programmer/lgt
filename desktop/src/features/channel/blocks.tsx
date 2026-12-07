@@ -1,7 +1,7 @@
 import { AgentInference } from "../../components/AgentInference";
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeftRight, ArrowRight, Ban, Bookmark, ChevronDown, ChevronRight, Clock, CornerDownLeft, FileText, Folder,
+  ArrowLeftRight, ArrowRight, Ban, Bookmark, ChevronDown, ChevronRight, Clock, CornerDownLeft, CornerDownRight, FileText, Folder,
   Focus, Hash, History, MessagesSquare, Pencil, Reply, RotateCcw, Square, Terminal, UserMinus, UserPlus, X,
 } from "lucide-react";
 import { api } from "../../api/client";
@@ -91,6 +91,7 @@ function AgentChip({ agent, fallback }: { agent: Agent | undefined; fallback?: s
 
 export function HumanMessage({ block, ctx }: { block: HumanBlock; ctx: BlockContext }) {
   const [cancelling, setCancelling] = useState(false);
+  const [steering, setSteering] = useState(false);
   const queued = block.queuedFor.length > 0 || block.awaitingRoute;
   const cancel = async () => {
     setCancelling(true);
@@ -102,6 +103,18 @@ export function HumanMessage({ block, ctx }: { block: HumanBlock; ctx: BlockCont
       setCancelling(false);
     }
   };
+  // The message leaves the queue when the server reports the delivery.
+  const steer = async (agentId: string) => {
+    setSteering(true);
+    try {
+      await api.steerDelivery(ctx.channelId, block.event.seq, agentId);
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setSteering(false);
+    }
+  };
+  const handleOf = (id: string) => ctx.agents[id]?.handle ?? "agent";
   const className = ["fv-msg", "fv-msg--human", queued && "fv-msg--queued", block.cont && !queued && "fv-msg--cont"]
     .filter(Boolean).join(" ");
   const showHead = !block.cont || queued;
@@ -133,7 +146,13 @@ export function HumanMessage({ block, ctx }: { block: HumanBlock; ctx: BlockCont
       </div>
       {queued ? (
         <div className="fv-msg-actions">
-          <button className="fv-btn fv-btn--ghost fv-btn--sm" onClick={cancel} disabled={cancelling}>
+          {block.steerableFor.map((id) => (
+            <button key={id} className="fv-btn fv-btn--ghost fv-btn--sm" onClick={() => void steer(id)}
+              disabled={steering || cancelling} title={`Send now into ${handleOf(id)}'s current turn`}>
+              <CornerDownRight /> {block.queuedFor.length > 1 ? `Steer ${handleOf(id)}` : "Steer"}
+            </button>
+          ))}
+          <button className="fv-btn fv-btn--ghost fv-btn--sm" onClick={cancel} disabled={cancelling || steering}>
             Cancel
           </button>
         </div>
@@ -458,6 +477,13 @@ export function Notice({ event, ctx }: { event: WorkspaceEvent; ctx: BlockContex
             `checkpoints ? ${payload.checkpoint_mode === "cli" ? "automatic summaries" : "deferred"}` : payload.focus_mode !== undefined ?
             `focus mode ${payload.focus_mode ? "on" : "off"} · applies from the next turn` : payload.allow_handoff !== undefined ?
             `agent handoffs ${payload.allow_handoff ? "enabled" : "disabled"}` : `channel is now #${String(payload.name)}`}</span>
+        </div>
+      );
+    case "delivery_steered":
+      return (
+        <div className="fv-notice">
+          <CornerDownRight />
+          <span>you steered a message into {handle(String(payload.agent_id), "agent")}'s current turn</span>
         </div>
       );
     case "delivery_cancelled": {

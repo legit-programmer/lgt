@@ -77,12 +77,13 @@ describe("buildTimeline", () => {
     const blocks = buildTimeline(
       [human(1, "draft"), ev(2, "message_edit", { target_seq: 1, text: "final" }, { author_kind: "human" }), human(3, "later")],
       {},
-      [{ queue_id: 1, event_seq: 3, agent_id: "a2", state: "awaiting_agent", created_at: "" },
-       { queue_id: 2, event_seq: 1, agent_id: null, state: "awaiting_route", created_at: "" }],
+      [{ queue_id: 1, event_seq: 3, agent_id: "a2", state: "awaiting_agent", created_at: "", steerable: true },
+       { queue_id: 3, event_seq: 3, agent_id: "a3", state: "awaiting_agent", created_at: "", steerable: false },
+       { queue_id: 2, event_seq: 1, agent_id: null, state: "awaiting_route", created_at: "", steerable: false }],
     );
     expect(blocks).toHaveLength(2);
-    expect(blocks[0]).toMatchObject({ type: "human", text: "final", edited: true, awaitingRoute: true });
-    expect(blocks[1]).toMatchObject({ type: "human", queuedFor: ["a2"], cont: true });
+    expect(blocks[0]).toMatchObject({ type: "human", text: "final", edited: true, awaitingRoute: true, steerableFor: [] });
+    expect(blocks[1]).toMatchObject({ type: "human", queuedFor: ["a2", "a3"], steerableFor: ["a2"], cont: true });
   });
 
   it("renders failures, dividers and notices, and hides finished empty runs", () => {
