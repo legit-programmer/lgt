@@ -134,3 +134,41 @@
     overflow-x: auto;
   }
 }
+
+/* Window section: what the close button does. */
+.settings-choices {
+  display: grid;
+  gap: var(--space-200);
+}
+
+.settings-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-300);
+  padding: var(--space-300) var(--space-400);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--stroke-1);
+  background: var(--surface-3);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-choice:hover {
+  border-color: var(--stroke-control);
+}
+
+.settings-choice.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.settings-choice .fv-radio {
+  margin-top: 2px;
+}
+
+.settings-choice-text {
+  display: grid;
+  gap: var(--space-050);
+}

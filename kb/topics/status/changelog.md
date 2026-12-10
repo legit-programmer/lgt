@@ -16,6 +16,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-12-10
 
+- Closing the desktop window now asks whether to keep the workspace running in the background or quit and stop agents, with "Remember my choice". Settings has a new **Window** section to change it (`components/ClosePrompt.tsx`, `closeAction` in `store/ui.ts`). The sidebar power button is unchanged and always quits.
 - Added Claude plan usage. `ClaudeRunner` turns the CLI's `rate_limit_event` into a `limits` snapshot (5-hour as `primary`, weekly as `secondary`), and the catalog reports `rate_limits: true` for Claude. The Agents tab card now shows the 5-hour and weekly usage bars up front and moves token figures behind a **View more** toggle; the context-window meter was removed, since cached tokens made it misleading.
 - Plan limits are now fetched at backend startup (`refresh_limits_on_start`, default on): Codex through `account/rateLimits/read`, Claude through one minimal tool-free Haiku turn, so the usage bars are filled before any run.
 

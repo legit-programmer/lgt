@@ -10,12 +10,14 @@ export type View =
   | { kind: "settings"; section?: SettingsSection };
 
 /** The sections of the Settings screen (features/settings/SettingsScreen.tsx). */
-export const SETTINGS_SECTIONS = ["profile", "appearance", "checkpoints", "devices", "connection"] as const;
+export const SETTINGS_SECTIONS = ["profile", "appearance", "window", "checkpoints", "devices", "connection"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** "thread" shows one run's progress messages and tools; see features/channel/ThreadPanel.tsx. */
 export type DetailTab = "agents" | "run" | "artefacts" | "thread";
 export type Theme = "dark" | "light";
+/** What the window's close button does when the workspace runs on this computer (components/ClosePrompt.tsx). */
+export type CloseAction = "ask" | "background" | "quit";
 
 interface UiState {
   view: View;
@@ -37,6 +39,8 @@ interface UiState {
   /** Frosted window glass (Windows shell only; see lib/windowGlass.ts). */
   frosted: boolean;
   sidebarOpen: boolean;
+  closeAction: CloseAction;
+  setCloseAction(action: CloseAction): void;
   /** Visited views, for back and forward. */
   history: View[];
   historyIndex: number;
@@ -95,7 +99,7 @@ function syncHash(view: View) {
   if (window.location.hash !== hash) window.history.replaceState(null, "", hash || window.location.pathname);
 }
 
-// Theme, window glass and sidebar visibility are per-window display preferences, so they live in local storage.
+// Theme, window glass, sidebar visibility and the close action are per-window display preferences, so they live in local storage.
 function stored(key: string): string | null {
   try {
     return localStorage.getItem(key);
@@ -127,6 +131,11 @@ export function clampShare(share: number, totalWidth: number): number {
 function storedShare(): number {
   const value = Number(stored("lgt.artefactsShare"));
   return value > 0 && value < 1 ? value : DEFAULT_ARTEFACTS_SHARE;
+}
+
+function storedCloseAction(): CloseAction {
+  const value = stored("lgt.closeAction");
+  return value === "background" || value === "quit" ? value : "ask";
 }
 
 function storedTheme(): Theme {
@@ -186,6 +195,11 @@ export const useUi = create<UiState>((set, get) => ({
   theme: storedTheme(),
   frosted: stored("lgt.surface") !== "opaque",
   sidebarOpen: stored("lgt.sidebar") !== "closed",
+  closeAction: storedCloseAction(),
+  setCloseAction(closeAction) {
+    store("lgt.closeAction", closeAction);
+    set({ closeAction });
+  },
   history: [initialView],
   historyIndex: 0,
   navigate(view, options) {

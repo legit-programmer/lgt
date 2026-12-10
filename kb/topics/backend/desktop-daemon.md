@@ -3,7 +3,7 @@ id: 20261010-desktop-daemon
 title: Desktop daemon lifecycle
 tags: [backend, desktop, process, security, config]
 created: 2026-10-10
-updated: 2026-10-14
+updated: 2026-12-10
 related: [20261008-runtime-and-config, 20261008-desktop-architecture, 20261008-gateway-http, 20261008-websocket-protocol, 20261008-running-locally, 20261012-device-pairing]
 summary: How the desktop discovers, starts, authenticates to, and shuts down its persistent local backend.
 ---
@@ -49,7 +49,7 @@ On Windows, `spawn_detached` requests a new process group, no console, and job b
 
 `desktop/src/api/client.ts` keeps the token in memory. Requests and media use `fetchBackendResource`; WebSocket startup uses `socketHandshake`. Credentials are never appended to URLs. Launch tokens stay in memory; paired-device credentials are stored in local storage as requested. Cross-origin resource requests and redirects are rejected.
 
-The sidebar's **Quit Lgt** action invokes `quit_workspace`. Normal window close keeps background runs alive. An explicitly configured external or paired backend stays running when the desktop quits. A paired frontend invokes `quit_client`, even if an earlier local launch is still held in Rust state.
+The sidebar's **Quit Lgt** action invokes `quit_workspace`. The window's close request (title-bar X, Alt+F4, taskbar) goes through `components/ClosePrompt.tsx`, which always prevents the native close and then either invokes `quit_client` (keep the daemon running in the background) or `quit_workspace` (stop it). The choice comes from the per-window `closeAction` in `store/ui.ts` (`ask` | `background` | `quit`, local storage `lgt.closeAction`, set in Settings → Window or by the prompt's "Remember my choice"); `ask` shows the prompt. A paired remote workspace always just closes the window. `core:window:allow-destroy` is granted because Tauri's `onCloseRequested` wrapper destroys the window when a handler doesn't prevent the close. An explicitly configured external or paired backend stays running when the desktop quits. A paired frontend invokes `quit_client`, even if an earlier local launch is still held in Rust state.
 
 Shutdown distinguishes a refused connection from authentication, malformed-response, and timeout errors. An unverified shutdown keeps the window open with an error so the user can retry.
 

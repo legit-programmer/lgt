@@ -18,6 +18,7 @@ import { ConnectionDialog } from "./features/settings/ConnectionDialog";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
 import { ScanOverlay } from "./components/ScanOverlay";
 import { PathPromptHost } from "./components/PathPrompt";
+import { ClosePromptHost } from "./components/ClosePrompt";
 import { isMobile, useCompactLayout, useTouchPanels } from "./lib/platform";
 import { swipeAction, useSwipe } from "./lib/gestures";
 import { cancelScan, isScanning } from "./lib/scan";
@@ -89,6 +90,7 @@ export function App() {
       {content}
       <ScanOverlay />
       <PathPromptHost />
+      {isTauri() && !isMobile ? <ClosePromptHost /> : null}
     </div>
   );
 }

@@ -1,0 +1,22 @@
+.close-prompt-remember {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-200);
+  margin-top: var(--space-400);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.close-prompt-remember .fv-check svg {
+  width: 12px;
+  height: 12px;
+}
+
+.close-prompt .fv-hint {
+  display: block;
+  margin-top: var(--space-100);
+}

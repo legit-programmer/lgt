@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bookmark, Link, MonitorSmartphone, Palette, UserRound } from "lucide-react";
+import { AppWindow, Bookmark, Link, MonitorSmartphone, Palette, UserRound } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, backendUrl, isRemoteConnection } from "../../api/client";
+import { api, ApiError, backendUrl, isRemoteConnection, isTauri } from "../../api/client";
 import type { Harness, SummarizerHarness } from "../../api/types";
 import { ProviderLogo } from "../../components/ProviderLogo";
 import { TopBarSlot } from "../../components/TopBar";
+import { isMobile } from "../../lib/platform";
 import { windowGlassAvailable } from "../../lib/windowGlass";
-import { SETTINGS_SECTIONS, useUi, type SettingsSection } from "../../store/ui";
+import { SETTINGS_SECTIONS, useUi, type CloseAction, type SettingsSection } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
 import { ConnectionDialog } from "./ConnectionDialog";
 import { DevicesSettings } from "./DevicesSettings";
@@ -15,6 +16,7 @@ import "./SettingsScreen.css";
 const SECTION_LABEL: Record<SettingsSection, string> = {
   profile: "Profile",
   appearance: "Appearance",
+  window: "Window",
   checkpoints: "Checkpoints",
   devices: "Devices",
   connection: "Connection",
@@ -23,6 +25,7 @@ const SECTION_LABEL: Record<SettingsSection, string> = {
 const SECTION_ICON: Record<SettingsSection, ReactNode> = {
   profile: <UserRound />,
   appearance: <Palette />,
+  window: <AppWindow />,
   checkpoints: <Bookmark />,
   devices: <MonitorSmartphone />,
   connection: <Link />,
@@ -42,7 +45,9 @@ export function SettingsScreen() {
   }, []);
 
   // Device pairing is administered only from the computer running the workspace.
-  const sections = SETTINGS_SECTIONS.filter((name) => name !== "devices" || localAdmin);
+  // Only the desktop app has a window whose close button needs a choice.
+  const sections = SETTINGS_SECTIONS.filter((name) =>
+    (name !== "devices" || localAdmin) && (name !== "window" || (isTauri() && !isMobile)));
   const requested = view.kind === "settings" ? view.section : undefined;
   const section = requested && sections.includes(requested) ? requested : "profile";
 
@@ -66,6 +71,7 @@ export function SettingsScreen() {
             <h2 className="settings-title">{SECTION_LABEL[section]}</h2>
             {section === "profile" ? <ProfileSettings /> : null}
             {section === "appearance" ? <AppearanceSettings /> : null}
+            {section === "window" ? <WindowSettings /> : null}
             {section === "checkpoints" ? <CheckpointSettings /> : null}
             {section === "devices" ? <DevicesSettings /> : null}
             {section === "connection" ? <ConnectionSettings /> : null}
@@ -140,6 +146,41 @@ function AppearanceSettings() {
         </div>
       ) : null}
     </>
+  );
+}
+
+const CLOSE_OPTIONS: { value: CloseAction; label: string; hint: string }[] = [
+  { value: "ask", label: "Ask every time", hint: "Shows a prompt when you close the window." },
+  { value: "background", label: "Keep running in background", hint: "Closes the window. The workspace keeps running, so agents finish their work." },
+  { value: "quit", label: "Quit and stop agents", hint: "Closes the window and stops the workspace, including any running agents." },
+];
+
+function WindowSettings() {
+  const closeAction = useUi((s) => s.closeAction);
+  const setCloseAction = useUi((s) => s.setCloseAction);
+  const remote = isRemoteConnection();
+  return (
+    <div className="fv-field">
+      <span className="fv-field-label" id="settings-close-action">When you close the window</span>
+      <div className="settings-choices" role="radiogroup" aria-labelledby="settings-close-action">
+        {CLOSE_OPTIONS.map((option) => (
+          <button key={option.value} type="button" role="radio" aria-checked={closeAction === option.value}
+            className={`settings-choice${closeAction === option.value ? " is-selected" : ""}`}
+            onClick={() => setCloseAction(option.value)}>
+            <span className="fv-radio" data-checked={closeAction === option.value} />
+            <span className="settings-choice-text">
+              <span className="settings-choice-label">{option.label}</span>
+              <span className="fv-hint">{option.hint}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <span className="fv-hint">
+        {remote
+          ? "This app is paired with a workspace on another computer, so closing the window never stops it."
+          : "Saved for this window. The power button next to your profile always quits and stops agents."}
+      </span>
+    </div>
   );
 }
 
