@@ -28,6 +28,7 @@ beforeEach(() => {
     usage: [{ agent: "a1", run_count: 3, tokens_in: 0, tokens_out: 0, tokens_cached_in: 0, tokens_cache_creation: 0,
       tokens_reasoning: 0, tokens_total: 9_000 }],
     runs: {},
+    limits: {},
   });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -37,16 +38,40 @@ function mount() {
   render(<QueryClientProvider client={client}><DetailPanel channel={channel} members={[agent]} /></QueryClientProvider>);
 }
 
-it("shows the server's last run, context and usage on the agent card", async () => {
+it("shows plan usage up front and keeps token figures behind View more", async () => {
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  useWorkspace.setState({ limits: { codex: {
+    primary: { used_percent: 31, window_duration_mins: 300, resets_at: reset },
+    secondary: { used_percent: 94, window_duration_mins: 10080, resets_at: reset },
+  } } });
   mount();
+  const last = await screen.findByRole("button", { name: "View more" });
+  expect(screen.getByRole("meter", { name: "5-hour plan usage" }).getAttribute("aria-valuenow")).toBe("31");
+  expect(screen.getByRole("meter", { name: "Weekly plan usage" }).getAttribute("aria-valuenow")).toBe("94");
+  expect(screen.getByText("31% used")).toBeTruthy();
+  expect(screen.getByText("94% used · nearly full")).toBeTruthy();
+  expect(screen.queryByRole("meter", { name: "Context window used" })).toBeNull();
+  expect(screen.queryByText("9k tokens · 3 runs")).toBeNull();
+  expect(last.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(last);
+  expect(screen.getByRole("button", { name: "View less" }).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("41k of 200k tokens · 12 messages")).toBeTruthy();
+  expect(screen.getByText("9k tokens · 3 runs")).toBeTruthy();
+});
+
+it("shows the server's last run under View more and opens it", async () => {
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "View more" }));
   const last = await screen.findByRole("button", { name: /Failed · now · 2.4k tokens/ });
   expect(mocks.runs).toHaveBeenCalledWith({ channel_id: "c1", agent_id: "a1", limit: 1 });
-  expect(screen.getByText("41k of 200k")).toBeTruthy();
-  expect(screen.getByRole("meter", { name: "Context window used" }).getAttribute("aria-valuenow")).toBe("21");
-  expect(screen.getByText("12 messages")).toBeTruthy();
-  expect(screen.getByText("9k tokens · 3 runs")).toBeTruthy();
   fireEvent.click(last);
   expect(useUi.getState()).toMatchObject({ detailTab: "run", runFilterAgentId: "a1", selectedRunId: "r1" });
+});
+
+it("shows no plan usage for a harness without reported limits", async () => {
+  mount();
+  await screen.findByRole("button", { name: "View more" });
+  expect(screen.queryByRole("group", { name: "Plan usage" })).toBeNull();
 });
 
 it("keeps removal behind a menu and a confirmation", async () => {

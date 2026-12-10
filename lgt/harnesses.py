@@ -10,19 +10,23 @@ import re
 import shutil
 import math
 import copy
+import logging
 from pathlib import Path
 from typing import Any
 
 from openai_codex import AsyncCodex, CodexConfig
+from openai_codex.generated.v2_all import GetAccountRateLimitsResponse
 
 from .codex_adapter import CodexAppServerRunner
 from .cli_discovery import resolve_codex_binary
 from .models import Agent, WorkspaceError
 from .oneshot import CLIOutputLimitError, CLIProcessError, invoke_cli
 from .processes import read_lines, spawn_command
-from .streaming_adapter import ClaudeRunner, CustomRunner, GeminiRunner
+from .streaming_adapter import ClaudeRunner, CustomRunner, GeminiRunner, claude_limits
 from .skills import ClaudeSkillDiscovery, CodexSkillDiscovery, Skill, ineligibility
 
+
+_log = logging.getLogger(__name__)
 
 CAPABILITIES = ("resume", "interrupt", "text_delta", "allowed_tools", "image_input", "usage", "rate_limits")
 CLAUDE_TOOLS = ("Read", "Grep", "Glob", "Edit", "Write", "Bash", "WebFetch", "WebSearch", "Skill")
@@ -146,7 +150,7 @@ class HarnessRegistry:
              [], CODEX_TOOLS),
             ("claude", self.claude_command,
              {"resume": True, "interrupt": True, "text_delta": True, "allowed_tools": True,
-              "image_input": True, "usage": True, "rate_limits": False, "steer": True},
+              "image_input": True, "usage": True, "rate_limits": True, "steer": True},
              [_model("sonnet", "Balance of speed and depth", True),
               _model("opus", "Deep reasoning"), _model("haiku", "Fast responses")], CLAUDE_TOOLS),
             ("gemini", self.gemini_command,
@@ -171,6 +175,53 @@ class HarnessRegistry:
         if self._codex_path is None:
             raise FileNotFoundError("Codex CLI is unavailable. Install Codex or set codex_bin, then rescan.")
         return self._codex_path
+
+    async def fetch_limits(self) -> dict[str, dict[str, Any]]:
+        """Read each signed-in harness's current plan-limit windows without a run.
+
+        Codex answers ``account/rateLimits/read`` for free. Claude has no such
+        call, so one minimal no-tools turn on the checkpoint model makes the CLI
+        print its ``rate_limit_event``. A harness that fails is logged and left out.
+        """
+        entries = {item["harness"]: item for item in self._catalog}
+        wanted = {name: probe for name, probe in (("codex", self._codex_limits), ("claude", self._claude_limits))
+                  if entries.get(name, {}).get("found") and not entries[name].get("error")
+                  and entries[name].get("auth") != "signed_out"}
+        results = await asyncio.gather(*(probe() for probe in wanted.values()), return_exceptions=True)
+        snapshots: dict[str, dict[str, Any]] = {}
+        for name, result in zip(wanted, results):
+            if isinstance(result, asyncio.CancelledError):
+                raise result
+            if isinstance(result, BaseException):
+                _log.warning("could not read %s plan limits: %s", name, result)
+            elif result:
+                snapshots[name] = result
+        return snapshots
+
+    async def _codex_limits(self) -> dict[str, Any]:
+        async with AsyncCodex(CodexConfig(codex_bin=self.codex_executable(),
+                                         cwd=str(self.settings.data_dir))) as client:
+            await client._ensure_initialized()
+            response = await asyncio.wait_for(client._client.request(
+                "account/rateLimits/read", None, response_model=GetAccountRateLimitsResponse), 15)
+            return response.rate_limits.model_dump(by_alias=True, mode="json")
+
+    async def _claude_limits(self) -> dict[str, Any]:
+        output = await invoke_cli(
+            [*self.claude_command, "-p", "--output-format", "stream-json", "--verbose",
+             "--model", self.settings.checkpoint_claude_model, "--tools", "",
+             "--no-session-persistence", "--max-turns", "1"],
+            str(self.settings.data_dir), "ok", 60,
+            output_limit_bytes=self.settings.ndjson_line_limit)
+        snapshot: dict[str, Any] = {}
+        for line in output.splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict) and event.get("type") == "rate_limit_event":
+                snapshot = claude_limits(event.get("rate_limit_info")) or snapshot
+        return snapshot
 
     async def scan(self) -> list[dict[str, Any]]:
         self._refresh_static()

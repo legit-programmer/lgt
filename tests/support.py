@@ -17,6 +17,7 @@ def settings(data_dir: Path, **overrides) -> Settings:
         checkpoint_tail_chars=25000, checkpoint_summary_chars=10000,
         attachment_max_bytes=1048576,
         listen_host="127.0.0.1", listen_port=8000, advertised_url=None,
+        refresh_limits_on_start=False,
     )
     values.update(overrides)
     return Settings(**values)

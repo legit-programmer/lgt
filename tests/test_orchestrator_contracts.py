@@ -237,3 +237,22 @@ async def test_bootstrap_is_atomic_and_commands_are_server_owned(workspace):
     assert profile == store.get_human_profile("local")
     assert any(frame["type"] == "me" and frame["display_name"] == "Local user" for frame in frames(subscription))
     orch.bus.unsubscribe(subscription)
+
+
+@pytest.mark.asyncio
+async def test_refresh_limits_stores_and_publishes_each_harness_snapshot(tmp_path):
+    class Registry:
+        async def fetch_limits(self):
+            return {"claude": {"primary": {"used_percent": 7}}}
+
+        def list(self):
+            return []
+
+    store = Store(tmp_path / "workspace.sqlite")
+    orch = Orchestrator(store, settings(tmp_path), lambda *_: None, lambda *_: True,
+                        human_id="local", harness_registry=Registry())
+    subscription = orch.bus.subscribe(set(), 1000)
+    await orch.refresh_limits()
+    assert store.get_harness_limits("claude") == {"primary": {"used_percent": 7}}
+    assert any(frame.get("type") == "harness_limits" and frame["harness"] == "claude"
+               for frame in frames(subscription))

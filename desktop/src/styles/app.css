@@ -924,56 +924,31 @@ button.topbar-quiet:hover {
   font-size: 13px;
 }
 
-/* Context: the figure, a thin meter in ink, and the share. Near the window's end the
-   meter, figure and words turn to the failed colour, since the next turn may not fit. */
-.context-meter {
+.plan-usage {
   display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: baseline;
-  gap: var(--space-100) var(--space-400);
-  font-size: 13px;
+  gap: var(--space-300);
 }
 
-.context-meter-label {
-  color: var(--text-3);
-}
-
-.context-meter-value {
-  justify-self: end;
-  color: var(--text-1);
-  font-variant-numeric: tabular-nums;
-}
-
-.context-meter-bar {
-  grid-column: 1 / -1;
-  height: 4px;
-  margin: var(--space-100) 0;
-  border-radius: var(--radius-full);
-  background: var(--well);
-  overflow: hidden;
-}
-
-.context-meter-bar span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--text-2);
-}
-
-.context-meter-percent {
-  justify-self: end;
+.agent-card-more {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-100);
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--text-3);
   font: var(--type-meta);
-  font-variant-numeric: tabular-nums;
+  cursor: pointer;
 }
 
-.context-meter.is-full .context-meter-value,
-.context-meter.is-full .context-meter-percent {
-  color: var(--failed-text);
+.agent-card-more:hover {
+  color: var(--text-1);
 }
 
-.context-meter.is-full .context-meter-bar span {
-  background: var(--failed);
+.agent-card-more svg {
+  width: 14px;
+  height: 14px;
 }
 
 .agent-card-link {
@@ -1116,6 +1091,24 @@ button.topbar-quiet:hover {
 .limit-row-top {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
+}
+
+.limit-row-name {
+  color: var(--text-1);
+}
+
+.limit-row-percent {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.limit-row.is-high .limit-row-percent {
+  color: var(--failed-text);
+}
+
+.limit-row.is-high .limit-bar span {
+  background: var(--failed);
 }
 
 .limit-bar {

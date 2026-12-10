@@ -34,8 +34,11 @@ class Settings:
     listen_host: str = "127.0.0.1"
     listen_port: int = 8000
     advertised_url: str | None = None
+    refresh_limits_on_start: bool = True
 
     def __post_init__(self) -> None:
+        if type(self.refresh_limits_on_start) is not bool:
+            raise ValueError("refresh_limits_on_start must be a boolean")
         # Wildcard IPv4 also keeps loopback available for host administration.
         if not isinstance(self.listen_host, str) or self.listen_host not in {"127.0.0.1", "0.0.0.0"}:
             raise ValueError("listen_host must be 127.0.0.1 or 0.0.0.0")

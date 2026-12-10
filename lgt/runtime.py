@@ -109,6 +109,7 @@ class BackendRuntime:
         self._lock = RuntimeLock(self.settings.data_dir / "workspace.lock")
         self.harness_info: dict[str, Any] = {}
         self.harness_registry: HarnessRegistry | None = None
+        self._limits_task: asyncio.Task[None] | None = None
 
     def __getattr__(self, name: str) -> Any:
         if self._orch is None:
@@ -160,11 +161,17 @@ class BackendRuntime:
                 harness_registry=self.harness_registry,
             )
             await self._orch.start()
+            if self.settings.refresh_limits_on_start:
+                self._limits_task = asyncio.create_task(self._orch.refresh_limits())
         except BaseException:
             await self.close()
             raise
 
     async def close(self) -> None:
+        if self._limits_task is not None:
+            self._limits_task.cancel()
+            await asyncio.gather(self._limits_task, return_exceptions=True)
+            self._limits_task = None
         try:
             if self._orch is not None:
                 await self._orch.close()

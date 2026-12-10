@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-12-08
+updated: 2026-12-10
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,11 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2026-12-10
+
+- Added Claude plan usage. `ClaudeRunner` turns the CLI's `rate_limit_event` into a `limits` snapshot (5-hour as `primary`, weekly as `secondary`), and the catalog reports `rate_limits: true` for Claude. The Agents tab card now shows the 5-hour and weekly usage bars up front and moves token figures behind a **View more** toggle; the context-window meter was removed, since cached tokens made it misleading.
+- Plan limits are now fetched at backend startup (`refresh_limits_on_start`, default on): Codex through `account/rateLimits/read`, Claude through one minimal tool-free Haiku turn, so the usage bars are filled before any run.
 
 ## 2026-12-08
 

@@ -3,7 +3,7 @@ id: 20261008-harness-adapters
 title: Harness adapters
 tags: [backend, harness]
 created: 2026-10-08
-updated: 2026-12-08
+updated: 2026-12-10
 related: [20261008-run-lifecycle, 20261008-process-hosting, 20261008-full-permission-agents, 20261008-open-gaps, 20261013-skill-invocation, 20261025-focus-mode, 20261208-message-steering]
 summary: The harness registry (discovery, catalogs, capability-based validation, runner factory) and the Codex, Claude, Gemini, and custom adapters that turn CLI output into normalized events.
 ---
@@ -87,6 +87,10 @@ Each adapter yields `NormalizedEvent(kind, data)` with these kinds:
 ## Final replies
 
 [Focus mode](focus-mode.md) uses Codex `message.phase`, Claude terminal `result` text, and Gemini text after the last tool activity. Claude/Gemini attach authoritative text as `run_finished.final_message`; streaming runners wait for process exit before publishing that terminal event. Custom messages may carry `phase: commentary | final_answer`; without it, the last completed message after tool activity is the fallback. Approval-bypass flags remain in force in both modes.
+
+## Claude plan limits
+
+With stream-json output the Claude CLI prints a `rate_limit_event` on each turn. Its `rate_limit_info.unifiedWindows` holds `five_hour` and `seven_day` entries with `utilization` (a 0-1 fraction) and `resetsAt` (epoch seconds). `ClaudeRunner.translate` (`_claude_limits`) maps them to the Codex snapshot shape: `primary` is the 5-hour window and `secondary` the weekly one, each `{used_percent, window_duration_mins, resets_at}`, with `used_percent` rounded to a whole percent. Events with no numeric `utilization` yield no snapshot. The catalog reports `rate_limits: true` for Claude. Limits also refresh at startup: `BackendRuntime.start` creates a background task for `Orchestrator.refresh_limits`, which calls `HarnessRegistry.fetch_limits` (setting `refresh_limits_on_start`). Codex is read with `account/rateLimits/read`, which costs nothing. Claude has no such call, so `_claude_limits` runs one tool-free `claude -p` turn (`--tools ""`, `--no-session-persistence`, `--max-turns 1`, the checkpoint model) and parses its `rate_limit_event`; that costs a little usage per launch. Signed-out, missing or failed harnesses are skipped with a warning. Between launches the stored snapshot is replayed and each run refreshes it.
 
 ## Known adapter gaps
 

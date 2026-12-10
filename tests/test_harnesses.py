@@ -183,6 +183,39 @@ def test_claude_terminal_result_carries_authoritative_final_text(tmp_path):
     assert terminal.data["final_message"] == {"text": "Final result\n\nSecond paragraph"}
 
 
+def test_claude_rate_limit_event_becomes_a_limits_snapshot(tmp_path):
+    runner = ClaudeRunner(("claude",), tool_output_cap=100, line_limit=8192,
+                          cancel_grace_seconds=.1, log_dir=tmp_path)
+    # Captured from `claude -p --output-format stream-json` (CLI 2.1.341).
+    event = {"type": "rate_limit_event", "rate_limit_info": {
+        "status": "allowed", "resetsAt": 1796880600, "rateLimitType": "five_hour",
+        "overageStatus": "rejected", "isUsingOverage": False,
+        "unifiedWindows": {
+            "five_hour": {"utilization": 0.03, "resetsAt": 1796880600, "status": "allowed"},
+            "seven_day": {"utilization": 0.63, "resetsAt": 1796878800, "status": "allowed"}}}}
+    [limits] = runner.translate(event)
+    assert limits.kind == "limits"
+    assert limits.data["snapshot"] == {
+        "primary": {"used_percent": 3, "window_duration_mins": 300, "resets_at": 1796880600},
+        "secondary": {"used_percent": 63, "window_duration_mins": 10080, "resets_at": 1796878800}}
+
+
+@pytest.mark.parametrize("info", [None, {}, {"unifiedWindows": {}}, {"unifiedWindows": {"five_hour": {"status": "allowed"}}}])
+def test_claude_rate_limit_event_without_windows_is_ignored(tmp_path, info):
+    runner = ClaudeRunner(("claude",), tool_output_cap=100, line_limit=8192,
+                          cancel_grace_seconds=.1, log_dir=tmp_path)
+    assert runner.translate({"type": "rate_limit_event", "rate_limit_info": info}) == []
+
+
+def test_claude_rate_limit_event_keeps_the_window_it_reports(tmp_path):
+    runner = ClaudeRunner(("claude",), tool_output_cap=100, line_limit=8192,
+                          cancel_grace_seconds=.1, log_dir=tmp_path)
+    [limits] = runner.translate({"type": "rate_limit_event", "rate_limit_info": {
+        "unifiedWindows": {"seven_day": {"utilization": 1.2, "resetsAt": 5}}}})
+    assert limits.data["snapshot"] == {
+        "secondary": {"used_percent": 100, "window_duration_mins": 10080, "resets_at": 5}}
+
+
 @pytest.mark.parametrize("completed_message", [True, False])
 def test_gemini_final_text_excludes_earlier_tool_rounds(tmp_path, completed_message):
     runner = GeminiRunner(("gemini",), tool_output_cap=100, line_limit=8192,
@@ -282,3 +315,52 @@ def test_claude_runner_refuses_steering_without_a_process(tmp_path):
                           cancel_grace_seconds=.1, log_dir=tmp_path)
     assert asyncio.run(runner.steer("hello")) is False
     assert not hasattr(GeminiRunner, "steer") and not hasattr(CustomRunner, "steer")
+
+
+def _registry_with_catalog(tmp_path, **entries):
+    registry = HarnessRegistry(settings(tmp_path))
+    registry._catalog = [{"harness": name, "found": True, "auth": "signed_in", **values}
+                         for name, values in entries.items()]
+    return registry
+
+
+@pytest.mark.asyncio
+async def test_fetch_limits_reads_each_signed_in_harness_and_skips_failures(tmp_path):
+    registry = _registry_with_catalog(tmp_path, codex={}, claude={})
+
+    async def codex():
+        return {"primary": {"usedPercent": 12}}
+
+    async def claude():
+        raise RuntimeError("boom")
+
+    registry._codex_limits, registry._claude_limits = codex, claude
+    assert await registry.fetch_limits() == {"codex": {"primary": {"usedPercent": 12}}}
+
+
+@pytest.mark.asyncio
+async def test_fetch_limits_skips_missing_signed_out_and_broken_harnesses(tmp_path):
+    registry = _registry_with_catalog(tmp_path, codex={"error": "too old"}, claude={"auth": "signed_out"})
+    registry._codex_limits = registry._claude_limits = lambda: pytest.fail("must not be probed")
+    assert await registry.fetch_limits() == {}
+
+
+@pytest.mark.asyncio
+async def test_claude_limits_probe_runs_a_tool_free_turn_and_parses_the_event(tmp_path, monkeypatch):
+    registry = HarnessRegistry(settings(tmp_path), claude_command=("claude",))
+    calls = []
+
+    async def invoke(argv, cwd, prompt, timeout, *, output_limit_bytes):
+        calls.append(argv)
+        return "\n".join([
+            '{"type":"system","subtype":"init"}', "not json",
+            '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":'
+            '{"five_hour":{"utilization":0.5,"resetsAt":10}}}}',
+            '{"type":"result","subtype":"success"}'])
+
+    monkeypatch.setattr("lgt.harnesses.invoke_cli", invoke)
+    assert await registry._claude_limits() == {
+        "primary": {"used_percent": 50, "window_duration_mins": 300, "resets_at": 10}}
+    argv = calls[0]
+    assert argv[argv.index("--tools") + 1] == "" and "--no-session-persistence" in argv
+    assert argv[argv.index("--model") + 1] == "haiku"

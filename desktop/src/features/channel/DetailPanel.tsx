@@ -5,14 +5,14 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import * as Popover from "@radix-ui/react-popover";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Bot, History, MoreHorizontal, Pencil, PlusCircle, RefreshCw, Square, UserMinus, X } from "lucide-react";
+import { ArrowLeft, Bot, ChevronDown, ChevronUp, History, MoreHorizontal, Pencil, PlusCircle, RefreshCw, Square, UserMinus, X } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../api/client";
 import type { Agent, ChannelSummary, ContextStats, HarnessLimits, LimitWindow, Run } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
 import { StatusBadge } from "../../components/Status";
 import { activeAgents, cliTitle, hueStyle } from "../../lib/agents";
-import { clockTime, duration, plural, relativeTime, shortPath, tokens } from "../../lib/format";
+import { clockTime, dayTime, duration, plural, relativeTime, shortPath, tokens } from "../../lib/format";
 import { useUi } from "../../store/ui";
 import { contextKey, reportError, useWorkspace } from "../../store/workspace";
 
@@ -192,9 +192,11 @@ function AgentCard({ agent, channel }: { agent: Agent; channel: ChannelSummary }
   );
 }
 
-/** What the agent is doing, its last run and context here, and its token use: all server state. */
+/** What the agent is doing, its plan usage, and (behind "View more") its token use: all server state. */
 function AgentFacts({ agent, channel, working }: { agent: Agent; channel: ChannelSummary; working: boolean }) {
   const status = useWorkspace((s) => s.statuses[agent.agent_id]);
+  const limits = useWorkspace((s) => s.limits[agent.harness]);
+  const [expanded, setExpanded] = useState(false);
   const stats = useWorkspace((s) => s.contexts[contextKey(channel.channel_id, agent.agent_id)]);
   const usage = useWorkspace((s) => s.usage.find((row) => row.agent === agent.agent_id));
   const runsInfo = useWorkspace((s) => s.runs);
@@ -213,19 +215,27 @@ function AgentFacts({ agent, channel, working }: { agent: Agent; channel: Channe
   return (
     <div className="agent-card-facts">
       {activity ? <p className="agent-card-now" title={activity.summary}>{activity.summary}</p> : null}
-      <ContextMeter stats={stats} />
-      <dl className="run-facts">
-        <dt>Last run</dt>
-        <dd>
-          {run ? (
-            <button className="agent-card-link" onClick={() => showRuns(agent.agent_id, run.run_id)}>
-              {capitalize(run.status)} · {run.started_at ? relativeTime(run.started_at) : "queued"} · {tokens(run.tokens_total)} tokens
-            </button>
-          ) : last.isSuccess ? "None here" : "–"}
-        </dd>
-        <dt title="Token use across every channel">All channels</dt>
-        <dd>{usage ? `${tokens(usage.tokens_total)} tokens · ${plural(usage.run_count, "run")}` : "No runs"}</dd>
-      </dl>
+      <PlanUsage limits={limits} />
+      <button className="agent-card-more" aria-expanded={expanded} aria-controls={`agent-more-${channel.channel_id}-${agent.agent_id}`}
+        onClick={() => setExpanded((open) => !open)}>
+        {expanded ? <ChevronUp /> : <ChevronDown />} {expanded ? "View less" : "View more"}
+      </button>
+      {expanded ? (
+        <dl className="run-facts" id={`agent-more-${channel.channel_id}-${agent.agent_id}`}>
+          <dt>Context</dt>
+          <dd>{contextSummary(stats)}</dd>
+          <dt>Last run</dt>
+          <dd>
+            {run ? (
+              <button className="agent-card-link" onClick={() => showRuns(agent.agent_id, run.run_id)}>
+                {capitalize(run.status)} · {run.started_at ? relativeTime(run.started_at) : "queued"} · {tokens(run.tokens_total)} tokens
+              </button>
+            ) : last.isSuccess ? "None here" : "–"}
+          </dd>
+          <dt title="Token use across every channel">All channels</dt>
+          <dd>{usage ? `${tokens(usage.tokens_total)} tokens · ${plural(usage.run_count, "run")}` : "No runs"}</dd>
+        </dl>
+      ) : null}
     </div>
   );
 }
@@ -234,33 +244,13 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Context in this channel, with a meter when the model's window is known. */
-function ContextMeter({ stats }: { stats: ContextStats | undefined }) {
-  const used = stats?.context_tokens ?? null;
-  const window = stats?.model_context_window ?? null;
-  const messages = stats ? plural(stats.messages_in_context, "message") : null;
-  if (!stats || used === null || !window) {
-    return (
-      <div className="context-meter">
-        <span className="context-meter-label">Context</span>
-        <span className="context-meter-value">{!stats ? "–" : used === null ? messages : `${tokens(used)} tokens · ${messages}`}</span>
-      </div>
-    );
-  }
-  const percent = Math.min(100, Math.round((used / window) * 100));
-  const full = percent >= 90;
-  return (
-    <div className={`context-meter${full ? " is-full" : ""}`}>
-      <span className="context-meter-label">Context</span>
-      <span className="context-meter-value">{tokens(used)} of {tokens(window)}</span>
-      <span className="context-meter-bar" role="meter" aria-label="Context window used"
-        aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-        <span style={{ width: `${percent}%` }} />
-      </span>
-      <span className="fv-meta">{messages}</span>
-      <span className="context-meter-percent">{full ? `${percent}% · nearly full` : `${percent}%`}</span>
-    </div>
-  );
+/** Context in this channel as plain figures. Most of it is cached, so no meter implies a fair fill level. */
+function contextSummary(stats: ContextStats | undefined): string {
+  if (!stats) return "–";
+  const messages = plural(stats.messages_in_context, "message");
+  if (stats.context_tokens === null) return messages;
+  const window = stats.model_context_window ? ` of ${tokens(stats.model_context_window)}` : "";
+  return `${tokens(stats.context_tokens)}${window} tokens · ${messages}`;
 }
 
 // Run tab -----------------------------------------------------------------------
@@ -386,7 +376,7 @@ function RunDetail({ runId, onBack }: { runId: string; onBack: () => void }) {
             <dt>Reasoning</dt><dd>{tokens(data.tokens_reasoning)}</dd>
             <dt>Total</dt><dd>{tokens(data.tokens_total)}</dd>
           </dl>
-          <Limits harness={data.harness} limits={limits[data.harness]} />
+          <PlanUsage title={`${capitalize(data.harness)} plan usage`} limits={limits[data.harness]} />
           <div className="run-log-head">
             <span className="fv-label">Harness log</span>
             <button className="fv-icon-btn fv-icon-btn--sm" aria-label="Reload log" onClick={() => void log.refetch()}><RefreshCw /></button>
@@ -413,29 +403,44 @@ function windowValue(window: LimitWindow | null | undefined) {
   return { used, minutes, resetAt };
 }
 
-function Limits({ harness, limits }: { harness: string; limits: HarnessLimits | null | undefined }) {
+/** "5-hour" and "Weekly" for the common windows, else the length itself. */
+function windowName(minutes: number | null | undefined, fallback: string): string {
+  if (!minutes) return fallback;
+  if (minutes === 300) return "5-hour";
+  if (minutes === 7 * 24 * 60) return "Weekly";
+  if (minutes % (24 * 60) === 0) return `${minutes / (24 * 60)}-day`;
+  return minutes % 60 === 0 ? `${minutes / 60}-hour` : `${minutes}-minute`;
+}
+
+/** The harness's own plan-limit windows (5-hour and weekly), as the server reports them. */
+function PlanUsage({ limits, title }: { limits: HarnessLimits | null | undefined; title?: string }) {
   if (!limits) return null;
   const rows = [
-    ["Primary window", windowValue(limits.primary)],
-    ["Secondary window", windowValue(limits.secondary)],
-  ] as const;
-  const visible = rows.filter(([, value]) => value);
-  if (!visible.length) return null;
+    { key: "primary", label: "Primary", value: windowValue(limits.primary) },
+    { key: "secondary", label: "Secondary", value: windowValue(limits.secondary) },
+  ].flatMap((row) => (row.value ? [{ ...row, value: row.value }] : []));
+  if (!rows.length) return null;
   return (
-    <>
-      <div className="fv-label run-subhead">{capitalize(harness)} plan usage</div>
-      {visible.map(([label, value]) => (
-        <div key={label} className="limit-row">
-          <div className="limit-row-top">
-            <span>{label}{value!.minutes ? ` · ${value!.minutes >= 60 ? `${Math.round(value!.minutes / 60)}h` : `${value!.minutes}m`}` : ""}</span>
-            <span className="fv-mono">{value!.used}%</span>
+    <div className="plan-usage" role="group" aria-label="Plan usage">
+      {title ? <div className="fv-label run-subhead">{title}</div> : null}
+      {rows.map(({ key, label, value }) => {
+        const percent = Math.min(100, Math.max(0, Math.round(value.used)));
+        const name = windowName(value.minutes, label);
+        const high = percent >= 90;
+        return (
+          <div key={key} className={`limit-row${high ? " is-high" : ""}`}>
+            <div className="limit-row-top">
+              <span className="limit-row-name">{name}</span>
+              <span className="fv-mono limit-row-percent">{percent}% used{high ? " · nearly full" : ""}</span>
+            </div>
+            <div className="limit-bar" role="meter" aria-label={`${name} plan usage`}
+              aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+              <span style={{ width: `${percent}%` }} />
+            </div>
+            {value.resetAt ? <span className="fv-meta">resets {dayTime(value.resetAt.toISOString())}</span> : null}
           </div>
-          <div className="limit-bar" role="progressbar" aria-valuenow={value!.used} aria-valuemin={0} aria-valuemax={100}>
-            <span style={{ width: `${Math.min(100, value!.used)}%` }} />
-          </div>
-          {value!.resetAt ? <span className="fv-meta">resets {clockTime(value!.resetAt.toISOString())}</span> : null}
-        </div>
-      ))}
-    </>
+        );
+      })}
+    </div>
   );
 }

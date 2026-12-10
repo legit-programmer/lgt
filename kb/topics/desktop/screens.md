@@ -3,7 +3,7 @@ id: 20261008-screens
 title: Screens and features
 tags: [desktop, ui]
 created: 2026-10-08
-updated: 2026-12-08
+updated: 2026-12-10
 related: [20261008-timeline-model, 20261008-live-state, 20261008-design-system, 20261008-open-gaps, 20261013-skill-invocation, 20261021-artefacts, 20261025-focus-mode, 20261208-message-steering]
 summary: Which desktop/src/features file implements each screen of Lgt Screens.pdf and the Settings page, which backend routes each uses, and which design elements are deliberately omitted.
 ---
@@ -70,7 +70,7 @@ See [open gaps](../status/open-gaps.md).
 
 ## Agents tab cards
 
-Each card in `DetailPanel.tsx` shows the agent's avatar without a status ring (the badge carries the status), then `AgentFacts`: **Now** (the server's activity summary, only when this is the agent's one active run), **Last run** in this channel (`GET /runs?limit=1`, refetched when one of its runs changes status; it opens the run in the Runs view), **Context** here (messages, tokens and window from the context frame) and **All channels** token use. Remove from the channel moved into a ⋯ menu with a confirmation dialog. In the sidebar footer, Quit sits apart at the right and hovers red. The composer starts at one line and grows as you type.
+Each card in `DetailPanel.tsx` shows the agent's avatar without a status ring (the badge carries the status), then `AgentFacts`: **Now** (the server's activity summary, only when this is the agent's one active run), **plan usage** (`PlanUsage`: the harness's 5-hour and weekly windows from the `harness_limits` frame, each with a bar, `% used` and its reset time, shown up front and turning red with "nearly full" from 90%), then a **View more** toggle. Behind it: **Context** here (messages, tokens and window as plain figures, with no meter, because most context tokens are cached and a fill bar misleads), **Last run** in this channel (`GET /runs?limit=1`, refetched when one of its runs changes status; it opens the run in the Runs view) and **All channels** token use. A harness with no reported limits (Gemini, custom, or before its first run) shows no plan usage. The run detail view reuses `PlanUsage` under a "<Harness> plan usage" heading. Remove from the channel moved into a ⋯ menu with a confirmation dialog. In the sidebar footer, Quit sits apart at the right and hovers red. The composer starts at one line and grows as you type.
 
 ## Related
 

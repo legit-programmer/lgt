@@ -59,6 +59,7 @@ Desktop startup adds `--daemon`, plus `--port 0` only for a local-only listener.
 | `listen_host` | `127.0.0.1` (or `0.0.0.0` for remote clients) |
 | `listen_port` | `8000` (0–65535) |
 | `advertised_url` | `null` (reachable HTTP(S) origin for pairing) |
+| `refresh_limits_on_start` | `true` (read plan limits in the background at startup; tests turn it off) |
 
 Two further rules:
 - Legacy `router_context_events` and `route_after_active` are ignored. Legacy model, attempts, command, and timeout names map to checkpoint settings; the old timeout also supplies the startup timeout. Conflicting old and new names are rejected.

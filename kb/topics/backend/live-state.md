@@ -3,7 +3,7 @@ id: 20261008-live-state
 title: Live state frames
 tags: [backend, api]
 created: 2026-10-08
-updated: 2026-11-28
+updated: 2026-12-10
 related: [20261008-websocket-protocol, 20261008-event-store, 20261008-screens, 20261008-context-and-sessions]
 summary: The server-computed state behind the sidebar, status dots, activity lines, context header and usage — channel summaries, agent statuses, context stats, usage totals, plan limits, profile — and when each is published.
 ---
@@ -22,7 +22,7 @@ Context frames go through `_context_frames`, which skips (and logs) an agent who
 | Agent status: `state` (`idle`, `working`, `queued` or `failed`), `active_runs`, `activity {kind, summary, since}`, `last_failure` | `GET /agents/status` | `Orchestrator.agent_statuses` | After every publish, when changed (`_publish_agent_statuses`) |
 | Context: `mode`, `start_seq`, `messages_in_context`, `context_tokens`, `model_context_window`, `checkpoint_seq` | `GET /channels/{id}/context?agent_id=` | `Orchestrator.context_stats` | Usage updates, resets, checkpoints, cwd changes, edits |
 | Usage totals by agent | `GET /usage` | `Store.usage` | Every usage update |
-| Plan limits | `GET /harnesses/{h}/limits` | `Store.get_harness_limits` | A harness `limits` event (Codex rate-limit windows) |
+| Plan limits | `GET /harnesses/{h}/limits` | `Store.get_harness_limits` | Backend startup (`Orchestrator.refresh_limits`), or a harness `limits` event: Codex `account/rateLimits/updated`, or Claude's per-turn `rate_limit_event` (see [harness adapters](harness-adapters.md#claude-plan-limits)) |
 | Profile | `GET /me` | `Store.get_human_profile` | `PATCH /me` |
 | Workspace settings: `checkpoint_summarizer {harness, model, default_models}`, read-only `checkpoints` limits | `GET /workspace/settings` | `Orchestrator.workspace_settings` | `PATCH /workspace/settings` (`workspace_settings` frame) |
 

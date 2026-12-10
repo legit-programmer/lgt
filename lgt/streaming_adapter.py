@@ -281,6 +281,31 @@ _TURN_OUTPUT = frozenset({"text_delta", "message", "tool_call", "tool_result"})
 _TOOL_USE_ID = re.compile(rb'"tool_use_id"\s*:\s*"([^"\\]+)"')
 
 
+_CLAUDE_LIMIT_WINDOWS = (("primary", "five_hour", 5 * 60), ("secondary", "seven_day", 7 * 24 * 60))
+
+
+def claude_limits(info: Any) -> dict[str, Any]:
+    """Map Claude's ``rate_limit_info`` to the snapshot shape Codex limits use.
+
+    The CLI reports each subscription window's ``utilization`` as a 0-1 fraction
+    and ``resetsAt`` in epoch seconds; the snapshot carries ``used_percent``.
+    """
+    windows = info.get("unifiedWindows") if isinstance(info, dict) else None
+    if not isinstance(windows, dict):
+        return {}
+    snapshot: dict[str, Any] = {}
+    for slot, key, minutes in _CLAUDE_LIMIT_WINDOWS:
+        window = windows.get(key)
+        utilization = window.get("utilization") if isinstance(window, dict) else None
+        if isinstance(utilization, bool) or not isinstance(utilization, (int, float)):
+            continue
+        resets = window.get("resetsAt")
+        snapshot[slot] = {"used_percent": round(min(max(utilization, 0), 1) * 100),
+                          "window_duration_mins": minutes,
+                          "resets_at": resets if isinstance(resets, (int, float)) and not isinstance(resets, bool) else None}
+    return snapshot
+
+
 class ClaudeRunner(StreamingRunner):
     def argv(self, turn: Turn) -> tuple[str, ...]:
         args = (*self.command, "-p", "--output-format", "stream-json", "--verbose",
@@ -361,6 +386,9 @@ class ClaudeRunner(StreamingRunner):
                                 is_error=bool(block.get("is_error")))
                     for block in (event.get("message") or {}).get("content", [])
                     if block.get("type") == "tool_result"]
+        if kind == "rate_limit_event":
+            snapshot = claude_limits(event.get("rate_limit_info"))
+            return [NormalizedEvent("limits", {"snapshot": snapshot})] if snapshot else []
         if kind == "result":
             items = [usage(event.get("usage") or {}, claude=True)] if event.get("usage") else []
             denials = event.get("permission_denials") or []

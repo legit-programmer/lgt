@@ -498,6 +498,23 @@ class Orchestrator:
                 log.warning("skipping context for agent %s in %s: %s", agent_id, channel_id, error)
         return frames
 
+    def _record_limits(self, harness: str, snapshot: dict[str, Any]) -> None:
+        self.store.put_harness_limits(harness, snapshot)
+        self.bus.publish({"type": "harness_limits", "harness": harness, "limits": snapshot})
+        self.bus.publish({"type": "usage", "harness": harness, "limits": snapshot})
+
+    async def refresh_limits(self) -> None:
+        """Fetch current plan limits from each harness, so they show before the first run."""
+        if self.harness_registry is None:
+            return
+        try:
+            snapshots = await self.harness_registry.fetch_limits()
+        except Exception:
+            log.exception("plan limit refresh failed")
+            return
+        for harness, snapshot in snapshots.items():
+            self._record_limits(harness, snapshot)
+
     def _publish_context(self, channel_id: str) -> None:
         for frame in self._context_frames(channel_id):
             self.bus.publish(frame)
@@ -1362,10 +1379,7 @@ class Orchestrator:
         elif output.kind in {"limits", "rate_limits"}:
             from .harnesses import canonical_harness
             harness = canonical_harness(run.harness)
-            snapshot = data.get("snapshot", data)
-            self.store.put_harness_limits(harness, snapshot)
-            self.bus.publish({"type": "harness_limits", "harness": harness, "limits": snapshot})
-            self.bus.publish({"type": "usage", "harness": harness, "limits": snapshot})
+            self._record_limits(harness, data.get("snapshot", data))
         elif output.kind == "run_finished":
             cancelled = data.get("cancelled") or run.run_id in self._cancelled
             status = "cancelled" if cancelled else "completed" if data.get("ok") else "failed"

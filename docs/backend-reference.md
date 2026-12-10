@@ -320,7 +320,7 @@ Direct primary delivery writes `routing_decision` with `method: "primary"`, `rea
 
 ## Configuration
 
-`config.example.json` contains the settings. The original numeric runtime settings remain required. New settings have defaults: `allowed_origins: []`, `attachment_channel_quota_bytes: 262144000`, `attachment_retention_seconds: 86400`, `thumbnail_max_dimension: 512`, `listen_host: "127.0.0.1"`, `listen_port: 8000`, and `advertised_url: null`.
+`config.example.json` contains the settings. The original numeric runtime settings remain required. New settings have defaults: `allowed_origins: []`, `attachment_channel_quota_bytes: 262144000`, `attachment_retention_seconds: 86400`, `thumbnail_max_dimension: 512`, `listen_host: "127.0.0.1"`, `listen_port: 8000`, `advertised_url: null`, and `refresh_limits_on_start: true`.
 
 `allowed_origins` contains exact origins without paths, credentials, queries, or fragments. It can include `tauri://localhost`, a development HTTP origin, or the literal `file://`. Wildcards and opaque `null` origins are rejected. Loopback client and Host checks apply only when remote listening is disabled. Remote mode accepts authenticated peers without subnet restrictions. Allowed HTTP origins receive CORS headers; preflight permits the API methods, `Content-Type`, and `Authorization`.
 
@@ -354,7 +354,7 @@ For existing configuration files, the loader maps `router_model`, `codex_router_
 
 The SDK dependency is pinned to `openai-codex==0.160.1`. The adapter uses the public SDK for JSON-RPC. Private SDK access includes the binary resolver, subprocess handle for process status and termination, and the wrapped async client for the typed `skills/list` request, which the high-level SDK does not expose. The byte host forwards protocol traffic unchanged, caps lines, and records stderr.
 
-The adapter records token usage and available rate-limit windows. Unsupported plan usage stays unavailable rather than becoming an estimated bill.
+The adapter records token usage and available rate-limit windows. Codex reports them through `account/rateLimits/updated`; Claude through the `rate_limit_event` it prints each turn, mapped to `{primary: <5-hour window>, secondary: <weekly window>}` where each window is `{used_percent, window_duration_mins, resets_at}` (`resets_at` in epoch seconds). At startup, when `refresh_limits_on_start` is true, the backend reads current limits in the background so they show before any run: Codex through `account/rateLimits/read` (no model call), Claude through one minimal tool-free turn on `checkpoint_claude_model` (a few cents or less of usage). Afterwards they update with each run. Unsupported plan usage stays unavailable rather than becoming an estimated bill.
 
 ## Verification sources
 
