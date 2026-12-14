@@ -326,11 +326,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       set((state) => {
         const current = state.timelines[channelId] ?? emptyTimeline();
         const merged = mergeEvents(current, events, true);
-        const runs = { ...state.runs };
+        const pageRuns: Record<string, RunInfo> = {};
         for (const event of events) {
           const run = runFromEvent(event);
-          if (run) runs[run.run_id] = { ...run, ...runs[run.run_id] };
+          if (run) pageRuns[run.run_id] = run;
         }
+        // The page is ascending, but already loaded or live statuses are newer.
+        const runs = { ...pageRuns, ...state.runs };
         return { timelines: { ...state.timelines, [channelId]: { ...merged, loading: false } }, runs };
       });
     } catch (error) {

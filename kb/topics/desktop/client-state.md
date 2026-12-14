@@ -20,7 +20,7 @@ summary: The Zustand workspace store (what it holds, how frames are applied, tim
 | `workspaceSettings` | The `workspace_settings` snapshot frame; the Settings screen fetches `GET /workspace/settings` only if it hasn't arrived (a 404 means the backend predates it and needs a restart) |
 | `timelines[channelId]` | `{events by seq, oldestSeq, hasOlder, loading}`. Filled by `loadTimeline` (latest 100), `loadOlder` (`before_seq`) and `loadAround(seq)`, then by `event` frames for loaded channels only. |
 | `partials[runId]` | `delta` and `partial_snapshot` frames. Cleared by the run's `message` event or its terminal `run_status`. |
-| `runs[runId]` | `run_status` events plus the `active_runs` of `agent_status`. Gives each run its agent, status and `started_at`. |
+| `runs[runId]` | `run_status` events plus the `active_runs` of `agent_status`. Gives each run its agent, status and `started_at`. A successful older-page load keeps the last status per run in that ascending page, with already loaded or live run state taking precedence. |
 | `queues[channelId]`, `contexts["channel:agent"]`, `usage`, `limits` | The `queue`, `context`, `usage` and `harness_limits` frames |
 | `lastEventId` | Null until the server acknowledges the initial head; then the latest durable cursor used on reconnect (including zero) |
 | `toasts` | Action failures and socket `error` frames |
