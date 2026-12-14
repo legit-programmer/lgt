@@ -239,7 +239,7 @@ Use `last_id: null` for a fresh connection: the server subscribes and captures t
 
 On reconnect, send the last acknowledged integer `last_id` to replay only missed events. Explicit `last_id: 0` still requests replay from the beginning for older clients. When replay exceeds `replay_cap`, `resync` includes `last_id` at the captured head; retain it and reload state over HTTP. Live queue overflow still sends `resync` without a cursor and closes with 1013, preserving missed-event replay on reconnect.
 
-The server captures replay rows and partial snapshots before sending frames. Durable events have this envelope:
+The server captures replay rows, partial snapshots and queue snapshots before sending frames. Durable events have this envelope:
 
 ```json
 {"type": "event", "event": {"id": 1, "channel_id": "...", "seq": 1, "kind": "message", "payload": {"text": "hello", "mentions": []}}}
@@ -267,7 +267,7 @@ Client commands use a `type` field:
 {"type": "cancel_delivery", "channel_id": "...", "target_seq": 4, "agent_ids": ["agent_id"]}
 ```
 
-A `queue` frame carries a channel's full list of pending deliveries whenever it changes. An empty list means nothing is pending. After the cursor replay, the socket sends one `queue` frame for each channel with pending deliveries. New deliveries always target a specific agent.
+A `queue` frame carries a channel's full list of pending deliveries whenever it changes. An empty list means nothing is pending. After cursor replay (or a replay-overflow `resync`), the socket sends one authoritative `queue` frame for every subscribed channel, including channels with an empty queue. On a fresh connection these follow the cursor acknowledgement. New deliveries always target a specific agent.
 
 After replay, the server sends current `channel_summary`, `agent_status`, `context`, `usage`, available `harness_limits`, `me`, and `workspace_settings` frames. These snapshots are captured before replay is sent. Live changes use the same frame types. `channel_summary`, `agent_status`, and `context` flatten their HTTP object into the frame beside `type`. A `usage` frame carries a run's token counters or grouped `totals`; a limits update includes `harness` and `limits`. An `agent` frame announces creation, configuration changes, or retirement. Global agent, usage-limit, profile, and workspace-settings updates reach every connected window. `workspace_settings` flattens the `GET /workspace/settings` object beside `type` and is published after each successful PATCH.
 
