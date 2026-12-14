@@ -3,7 +3,7 @@ id: 20261008-client-state
 title: Client state and socket
 tags: [desktop, api]
 created: 2026-10-08
-updated: 2026-11-28
+updated: 2026-12-14
 related: [20261008-websocket-protocol, 20261008-timeline-model, 20261008-http-actions-ws-state, 20261008-desktop-architecture]
 summary: The Zustand workspace store (what it holds, how frames are applied, timeline paging), the socket's reconnect and resync logic, and the UI store with hash routing.
 ---
@@ -24,6 +24,8 @@ summary: The Zustand workspace store (what it holds, how frames are applied, tim
 | `queues[channelId]`, `contexts["channel:agent"]`, `usage`, `limits` | The `queue`, `context`, `usage` and `harness_limits` frames |
 | `lastEventId` | Null until the server acknowledges the initial head; then the latest durable cursor used on reconnect (including zero) |
 | `toasts` | Action failures and socket `error` frames |
+
+If an older-page request fails, `loadOlder` clears loading on the current timeline, preserving live events received in flight and allowing a retry from the same oldest sequence. The failure is reported as a toast.
 
 A `cursor` frame acknowledges the initial head and refreshes any timeline loaded before subscription, closing the startup gap. Replay-overflow `resync` frames also advance the cursor.
 

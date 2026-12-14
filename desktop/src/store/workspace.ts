@@ -334,7 +334,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         return { timelines: { ...state.timelines, [channelId]: { ...merged, loading: false } }, runs };
       });
     } catch (error) {
-      set((state) => ({ timelines: { ...state.timelines, [channelId]: { ...timeline, loading: false } } }));
+      // Live events may have arrived while the older page was loading.
+      set((state) => ({
+        timelines: { ...state.timelines, [channelId]: { ...(state.timelines[channelId] ?? emptyTimeline()), loading: false } },
+      }));
       get().toast(error instanceof Error ? error.message : String(error));
     }
   },
