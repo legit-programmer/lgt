@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from dataclasses import replace
@@ -151,8 +152,34 @@ class ContextTests(unittest.TestCase):
         self.assertEqual((plan.mode, plan.start_seq), ("cold", reset.seq + 1))
         self.assertIsNone(plan.session)
 
+    def test_assignments_before_resume_cursor_respect_reset_edits_and_snapshot_end(self) -> None:
+        old = self.add_human_message("before reset")
+        self.add("context_reset", "human", "human-a", {})
+        assigned = self.add_human_message("original assignment")
+        deleted = self.add_human_message("deleted assignment")
+        self.add("message_edit", "human", "human-a", {"target_seq": assigned.seq, "text": "edited assignment"})
+        seen = self.add("message_edit", "human", "human-a", {"target_seq": deleted.seq, "deleted": True})
+        self.store.put_session(self.make_session(last_seen_seq=seen.seq))
+        later = self.add_human_message("unassigned background")
+        plan = self.resolve(later.seq)
+        self.assertEqual((plan.mode, plan.start_seq), ("resume", seen.seq + 1))
+        self.add("message_edit", "human", "human-a", {"target_seq": assigned.seq, "text": "future edit"})
+        future = self.add_human_message("future assignment")
+
+        prompt = render_turn(self.store, self.agent, self.channel, plan, later.seq,
+                             (old.seq, assigned.seq, deleted.seq, future.seq))
+        routing, delta = prompt.split("\n</channel_routing>\n", 1)
+        self.assertEqual(json.loads(routing.rsplit("\n", 1)[1])["assigned_messages"], [
+            {"seq": assigned.seq, "author_id": "human-a", "text": "edited assignment",
+             "transfer": None, "transfers": []},
+        ])
+        self.assertIn("unassigned background", delta)
+        for text in ("before reset", "original assignment", "deleted assignment", "future edit", "future assignment"):
+            self.assertNotIn(text, prompt)
+        self.assertNotIn("edited assignment", delta)
+
     def test_checkpoint_starts_after_covers_through_seq_not_checkpoint_event(self) -> None:
-        self.add_human_message("summarized exchange")
+        first = self.add_human_message("summarized exchange")
         second = self.add_human_message("raw exchange one")
         self.add_human_message("raw exchange two")
         checkpoint = self.add(
@@ -163,10 +190,13 @@ class ContextTests(unittest.TestCase):
         plan = self.resolve(checkpoint.seq)
         self.assertEqual((plan.mode, plan.start_seq), ("cold", 2))
         self.assertEqual(plan.summary, "summary through first exchange")
-        rendered = render_turn(self.store, self.agent, self.channel, plan, checkpoint.seq)
+        rendered = render_turn(self.store, self.agent, self.channel, plan, checkpoint.seq, (first.seq, second.seq))
         self.assertIn("<context_checkpoint>\nsummary through first exchange\n</context_checkpoint>", rendered)
         self.assertIn("raw exchange one", rendered)
         self.assertNotIn("summarized exchange", rendered)
+        routing = rendered.split("\n</channel_routing>\n", 1)[0]
+        self.assertEqual([message["seq"] for message in json.loads(routing.rsplit("\n", 1)[1])["assigned_messages"]],
+                         [second.seq])
         self.assertLess(second.seq, checkpoint.seq)
 
     def test_checkpoint_before_reset_is_ignored_and_edit_after_checkpoint_invalidates_it(self) -> None:

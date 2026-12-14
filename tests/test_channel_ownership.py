@@ -36,6 +36,80 @@ def owner(store, cid):
     return store.get_channel(cid).primary_agent_id
 
 
+def assigned_messages(turn):
+    routing = turn.prompt.split("<channel_routing>\n", 1)[1].split("\n</channel_routing>", 1)[0]
+    return json.loads(routing.split("\n", 1)[1])["assigned_messages"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("session_mode", ["resume", "cold"])
+async def test_queued_assignments_survive_separate_task_owner_turns(workspace, session_mode):
+    orch, store, factory, cid = workspace
+    orch.artifact_exists = lambda *args: session_mode == "resume"
+    await orch.send_message(cid, "Prepare the draft")
+    await eventually(lambda: len(factory.started) == 1)
+    coder = factory.started[0]
+    transfer(coder, "delegation", "reviewer", "Review the first draft")
+    await eventually(lambda: len(factory.started) == 2)
+    reviewer = factory.started[1]
+
+    transfer(coder, "delegation", "reviewer", "Check the second draft")
+    await eventually(lambda: len(store.queue(cid, "awaiting_agent")) == 1)
+    delegated = store.get_event(cid, store.queue(cid, "awaiting_agent")[0].event_seq)
+    human = await orch.send_message(cid, "Review an unrelated outline", ["reviewer"],
+                                    reply_to_seq=delegated.seq, reply_selection="second draft")
+    await orch.edit_message(cid, human.seq, text="Review the unrelated updated outline")
+    followup = await orch.send_message(cid, "Check its headings too")
+    assert owner(store, cid) == "reviewer"
+    pending = store.queue(cid, "awaiting_agent")
+    assert [q.event_seq for q in pending] == [delegated.seq, human.seq, followup.seq]
+    assert [(q.task_owner_id or q.agent_id) for q in pending] == ["coder", "reviewer", "reviewer"]
+
+    reviewer.finish()
+    await eventually(lambda: len(factory.started) == 3)
+    delegated_turn = factory.started[2].turn
+    assert delegated_turn.run.session_mode == session_mode
+    assert delegated_turn.run.task_owner_id == "coder"
+    assert delegated_turn.delivery_seqs == (delegated.seq,)
+    assert assigned_messages(delegated_turn) == [{
+        "seq": delegated.seq, "author_id": "coder", "text": delegated.payload["text"],
+        "transfer": delegated.payload["transfer"], "transfers": delegated.payload["transfers"],
+    }]
+    assert [q.event_seq for q in store.queue(cid, "awaiting_agent")] == [human.seq, followup.seq]
+    assert delegated_turn.run.delta_end_seq >= followup.seq
+
+    factory.started[2].finish()
+    await eventually(lambda: len(factory.started) == 4)
+    independent_turn = factory.started[3].turn
+    assert independent_turn.run.session_mode == session_mode
+    assert independent_turn.run.task_owner_id == "reviewer"
+    assert independent_turn.delivery_seqs == (human.seq, followup.seq)
+    if session_mode == "resume":
+        assert independent_turn.run.delta_start_seq > followup.seq
+        # Earlier history stays in the native session, not in the new delta.
+        delta = independent_turn.prompt.split("</channel_routing>", 1)[1]
+        assert "Review the unrelated updated outline" not in delta
+        assert "Check its headings too" not in delta
+    assert assigned_messages(independent_turn) == [
+        {"seq": human.seq, "author_id": "local", "text": "Review the unrelated updated outline",
+         "reply": human.payload["reply"], "transfer": None, "transfers": []},
+        {"seq": followup.seq, "author_id": "local", "text": followup.payload["text"],
+         "transfer": None, "transfers": []},
+    ]
+    assert owner(store, cid) == "reviewer"
+    assert not store.queue(cid, "awaiting_agent")
+    assert [(q.event_seq, q.state) for item in pending for q in store.queue(cid, event_seq=item.event_seq)] == [
+        (delegated.seq, "dispatched"), (human.seq, "dispatched"), (followup.seq, "dispatched"),
+    ]
+
+    factory.started[3].finish()
+    coder.finish()
+    await eventually(lambda: not store.list_runs(cid, active_only=True))
+    assert len(factory.started) == 4
+    assert not store.queue(cid, "awaiting_agent")
+    assert owner(store, cid) == "reviewer"
+
+
 @pytest.mark.asyncio
 async def test_first_assignment_sticks_after_completion_and_is_shared_by_users(workspace):
     orch, store, factory, cid = workspace

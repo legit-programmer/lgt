@@ -16,6 +16,8 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-12-14
 
+- Keep queued channel assignments visible in resumed Focus-on turns after an earlier, separate task-owner turn saw their messages as background. `assigned_messages` uses the delivered batch rather than the resume history cursor, while preserving edits, reply/transfer metadata, reset and cold-context bounds, and separate ownership.
+- Send an authoritative queue snapshot for every subscribed channel at WebSocket connection, including empty pending lists. Reconnecting after offline delivery or cancellation clears stale queued badges and Steer/Cancel actions, including after replay overflow.
 - Preserve live timeline events when loading an older history page fails, so reconnect cursors stay consistent with displayed history and the failed page can be retried.
 
 ## 2026-12-10
