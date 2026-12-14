@@ -299,6 +299,25 @@ export interface WorkspaceSettings {
   };
 }
 
+/** Server-owned review inbox, independent of unread counts and loaded timelines. */
+export interface FinishedWorkItem {
+  run_id: string;
+  channel_id: string;
+  channel_name: string;
+  channel_kind: "channel" | "dm";
+  agent_id: string;
+  agent_handle: string;
+  status: "completed" | "failed" | "cancelled";
+  ended_at: string;
+  anchor_seq: number;
+  has_reply: boolean;
+}
+
+export interface FinishedWork {
+  enabled: boolean;
+  items: FinishedWorkItem[];
+}
+
 export interface Command {
   name: string;
   description: string;
@@ -492,6 +511,7 @@ export type ServerFrame =
   | { type: "harness_limits"; harness: string; limits: HarnessLimits | null }
   | ({ type: "me" } & Profile)
   | ({ type: "workspace_settings" } & WorkspaceSettings)
+  | ({ type: "finished_work" } & FinishedWork)
   | ({ type: "agent" } & Agent)
   | { type: "cursor"; last_id: number }
   | { type: "resync"; channels: string[]; last_id?: number }

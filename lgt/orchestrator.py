@@ -210,6 +210,8 @@ class Orchestrator:
         self._publish_summary(saved.dm_channel_id)
         self.bus.publish({"type": "agent", **asdict(saved)})
         self._publish_agent_statuses()
+        if self.finished_work_enabled():
+            self._publish_finished_work()
 
     def _ensure_dm(self, agent: Agent) -> None:
         if agent.dm_channel_id:
@@ -397,6 +399,11 @@ class Orchestrator:
         self.bus.publish({"type": "event", "event": event.to_dict()})
         self._publish_summary(event.channel_id)
         self._publish_agent_statuses()
+        if (
+            event.kind == "channel_changed"
+            or (event.kind == "run_status" and event.payload.get("status") in TERMINAL_STATUSES)
+        ) and self.finished_work_enabled():
+            self._publish_finished_work()
         if event.kind in {"context_reset", "context_checkpoint", "cwd_changed", "message_edit"}:
             self._publish_context(event.channel_id)
 
@@ -532,6 +539,7 @@ class Orchestrator:
                 frames.append({"type": "harness_limits", "harness": harness["harness"], "limits": limits})
         frames.append({"type": "me", **self.store.get_human_profile(self.human_id)})
         frames.append({"type": "workspace_settings", **self.workspace_settings()})
+        frames.append({"type": "finished_work", **self.finished_work()})
         return frames
 
     async def mark_read(self, channel_id: str, seq: int) -> dict[str, Any]:
@@ -622,6 +630,33 @@ class Orchestrator:
         profile = self.store.get_human_profile(self.human_id)
         self.bus.publish({"type": "me", **profile})
         return profile
+
+    def finished_work_enabled(self) -> bool:
+        return self.store.get_workspace_setting("finished_work_enabled") is True
+
+    def finished_work(self) -> dict[str, Any]:
+        enabled = self.finished_work_enabled()
+        return {"enabled": enabled, "items": self.store.finished_work(self.human_id) if enabled else []}
+
+    def _publish_finished_work(self) -> dict[str, Any]:
+        state = self.finished_work()
+        self.bus.publish({"type": "finished_work", **state})
+        return state
+
+    def set_finished_work_enabled(self, enabled: bool) -> dict[str, Any]:
+        self.store.set_workspace_setting("finished_work_enabled", enabled)
+        return self._publish_finished_work()
+
+    async def mark_finished_work_reviewed(self, run_id: str) -> dict[str, Any]:
+        run = self.store.get_run(run_id)
+
+        def mark() -> dict[str, Any]:
+            if not self.finished_work_enabled():
+                raise WorkspaceError("Finished work is disabled")
+            self.store.mark_finished_work_reviewed(self.human_id, run_id)
+            return self._publish_finished_work()
+
+        return await self._call(run.channel_id, mark)
 
     def checkpoint_summarizer(self) -> dict[str, Any]:
         """The CLI and model that write checkpoint summaries; model None means its configured model."""
@@ -1207,9 +1242,17 @@ class Orchestrator:
             created = self.store.create_run(run)
             if created:
                 trigger = self.store.get_event(channel_id, trigger_seq)
+                # Record the actual delivery, not the chain root or the whole
+                # prompt/context. A later steering input never changes its origin.
+                human_seqs = [
+                    event.seq for q in batch
+                    if (event := self.store.get_event(channel_id, q.event_seq)).kind == "message"
+                    and event.author_kind == "human" and event.author_id == self.human_id
+                    and not event.payload.get("skill")
+                ]
                 queued_event = self._append(
                     channel_id, "run_status", "system", "system",
-                    self._run_payload(run),
+                    {**self._run_payload(run), "inbox_trigger_seq": max(human_seqs, default=None)},
                     run_id=run.run_id, chain_id=trigger.chain_id, hop=trigger.hop,
                 )
             for queued in batch:

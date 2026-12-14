@@ -402,7 +402,7 @@ export function RunEnd({ event, ctx }: { event: WorkspaceEvent<RunStatusPayload>
   if (payload.status === "failed") {
     const skillFailure = ["permission", "skill_unavailable"].includes(payload.error?.code ?? "");
     return (
-      <div className="fv-run fv-run--failed" role="alert">
+      <div className="fv-run fv-run--failed" role="alert" data-seq={event.seq}>
         <div className="fv-run-head">
           <span className="fv-run-state"><Square fill="currentColor" /> Run failed</span>
           <AgentChip agent={agent} />
@@ -423,7 +423,7 @@ export function RunEnd({ event, ctx }: { event: WorkspaceEvent<RunStatusPayload>
     );
   }
   return (
-    <div className="fv-run" title={payload.error?.message}>
+    <div className="fv-run" title={payload.error?.message} data-seq={event.seq}>
       <Square />
       <AgentChip agent={agent} />
       <span>run cancelled{payload.duration_ms !== null && payload.duration_ms !== undefined ? ` after ${duration(payload.duration_ms)}` : ""}</span>

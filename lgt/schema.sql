@@ -139,6 +139,14 @@ CREATE TABLE IF NOT EXISTS read_cursors (
     PRIMARY KEY (channel_id, human_id)
 );
 
+-- Review is separate from conversation read cursors and the immutable event log.
+CREATE TABLE IF NOT EXISTS finished_work_reviews (
+    human_id TEXT NOT NULL,
+    run_id TEXT NOT NULL REFERENCES runs(run_id) ON DELETE RESTRICT,
+    reviewed_at TEXT NOT NULL,
+    PRIMARY KEY (human_id, run_id)
+);
+
 CREATE TABLE IF NOT EXISTS harness_limits (
     harness TEXT PRIMARY KEY,
     snapshot TEXT NOT NULL CHECK (json_valid(snapshot)),
@@ -162,6 +170,7 @@ CREATE INDEX IF NOT EXISTS attachments_message_idx ON attachments(channel_id, me
 CREATE INDEX IF NOT EXISTS dispatch_queue_event_idx ON dispatch_queue(channel_id, event_seq);
 
 CREATE INDEX IF NOT EXISTS events_global_cursor_idx ON events(id);
+CREATE INDEX IF NOT EXISTS events_run_kind_idx ON events(run_id, kind);
 CREATE INDEX IF NOT EXISTS events_channel_seq_idx ON events(channel_id, seq);
 CREATE INDEX IF NOT EXISTS runs_channel_status_idx ON runs(channel_id, status);
 CREATE INDEX IF NOT EXISTS dispatch_queue_order_idx ON dispatch_queue(created_at, queue_id);

@@ -164,6 +164,8 @@ Absent requirements remain unknown; an empty array explicitly declares none. Cla
 | POST | `/bootstrap` | Atomically create `agent_templates` and #general in the supplied existing `cwd`, with explicit `primary_agent_template` from those templates. |
 | GET, PATCH | `/me` | Persistent local display name. PATCH accepts `{"display_name": "..."}`. |
 | GET, PATCH | `/workspace/settings` | Workspace preferences: the checkpoint summarizer and the configured checkpoint limits. PATCH accepts `{"checkpoint_summarizer": {"harness": "claude" \| "codex", "model": "..." \| null}}`; see [Configuration](#configuration). |
+| GET, PATCH | `/finished-work` | Workspace review inbox. PATCH accepts `{"enabled": true}` or `{"enabled": false}`; returns the full inbox state. |
+| POST | `/finished-work/{run_id}/review` | Mark an eligible terminal run reviewed (idempotent); returns the updated inbox state. |
 | POST | `/runs/{run_id}/cancel` | Cancel a run. |
 | POST | `/channels/{channel_id}/messages` | Append a human message and dispatch or queue work. |
 | POST | `/channels/{channel_id}/reply-preview` | Resolve a bounded text-only reply quote without writing an event. |
@@ -269,9 +271,30 @@ Client commands use a `type` field:
 
 A `queue` frame carries a channel's full list of pending deliveries whenever it changes. An empty list means nothing is pending. After cursor replay (or a replay-overflow `resync`), the socket sends one authoritative `queue` frame for every subscribed channel, including channels with an empty queue. On a fresh connection these follow the cursor acknowledgement. New deliveries always target a specific agent.
 
-After replay, the server sends current `channel_summary`, `agent_status`, `context`, `usage`, available `harness_limits`, `me`, and `workspace_settings` frames. These snapshots are captured before replay is sent. Live changes use the same frame types. `channel_summary`, `agent_status`, and `context` flatten their HTTP object into the frame beside `type`. A `usage` frame carries a run's token counters or grouped `totals`; a limits update includes `harness` and `limits`. An `agent` frame announces creation, configuration changes, or retirement. Global agent, usage-limit, profile, and workspace-settings updates reach every connected window. `workspace_settings` flattens the `GET /workspace/settings` object beside `type` and is published after each successful PATCH.
+After replay, the server sends current `channel_summary`, `agent_status`, `context`, `usage`, available `harness_limits`, `me`, `workspace_settings`, and `finished_work` frames. These snapshots are captured before replay is sent. Live changes use the same frame types. `channel_summary`, `agent_status`, and `context` flatten their HTTP object into the frame beside `type`. A `usage` frame carries a run's token counters or grouped `totals`; a limits update includes `harness` and `limits`. An `agent` frame announces creation, configuration changes, or retirement. Global agent, usage-limit, profile, and workspace-settings updates reach every connected window. `workspace_settings` flattens the `GET /workspace/settings` object beside `type` and is published after each successful PATCH.
 
 A deletion uses `deleted: true` in `edit_message`. Commands produce durable event frames. Errors produce an error frame. Text deltas are live only. A subscriber whose live buffer overflows receives `resync` and closes with code `1013`.
+
+## Finished work inbox
+
+`GET /finished-work` returns `{"enabled": false, "items": []}` until opted in. When enabled, `items` lists unreviewed terminal runs newest completion first, across the human's non-archived channels and DMs, one record per run:
+
+```json
+{"enabled": true, "items": [{
+  "run_id": "...", "channel_id": "...", "channel_name": "general",
+  "channel_kind": "channel", "agent_id": "...", "agent_handle": "builder",
+  "status": "completed", "ended_at": "2026-12-14T12:00:00Z",
+  "anchor_seq": 19, "has_reply": true
+}]}
+```
+
+Statuses are `completed`, `failed`, and `cancelled`. For a completed run, `anchor_seq` points at its terminal event's `final_seq` (older inline runs use their last non-commentary reply). If there is no reply, it points at the initiating human message instead and `has_reply` is false. Failures and cancellations point at their terminal status event.
+
+The queued run-status event records `inbox_trigger_seq`: an ordinary human message delivered at dispatch, or null for agent-generated turns and explicit skill invocations. A coalesced turn qualifies once if it delivered at least one ordinary human message. A later steered input does not change the run's origin. Older runs without the field qualify only if their recorded trigger is an ordinary human message, not merely because their chain began with one.
+
+The preference is saved in `workspace_settings` (missing means off); review records are keyed by human and run, independently of read cursors. Enabling includes eligible history, disabling hides the list without clearing reviews; archiving hides a conversation's runs until it is reopened. An inaccessible, nonterminal, or otherwise ineligible run cannot be marked reviewed. All routes use existing workspace authentication and membership rules. A disabled inbox rejects review actions.
+
+The authoritative `finished_work` WebSocket frame flattens the GET object beside `type`. It replaces the whole list (including empty lists) at connection/reconnection after replay, and on preference changes, reviews, terminal events and conversation metadata changes. Clients never infer review state from unread counts or replayed run events.
 
 ## Channel changes
 

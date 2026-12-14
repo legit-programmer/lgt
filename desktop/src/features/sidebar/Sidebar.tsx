@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Hash, Moon, Plus, Power, Search, Settings, Sun } from "lucide-react";
+import { Hash, Inbox, Moon, Plus, Power, Search, Settings, Sun } from "lucide-react";
 import { isRemoteConnection, isTauri, quitWorkspace } from "../../api/client";
 import type { Agent, AgentStatus, ChannelSummary } from "../../api/types";
 import { AgentAvatar, PersonAvatar } from "../../components/Avatar";
@@ -16,6 +16,7 @@ export function Sidebar() {
   const channels = useWorkspace((s) => s.channels);
   const statuses = useWorkspace((s) => s.statuses);
   const me = useWorkspace((s) => s.me);
+  const finishedWork = useWorkspace((s) => s.finishedWork);
   const view = useUi((s) => s.view);
   const openChannel = useUi((s) => s.openChannel);
   const navigate = useUi((s) => s.navigate);
@@ -58,6 +59,20 @@ export function Sidebar() {
       </button>
 
       <nav className="sidebar-scroll">
+        {finishedWork?.enabled ? (
+          <button className={`sidebar-row${view.kind === "finished-work" ? " is-active" : ""}`}
+            aria-current={view.kind === "finished-work" ? "page" : undefined}
+            onClick={() => navigate({ kind: "finished-work" })}>
+            <span className="channel-tile" aria-hidden="true"><Inbox /></span>
+            <span className="sidebar-row-text">
+              <span className="sidebar-row-top">
+                <span className="sidebar-row-name">Finished work</span>
+                <span className="fv-meta">{finishedWork.items.length}</span>
+              </span>
+              <span className="sidebar-row-line">Awaiting review</span>
+            </span>
+          </button>
+        ) : null}
         <SectionHeader label="Direct messages" count={dms.length}
           action={{ label: "New agent", onClick: () => navigate({ kind: "agent-new", returnTo: view }) }} />
         {dms.length === 0 ? (

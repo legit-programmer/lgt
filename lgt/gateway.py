@@ -124,6 +124,10 @@ class WorkspaceSettingsPatch(_StrictModel):
     checkpoint_summarizer: CheckpointSummarizerChoice
 
 
+class FinishedWorkPatch(_StrictModel):
+    enabled: bool
+
+
 class DeviceName(_StrictModel):
     name: str = Field(min_length=1, max_length=100)
 
@@ -651,6 +655,20 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     async def patch_workspace_settings(body: WorkspaceSettingsPatch):
         choice = body.checkpoint_summarizer
         return _plain(await orch.update_checkpoint_summarizer(choice.harness, choice.model))
+
+    @app.get("/finished-work")
+    async def get_finished_work():
+        return _plain(orch.finished_work())
+
+    @app.patch("/finished-work")
+    async def patch_finished_work(body: FinishedWorkPatch):
+        return _plain(orch.set_finished_work_enabled(body.enabled))
+
+    @app.post("/finished-work/{run_id}/review")
+    async def review_finished_work(run_id: str):
+        run = orch.store.get_run(run_id)
+        _require_channel(orch, run.channel_id)
+        return _plain(await orch.mark_finished_work_reviewed(run_id))
 
     @app.get("/agents")
     async def list_agents():

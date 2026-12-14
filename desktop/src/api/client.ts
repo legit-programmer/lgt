@@ -1,7 +1,7 @@
 import type {
   Artefact, Agent, AgentInput, AgentStatus, Attachment, ChannelSummary, Channel, Command, ContextStats,
   ConnectionInfo, Device, DevicePairing, Harness, HarnessModel, HarnessLimits, Member, Profile, QueueItem, Run, RunLog, SearchResults, Template,
-  UsageRow, WorkspaceEvent, ReplyQuote, ReplyRequest, SkillCatalog, SummarizerHarness, WorkspaceSettings,
+  UsageRow, WorkspaceEvent, ReplyQuote, ReplyRequest, SkillCatalog, SummarizerHarness, WorkspaceSettings, FinishedWork,
 } from "./types";
 import { isMobile } from "../lib/platform";
 
@@ -223,6 +223,9 @@ export const api = {
     post<WorkspaceEvent>(`/channels/${enc(channelId)}/skills/invoke`, input),
   me: () => get<Profile>("/me"),
   updateMe: (display_name: string) => patch<Profile>("/me", { display_name }),
+  finishedWork: () => get<FinishedWork>("/finished-work"),
+  setFinishedWork: (enabled: boolean) => patch<FinishedWork>("/finished-work", { enabled }),
+  reviewFinishedWork: (runId: string) => post<FinishedWork>(`/finished-work/${enc(runId)}/review`),
   workspaceSettings: () => get<WorkspaceSettings>("/workspace/settings"),
   setCheckpointSummarizer: (harness: SummarizerHarness, model: string | null) =>
     patch<WorkspaceSettings>("/workspace/settings", { checkpoint_summarizer: { harness, model } }),

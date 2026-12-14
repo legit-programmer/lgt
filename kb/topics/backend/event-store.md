@@ -3,7 +3,7 @@ id: 20261008-event-store
 title: Event store
 tags: [backend, storage]
 created: 2026-10-08
-updated: 2026-12-08
+updated: 2026-12-14
 related: [20261008-glossary, 20261008-dispatch-and-queue, 20261008-live-state, 20261008-attachments, 20261008-mutable-channel-cwd, 20261025-focus-mode, 20261208-message-steering]
 summary: The SQLite schema, the append-only event log and its event kinds, triggers that enforce invariants, migrations, FTS search, and the summary and usage queries.
 ---
@@ -29,10 +29,11 @@ summary: The SQLite schema, the append-only event log and its event kinds, trigg
 | `agent_sessions` | Resumable session state per agent and channel. |
 | `dispatch_queue` | Durable deliveries with a `state` and parent `task_owner_id` for delegation. |
 | `attachments` | Upload metadata and `message_seq` once sent. |
+| `finished_work_reviews` | Durable reviewed run IDs per human, independent of unread counts; added idempotently without changing historical events. |
 | `read_cursors` | The last read seq per channel and human. |
 | `harness_limits` | The latest plan-limit snapshot per harness. |
 | `human_profiles` | Display names. |
-| `workspace_settings` | JSON workspace preferences by key; today only `checkpoint_summarizer`. A missing key means the configured default applies. |
+| `workspace_settings` | JSON workspace preferences by key; including `checkpoint_summarizer` and `finished_work_enabled`. A missing key means the configured default applies. |
 | `search_fts` | An FTS5 virtual table over message and tool text, created by `_migrate`. |
 
 ## Invariants enforced in SQL
@@ -79,6 +80,7 @@ The additive `focus_mode` migration preserves the append-only log and defaults e
 - `scrollback`: pages of events with exclusive `before_seq` / `after_seq` cursors.
 - `replay`: events after a global id, for the WebSocket.
 - `channel_summary`: a channel's members, preview, unread count and active runs.
+- `finished_work`: terminal ordinary human-started runs in open member conversations, excluding reviewed IDs.
 - `usage`: token totals by agent, channel or day.
 - `search`: matches across channels, agents and messages.
 

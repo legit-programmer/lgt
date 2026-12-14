@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { AppWindow, Bookmark, Link, MonitorSmartphone, Palette, UserRound } from "lucide-react";
+import { AppWindow, Bookmark, Inbox, Link, MonitorSmartphone, Palette, UserRound } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, backendUrl, isRemoteConnection, isTauri } from "../../api/client";
 import type { Harness, SummarizerHarness } from "../../api/types";
@@ -18,6 +18,7 @@ const SECTION_LABEL: Record<SettingsSection, string> = {
   appearance: "Appearance",
   window: "Window",
   checkpoints: "Checkpoints",
+  "finished-work": "Finished work",
   devices: "Devices",
   connection: "Connection",
 };
@@ -27,6 +28,7 @@ const SECTION_ICON: Record<SettingsSection, ReactNode> = {
   appearance: <Palette />,
   window: <AppWindow />,
   checkpoints: <Bookmark />,
+  "finished-work": <Inbox />,
   devices: <MonitorSmartphone />,
   connection: <Link />,
 };
@@ -73,6 +75,7 @@ export function SettingsScreen() {
             {section === "appearance" ? <AppearanceSettings /> : null}
             {section === "window" ? <WindowSettings /> : null}
             {section === "checkpoints" ? <CheckpointSettings /> : null}
+            {section === "finished-work" ? <FinishedWorkSettings /> : null}
             {section === "devices" ? <DevicesSettings /> : null}
             {section === "connection" ? <ConnectionSettings /> : null}
           </div>
@@ -181,6 +184,51 @@ function WindowSettings() {
           : "Saved for this window. The power button next to your profile always quits and stops agents."}
       </span>
     </div>
+  );
+}
+
+function FinishedWorkSettings() {
+  const state = useWorkspace((s) => s.finishedWork);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (state) return;
+    let current = true;
+    void api.finishedWork().then((value) => {
+      if (current && !useWorkspace.getState().finishedWork) useWorkspace.setState({ finishedWork: value });
+    }, (failure) => { if (current) setError(failure instanceof ApiError && failure.status === 404
+      ? "This backend is older than the app. Quit Lgt and start it again."
+      : failure instanceof Error ? failure.message : "Could not load Finished work."); });
+    return () => { current = false; };
+  }, [state]);
+
+  const toggle = async () => {
+    if (!state) return;
+    setSaving(true);
+    setError(null);
+    try {
+      // The authoritative finished_work frame also reaches other windows and paired clients.
+      await api.setFinishedWork(!state.enabled);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not save Finished work.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="settings-row">
+        <div className="settings-row-text">
+          <span className="fv-field-label" id="settings-finished-work">Show Finished work inbox</span>
+          <span className="fv-hint">Collect finished runs you started in channels and direct messages. Review them separately from unread messages. Agent follow-ups and skill invocations are excluded.</span>
+        </div>
+        <button type="button" role="switch" className="fv-switch" aria-checked={state?.enabled ?? false}
+          aria-labelledby="settings-finished-work" disabled={!state || saving} onClick={() => void toggle()} />
+      </div>
+      <p className="fv-hint">Off by default. Turning it off hides the inbox without clearing your reviews.</p>
+      {error ? <p className="fv-error-text" role="alert">{error}</p> : null}
+    </>
   );
 }
 
