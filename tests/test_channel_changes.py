@@ -210,7 +210,9 @@ async def test_queue_frames_follow_pending_deliveries(workspace):
     assert [[(i["event_seq"], i["agent_id"]) for i in items] for items in frames] == [
         [(queued.seq, "alpha")], [],
     ]
-    assert orch.queue_snapshots({channel.channel_id}) == []
+    assert orch.queue_snapshots({channel.channel_id}) == [
+        {"type": "queue", "channel_id": channel.channel_id, "items": []},
+    ]
 
 
 # Attachments

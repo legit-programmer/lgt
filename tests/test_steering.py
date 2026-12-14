@@ -1,9 +1,17 @@
 """Steering a queued message into its recipient's running turn."""
 from __future__ import annotations
 
+import asyncio
+import json
+import socket
+from dataclasses import replace
+
 import pytest
+import uvicorn
+import websockets
 
 from lgt.context import render_delta, render_steer
+from lgt.gateway import create_app
 from lgt.models import Agent, WorkspaceError
 from lgt.orchestrator import Orchestrator
 from lgt.store import Store
@@ -80,6 +88,93 @@ async def test_steering_delivers_into_running_turn_and_is_not_resent(workspace):
     # A cold rebuild still shows the steered message in its place in history.
     cold = render_delta(store, "alpha", cid, 1, following.run.delta_end_seq, "cold")
     assert cold.index("first task") < cold.index("also check the tests") < cold.index("checked both")
+
+
+@pytest.mark.parametrize("outcome", ["completed", "cancelled"])
+@pytest.mark.parametrize("overflow", [False, True], ids=["replay", "overflow"])
+@pytest.mark.asyncio
+async def test_reconnect_snapshots_replace_offline_queue_changes(workspace, outcome, overflow):
+    orch, store, factory, cid = workspace
+    runner = await busy(orch, factory, cid)
+    # A second recipient already received the message, so cancelling the
+    # pending delivery leaves the message visible (and no longer queued).
+    queued = await orch.send_message(cid, "later", ["alpha", "gem"])
+    await eventually(lambda: len(factory.started) == 2)
+    factory.started[1].finish()
+    await eventually(lambda: store.get_run(factory.started[1].turn.run.run_id).status == "completed")
+    other = orch.create_channel("other", agent_ids=["alpha"], primary_agent_id="alpha")
+    await busy(orch, factory, other.channel_id, count=3)
+    await orch.send_message(other.channel_id, "still pending", ["alpha"])
+    [item] = orch.queue_items(cid)
+    assert item["event_seq"] == queued.seq and item["steerable"] is True
+    retained = orch.queue_items(other.channel_id)
+    assert len(retained) == 1 and retained[0]["steerable"] is True
+
+    async def handshake(ws, last_id):
+        await ws.send(json.dumps({"last_id": last_id}))
+        frames = []
+        async with asyncio.timeout(5):
+            while True:
+                frame = json.loads(await ws.recv())
+                frames.append(frame)
+                if frame["type"] == "workspace_settings":
+                    return frames
+
+    # Exercise the real gateway's handshake and durable replay, with the
+    # existing controlled, steerable runner and a scratch SQLite store.
+    server = uvicorn.Server(uvicorn.Config(create_app(orch, manage_lifespan=False),
+                                           lifespan="off", log_level="error"))
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        url = f"ws://127.0.0.1:{listener.getsockname()[1]}/ws"
+        task = asyncio.create_task(server.serve(sockets=[listener]))
+        try:
+            await eventually(lambda: server.started)
+            async with websockets.connect(url, proxy=None) as ws:
+                initial = await handshake(ws, None)
+                assert initial[0]["type"] == "cursor"
+                cursor = initial[0]["last_id"]
+                queues = {f["channel_id"]: f["items"] for f in initial if f["type"] == "queue"}
+                assert queues[cid] == [item] and queues[other.channel_id] == retained
+            await eventually(lambda: not orch.bus._subscriptions)
+
+            if outcome == "completed":
+                runner.finish()
+                await eventually(lambda: len(factory.started) == 4)
+                assert factory.started[-1].turn.delivery_seqs == (queued.seq,)
+                factory.started[-1].finish()
+                await eventually(lambda: not store.list_runs(cid, active_only=True))
+            else:
+                cancelled = await orch.cancel_delivery(cid, queued.seq)
+                assert cancelled.payload["retracted"] is False
+                runner.finish()
+                await eventually(lambda: not store.list_runs(cid, active_only=True))
+            assert orch.queue_items(cid) == []
+            assert orch.queue_items(other.channel_id) == retained
+
+            head = store.event_head()
+            channel_ids = {c.channel_id for c in store.list_channels(orch.human_id)}
+            missed = store.replay(cursor, sorted(channel_ids), orch.settings.replay_cap)
+            assert len(missed) > 1
+            if overflow:
+                orch.settings = replace(orch.settings, replay_cap=1)
+            async with websockets.connect(url, proxy=None) as ws:
+                frames = await handshake(ws, cursor)
+                if overflow:
+                    assert frames[0] == {"type": "resync", "channels": sorted(channel_ids), "last_id": head}
+                    assert not any(f["type"] == "event" for f in frames)
+                else:
+                    assert [f["event"]["id"] for f in frames[:len(missed)]] == [e.id for e in missed]
+                snapshot_frames = [f for f in frames if f["type"] == "queue"]
+                assert snapshot_frames == [
+                    {"type": "queue", "channel_id": channel_id,
+                     "items": retained if channel_id == other.channel_id else []}
+                    for channel_id in sorted(channel_ids)
+                ]
+                assert frames.index(snapshot_frames[0]) == (1 if overflow else len(missed))
+        finally:
+            server.should_exit = True
+            await asyncio.wait_for(task, 5)
 
 
 @pytest.mark.asyncio

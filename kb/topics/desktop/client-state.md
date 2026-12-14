@@ -25,7 +25,11 @@ summary: The Zustand workspace store (what it holds, how frames are applied, tim
 | `lastEventId` | Null until the server acknowledges the initial head; then the latest durable cursor used on reconnect (including zero) |
 | `toasts` | Action failures and socket `error` frames |
 
+If an older-page request fails, `loadOlder` clears loading on the current timeline, preserving live events received in flight and allowing a retry from the same oldest sequence. The failure is reported as a toast.
+
 A `cursor` frame acknowledges the initial head and refreshes any timeline loaded before subscription, closing the startup gap. Replay-overflow `resync` frames also advance the cursor.
+
+Each `queue` frame replaces that channel’s pending list, including an empty list. Reconnect snapshots cover every subscribed channel, so stale queued badges and Steer/Cancel actions clear even if the live queue update was missed.
 
 `applyFrame` is the single reducer for socket frames, and `store/workspace.test.ts` tests it. A `resync` frame reloads summaries and force-reloads every open timeline.
 
