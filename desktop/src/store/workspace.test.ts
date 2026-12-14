@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, WorkspaceEvent } from "../api/types";
+import { api } from "../api/client";
 import { useWorkspace } from "./workspace";
 
 const base = useWorkspace.getState();
@@ -66,5 +67,31 @@ describe("workspace frames", () => {
     expect(useWorkspace.getState().channels.c1.routing_mode).toBe("unassigned");
     apply({ type: "channel_summary", ...summary, primary_agent_id: "a2", ownership_version: 1, routing_mode: "primary" });
     expect(useWorkspace.getState().channels.c1).toMatchObject({ primary_agent_id: "a2", routing_mode: "primary", allow_handoff: false });
+  });
+});
+
+describe("result anchors", () => {
+  beforeEach(() => useWorkspace.setState({ ...base, timelines: {}, toasts: [] }));
+  afterEach(() => vi.restoreAllMocks());
+
+  it("pages to a result older than 50 pages", async () => {
+    const events = vi.spyOn(api, "events").mockImplementation(async (_channelId, options) => {
+      const end = (options?.before_seq ?? 5301) - 1;
+      return Array.from({ length: Math.min(100, end) }, (_, i) =>
+        event(Math.max(1, end - 99) + i, "message", { text: "fixture" }));
+    });
+    await useWorkspace.getState().loadAround("c1", 10);
+    expect(useWorkspace.getState().timelines.c1.events[10]).toBeDefined();
+    expect(events.mock.calls.length).toBeGreaterThan(50);
+  });
+
+  it("stops when history paging fails without retrying repeatedly", async () => {
+    const events = vi.spyOn(api, "events")
+      .mockResolvedValueOnce(Array.from({ length: 100 }, (_, i) => event(i + 100, "message", { text: "fixture" })))
+      .mockRejectedValue(new Error("fixture paging failure"));
+    await useWorkspace.getState().loadAround("c1", 10);
+    expect(events).toHaveBeenCalledTimes(2);
+    expect(useWorkspace.getState().timelines.c1.oldestSeq).toBe(100);
+    expect(useWorkspace.getState().toasts.at(-1)?.message).toBe("fixture paging failure");
   });
 });

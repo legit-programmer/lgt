@@ -353,11 +353,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   async loadAround(channelId, seq) {
     await get().loadTimeline(channelId);
-    // Page back until the anchor is loaded.
-    for (let guard = 0; guard < 50; guard++) {
+    // A Finished work result can be older than the previous fixed 50-page
+    // limit. Keep paging while each request makes progress, but stop on
+    // failure (loadOlder reports it) rather than issuing repeated requests.
+    for (;;) {
       const timeline = get().timelines[channelId];
       if (!timeline || timeline.oldestSeq === null || timeline.oldestSeq <= seq || !timeline.hasOlder) return;
       await get().loadOlder(channelId);
+      const oldest = get().timelines[channelId]?.oldestSeq;
+      if (oldest == null || oldest >= timeline.oldestSeq) return;
     }
   },
 

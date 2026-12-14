@@ -26,6 +26,8 @@ summary: The Zustand workspace store (what it holds, how frames are applied, tim
 | `lastEventId` | Null until the server acknowledges the initial head; then the latest durable cursor used on reconnect (including zero) |
 | `toasts` | Action failures and socket `error` frames |
 
+Result anchors from Finished work use the existing `loadAround` path, paging to the anchor without a fixed page-count limit and stopping if a page makes no progress.
+
 If an older-page request fails, `loadOlder` clears loading on the current timeline, preserving live events received in flight and allowing a retry from the same oldest sequence. The failure is reported as a toast.
 
 A `cursor` frame acknowledges the initial head and refreshes any timeline loaded before subscription, closing the startup gap. Replay-overflow `resync` frames also advance the cursor.
