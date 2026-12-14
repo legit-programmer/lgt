@@ -87,6 +87,18 @@ describe("Saved messages", () => {
     expect(target?.getAttribute("data-message-seq")).toBe("7");
   });
 
+  it("pages to a very old anchor without an arbitrary history limit", async () => {
+    const total = 5101;
+    const pages = vi.spyOn(api, "events").mockImplementation(async (_channelId, params) => {
+      const end = (params.before_seq ?? total + 1) - 1;
+      const start = Math.max(1, end - (params.limit ?? 100) + 1);
+      return Array.from({ length: end - start + 1 }, (_, i) => message(start + i, "History"));
+    });
+    await useWorkspace.getState().loadAround("room", 1);
+    expect(useWorkspace.getState().timelines.room.events[1]?.seq).toBe(1);
+    expect(pages.mock.calls.length).toBeGreaterThan(50);
+  });
+
   it("opens the run's thread and highlights a saved progress message", () => {
     const progress = message(7, "Progress message", "agent");
     const final = message(8, "Final reply", "agent");
@@ -97,5 +109,7 @@ describe("Saved messages", () => {
     expect(screen.queryByText("Progress message")).toBeNull();
     render(<ThreadPanel runId="run" ctx={ctx} anchorSeq={7} />);
     expect(screen.getByText("Progress message").closest("[data-message-seq]")?.classList.contains("is-anchor")).toBe(true);
+    expect(screen.getByRole("button", { name: "Save message #7" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reply to message #7" })).toBeNull();
   });
 });

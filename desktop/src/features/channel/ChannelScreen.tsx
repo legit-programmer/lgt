@@ -110,7 +110,7 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
 
   if (!channel) return null;
   const isDm = channel.kind === "dm";
-  const artefactsOpen = detailOpen && detailTab === "artefacts";
+  const artefactsOpen = !channel.archived_at && detailOpen && detailTab === "artefacts";
   const agent = isDm ? members[0] : undefined;
 
   return (

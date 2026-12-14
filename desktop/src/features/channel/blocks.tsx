@@ -42,10 +42,12 @@ export interface BlockContext {
   onReply: (seq: number, selection?: string) => void;
 }
 
-export function MessageContent({ message, text, ctx, collapsible }: {
+export function MessageContent({ message, text, ctx, collapsible, inThread }: {
   message: WorkspaceEvent<MessagePayload>; text: string; ctx: BlockContext;
   /** Cap a long body with a fade and Show more (the person's own messages). */
   collapsible?: boolean;
+  /** Threads have no Reply gutter; their save control sits inline. */
+  inThread?: boolean;
 }) {
   const body = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<string | null>(null);
@@ -68,12 +70,12 @@ export function MessageContent({ message, text, ctx, collapsible }: {
         <FileText /> Open {message.payload.artefact.name}
       </button> : null}
       <div className={`fv-reply-actions${selection ? " has-selection" : ""}`}>
-        {!ctx.archived ? <button className="fv-btn fv-btn--ghost fv-btn--sm" aria-label={`Reply to message #${message.seq}`}
+        {!ctx.archived && !inThread ? <button className="fv-btn fv-btn--ghost fv-btn--sm" aria-label={`Reply to message #${message.seq}`}
           onClick={() => ctx.onReply(message.seq)}><Reply /> Reply</button> : null}
         {(message.author_kind === "human" || message.author_kind === "agent") ? (
           <SaveMessageButton channelId={message.channel_id} seq={message.seq} />
         ) : null}
-        {selection && !ctx.archived ? (
+        {selection && !ctx.archived && !inThread ? (
           <button className="fv-btn fv-btn--ghost fv-btn--sm" aria-label={`Reply to selected text in message #${message.seq}`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => ctx.onReply(message.seq, selection)}><Reply /> Quote</button>

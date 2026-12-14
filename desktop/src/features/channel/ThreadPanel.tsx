@@ -96,7 +96,7 @@ export function ThreadPanel({ runId, ctx, anchorSeq }: { runId: string; ctx: Blo
                 <span className="fv-meta">{clockTime(item.event.ts)}</span>
               </div>
               <div className="fv-msg-body">
-                <MessageContent message={item.event} text={item.event.payload.text} ctx={ctx} />
+                <MessageContent message={item.event} text={item.event.payload.text} ctx={ctx} inThread />
               </div>
             </div>
           ) : (
