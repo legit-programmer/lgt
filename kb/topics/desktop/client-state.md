@@ -3,7 +3,7 @@ id: 20261008-client-state
 title: Client state and socket
 tags: [desktop, api]
 created: 2026-10-08
-updated: 2026-11-28
+updated: 2026-12-14
 related: [20261008-websocket-protocol, 20261008-timeline-model, 20261008-http-actions-ws-state, 20261008-desktop-architecture]
 summary: The Zustand workspace store (what it holds, how frames are applied, timeline paging), the socket's reconnect and resync logic, and the UI store with hash routing.
 ---
@@ -26,6 +26,8 @@ summary: The Zustand workspace store (what it holds, how frames are applied, tim
 | `toasts` | Action failures and socket `error` frames |
 
 A `cursor` frame acknowledges the initial head and refreshes any timeline loaded before subscription, closing the startup gap. Replay-overflow `resync` frames also advance the cursor.
+
+Each `queue` frame replaces that channel’s pending list, including an empty list. Reconnect snapshots cover every subscribed channel, so stale queued badges and Steer/Cancel actions clear even if the live queue update was missed.
 
 `applyFrame` is the single reducer for socket frames, and `store/workspace.test.ts` tests it. A `resync` frame reloads summaries and force-reloads every open timeline.
 

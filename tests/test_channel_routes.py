@@ -147,10 +147,15 @@ def test_websocket_cancel_delivery_and_queue_snapshot(routes):
     queued = client.post(f"/channels/{cid}/messages", json={"text": "later", "mentions": ["alpha"]}).json()
     with client.websocket_connect("/ws") as socket:
         socket.send_json({"last_id": queued["id"]})
-        snapshot = socket.receive_json()
-        while snapshot["type"] != "queue":
-            snapshot = socket.receive_json()
-        assert snapshot["type"] == "queue" and snapshot["items"][0]["event_seq"] == queued["seq"]
+        snapshots = []
+        while True:
+            frame = socket.receive_json()
+            if frame["type"] == "queue":
+                snapshots.append(frame)
+            if frame["type"] == "workspace_settings":
+                break
+        [snapshot] = [f for f in snapshots if f["channel_id"] == cid]
+        assert snapshot["items"][0]["event_seq"] == queued["seq"]
         socket.send_json({"type": "cancel_delivery", "channel_id": cid, "target_seq": queued["seq"],
                           "agent_ids": ["alpha"]})
         frames = []

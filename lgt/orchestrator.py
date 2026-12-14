@@ -1098,12 +1098,12 @@ class Orchestrator:
         ]
 
     def queue_snapshots(self, channel_ids: set[str]) -> list[dict[str, Any]]:
-        snapshots = []
-        for channel_id in sorted(channel_ids):
-            items = self.queue_items(channel_id)
-            if items:
-                snapshots.append({"type": "queue", "channel_id": channel_id, "items": items})
-        return snapshots
+        # A reconnect may have missed the live frame that emptied a queue.
+        # Send every channel's authoritative list, including empty ones.
+        return [
+            {"type": "queue", "channel_id": channel_id, "items": self.queue_items(channel_id)}
+            for channel_id in sorted(channel_ids)
+        ]
 
     def _publish_queue(self, channel_id: str) -> None:
         items = self.queue_items(channel_id)
