@@ -258,16 +258,22 @@ def render_turn(
              "allow_handoff": channel.allow_handoff,
              **store.routing_state(channel.channel_id), "agents": roster}
     edits: dict[int, dict] = {}
+    # A resumed session can already have seen a queued message as background
+    # during a different task's turn. Its delivery, not the history cursor,
+    # makes it an assignment now. Keep resets and cold rebuild bounds intact.
+    assignment_start_seq = 1 if plan.mode == "resume" else plan.start_seq
     for event in store.events(channel.channel_id, to_seq=end_seq):
         if event.kind == "message_edit":
             edits.setdefault(event.payload["target_seq"], {}).update(event.payload)
+        elif event.kind == "context_reset":
+            assignment_start_seq = max(assignment_start_seq, event.seq + 1)
     state["assigned_messages"] = [
         {"seq": seq, "author_id": message.author_id,
          "text": edits.get(seq, {}).get("text", message.payload.get("text", "")),
          **({"reply": message.payload["reply"]} if message.payload.get("reply") else {}),
          "transfer": message.payload.get("transfer"),
          "transfers": message.payload.get("transfers", [])}
-        for seq in delivery_seqs if seq >= plan.start_seq and not edits.get(seq, {}).get("deleted")
+        for seq in delivery_seqs if assignment_start_seq <= seq <= end_seq and not edits.get(seq, {}).get("deleted")
         for message in [store.get_event(channel.channel_id, seq)]
     ]
     instructions = (
