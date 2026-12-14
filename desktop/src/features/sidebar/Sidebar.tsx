@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Hash, Moon, Plus, Power, Search, Settings, Sun } from "lucide-react";
+import { Bookmark, Hash, Moon, Plus, Power, Search, Settings, Sun } from "lucide-react";
 import { isRemoteConnection, isTauri, quitWorkspace } from "../../api/client";
 import type { Agent, AgentStatus, ChannelSummary } from "../../api/types";
 import { AgentAvatar, PersonAvatar } from "../../components/Avatar";
@@ -58,6 +58,12 @@ export function Sidebar() {
       </button>
 
       <nav className="sidebar-scroll">
+        <button className={`sidebar-row${view.kind === "saved" ? " is-active" : ""}`}
+          aria-current={view.kind === "saved" ? "page" : undefined} onClick={() => navigate({ kind: "saved" })}>
+          <span className="channel-tile"><Bookmark /></span>
+          <span className="sidebar-row-name">Saved</span>
+        </button>
+
         <SectionHeader label="Direct messages" count={dms.length}
           action={{ label: "New agent", onClick: () => navigate({ kind: "agent-new", returnTo: view }) }} />
         {dms.length === 0 ? (

@@ -98,6 +98,7 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
   const ctx = useMemo<BlockContext>(() => ({
     channelId,
     isDm: channel?.kind === "dm",
+    archived: !!channel?.archived_at,
     cwd: channel?.cwd ?? "",
     agents: agentsById,
     memberIds: new Set(members.map((a) => a.agent_id)),
@@ -105,7 +106,7 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
     displayName: me?.display_name ?? "You",
     runs,
     onReply,
-  }), [channelId, channel?.kind, channel?.cwd, agentsById, members, me?.display_name, runs, onReply]);
+  }), [channelId, channel?.kind, channel?.archived_at, channel?.cwd, agentsById, members, me?.display_name, runs, onReply]);
 
   if (!channel) return null;
   const isDm = channel.kind === "dm";
@@ -116,7 +117,10 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
     <div ref={screen} className={`channel-screen${artefactsOpen ? " channel-screen--artefacts" : ""}`}
       style={artefactsOpen ? { "--artefacts-share": artefactsShare } as CSSProperties : undefined}>
       <section ref={pane} className="fv-pane-glass conversation" aria-label={isDm ? `Direct messages with ${agent?.handle}` : `#${channel.name}`}>
-        {isDm && agent ? <DmHeader channel={channel} agent={agent} /> : <ChannelHeader channel={channel} members={members} />}
+        {channel.archived_at ? <TopBarSlot target="title">
+          <h1 className="topbar-heading">{isDm ? channel.name : `#${channel.name}`}</h1>
+          <span className="fv-meta">Archived</span>
+        </TopBarSlot> : isDm && agent ? <DmHeader channel={channel} agent={agent} /> : <ChannelHeader channel={channel} members={members} />}
         <Timeline
           channelId={channelId}
           ctx={ctx}
@@ -124,7 +128,7 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
           empty={<EmptyChannel channel={channel} members={members} />}
         />
         <div ref={composerArea} className="conversation-composer">
-          {!isDm && channel.routing_mode === "unassigned" ? (
+          {channel.archived_at ? <p className="fv-meta">Archived conversation · read only</p> : !isDm && channel.routing_mode === "unassigned" ? (
             <PrimaryRequired channel={channel} members={members} />
           ) : (
             <Composer
@@ -142,8 +146,8 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
         </div>
       </section>
       {!detailOpen ? null : detailTab === "thread" ? (
-        threadRunId ? <ThreadPanel key={threadRunId} runId={threadRunId} ctx={ctx} /> : null
-      ) : !isDm || detailTab === "artefacts" ? (
+        threadRunId ? <ThreadPanel key={threadRunId} runId={threadRunId} ctx={ctx} anchorSeq={anchorSeq} /> : null
+      ) : !channel.archived_at && (!isDm || detailTab === "artefacts") ? (
         <>
           {artefactsOpen ? <PaneDivider container={screen} /> : null}
           <DetailPanel channel={channel} members={members} />

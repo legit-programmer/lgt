@@ -478,6 +478,19 @@ export interface Artefact {
   revision: string;
 }
 
+export interface SavedMessage {
+  channel_id: string;
+  seq: number;
+  saved_at: string;
+  channel_name: string;
+  channel_kind: "channel" | "dm";
+  archived_at: string | null;
+  author_kind: "human" | "agent";
+  author_id: string;
+  author_name: string;
+  text_excerpt: string;
+}
+
 export type ServerFrame =
   | { type: "artefact_open"; channel_id: string; artefact: Artefact & { cwd: string } }
   | { type: "event"; event: WorkspaceEvent }
@@ -491,6 +504,7 @@ export type ServerFrame =
       channel_id?: string; harness?: string } & Partial<TokenCounters>)
   | { type: "harness_limits"; harness: string; limits: HarnessLimits | null }
   | ({ type: "me" } & Profile)
+  | { type: "saved_messages"; items: SavedMessage[] }
   | ({ type: "workspace_settings" } & WorkspaceSettings)
   | ({ type: "agent" } & Agent)
   | { type: "cursor"; last_id: number }

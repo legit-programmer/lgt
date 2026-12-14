@@ -24,12 +24,14 @@ import { reportError, useWorkspace, type RunInfo } from "../../store/workspace";
 import { replySelection } from "../../lib/reply-selection";
 import { ReplyQuoteView } from "./ReplyQuote";
 import { SkillRecovery } from "./SkillRecovery";
+import { SaveMessageButton } from "../saved/SaveMessageButton";
 import { ToolImages } from "./ToolImages";
 
 export interface BlockContext {
   channelId: string;
   /** DMs have no detail panel, so run links are channel-only. */
   isDm: boolean;
+  archived?: boolean;
   /** The channel's working directory; tool rows show paths relative to it. */
   cwd: string;
   agents: Record<string, Agent>;
@@ -53,7 +55,7 @@ export function MessageContent({ message, text, ctx, collapsible }: {
     return () => document.removeEventListener("selectionchange", update);
   }, []);
   return (
-    <div className="fv-reply-message" data-seq={message.seq}>
+    <div className="fv-reply-message" data-seq={message.seq} data-message-seq={message.seq}>
       {message.payload.reply ? <ReplyQuoteView quote={message.payload.reply} displayName={ctx.displayName} /> : null}
       <div ref={body} className="fv-message-text">
         {collapsible
@@ -66,9 +68,12 @@ export function MessageContent({ message, text, ctx, collapsible }: {
         <FileText /> Open {message.payload.artefact.name}
       </button> : null}
       <div className={`fv-reply-actions${selection ? " has-selection" : ""}`}>
-        <button className="fv-btn fv-btn--ghost fv-btn--sm" aria-label={`Reply to message #${message.seq}`}
-          onClick={() => ctx.onReply(message.seq)}><Reply /> Reply</button>
-        {selection ? (
+        {!ctx.archived ? <button className="fv-btn fv-btn--ghost fv-btn--sm" aria-label={`Reply to message #${message.seq}`}
+          onClick={() => ctx.onReply(message.seq)}><Reply /> Reply</button> : null}
+        {(message.author_kind === "human" || message.author_kind === "agent") ? (
+          <SaveMessageButton channelId={message.channel_id} seq={message.seq} />
+        ) : null}
+        {selection && !ctx.archived ? (
           <button className="fv-btn fv-btn--ghost fv-btn--sm" aria-label={`Reply to selected text in message #${message.seq}`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => ctx.onReply(message.seq, selection)}><Reply /> Quote</button>

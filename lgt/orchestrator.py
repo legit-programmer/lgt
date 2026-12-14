@@ -209,6 +209,7 @@ class Orchestrator:
         self._refresh_subscriptions()
         self._publish_summary(saved.dm_channel_id)
         self.bus.publish({"type": "agent", **asdict(saved)})
+        self._publish_saved_messages()
         self._publish_agent_statuses()
 
     def _ensure_dm(self, agent: Agent) -> None:
@@ -347,6 +348,7 @@ class Orchestrator:
 
     def _refresh_subscriptions(self) -> None:
         self.bus.update_channels({c.channel_id for c in self.store.list_channels(self.human_id)})
+        self._publish_saved_messages()
 
     def _assert_channel(self, channel_id: str) -> Channel:
         channel = self.store.get_channel(channel_id)
@@ -395,6 +397,8 @@ class Orchestrator:
 
     def _publish(self, event: Event) -> None:
         self.bus.publish({"type": "event", "event": event.to_dict()})
+        if event.kind in {"message_edit", "channel_changed"}:
+            self._publish_saved_messages()
         self._publish_summary(event.channel_id)
         self._publish_agent_statuses()
         if event.kind in {"context_reset", "context_checkpoint", "cwd_changed", "message_edit"}:
@@ -531,8 +535,22 @@ class Orchestrator:
             if limits:
                 frames.append({"type": "harness_limits", "harness": harness["harness"], "limits": limits})
         frames.append({"type": "me", **self.store.get_human_profile(self.human_id)})
+        frames.append({"type": "saved_messages"})
         frames.append({"type": "workspace_settings", **self.workspace_settings()})
         return frames
+
+    def _publish_saved_messages(self) -> None:
+        # The gateway resolves the list at socket send time, so a queued
+        # notification cannot contain a stale excerpt or membership.
+        self.bus.publish({"type": "saved_messages"})
+
+    async def set_message_saved(self, channel_id: str, seq: int, saved: bool) -> None:
+        def change() -> None:
+            self.store.set_message_saved(self.human_id, channel_id, seq, saved)
+            self._publish_saved_messages()
+        # Readable archived conversations can be bookmarked too. The store
+        # rechecks current human membership and target visibility here.
+        await self._call(channel_id, change)
 
     async def mark_read(self, channel_id: str, seq: int) -> dict[str, Any]:
         def mark() -> dict[str, Any]:
@@ -621,6 +639,7 @@ class Orchestrator:
         self.store.set_human_profile(self.human_id, display_name)
         profile = self.store.get_human_profile(self.human_id)
         self.bus.publish({"type": "me", **profile})
+        self._publish_saved_messages()
         return profile
 
     def checkpoint_summarizer(self) -> dict[str, Any]:

@@ -168,6 +168,8 @@ Absent requirements remain unknown; an empty array explicitly declares none. Cla
 | POST | `/channels/{channel_id}/messages` | Append a human message and dispatch or queue work. |
 | POST | `/channels/{channel_id}/reply-preview` | Resolve a bounded text-only reply quote without writing an event. |
 | PATCH | `/channels/{channel_id}/messages/{seq}` | Append an edit or deletion event. |
+| GET | `/saved-messages` | The workspace owner's current saved messages across accessible conversations. |
+| PUT, DELETE | `/channels/{channel_id}/messages/{seq}/saved` | Save or unsave the original message, idempotently. |
 | DELETE | `/channels/{channel_id}/members/{agent_id}` | Remove an agent, cancel its pending deliveries and active runs in the channel. |
 | PUT | `/channels/{channel_id}/cwd` | Move the channel to an existing absolute directory, or `{"cwd": null}` for its managed directory. |
 | GET | `/channels/{channel_id}/queue` | Pending deliveries: messages awaiting an available agent. |
@@ -225,6 +227,33 @@ Context reports `mode`, `start_seq`, `messages_in_context`, `context_tokens`, `m
 
 Run token counters are `tokens_in`, `tokens_out`, `tokens_cached_in`, `tokens_cache_creation`, `tokens_reasoning`, and `tokens_total`. `cost_usd` is absent from API responses. `/usage` returns rows with the group key (`agent`, `channel`, or `day`), `run_count`, and those token totals. Plan-limit snapshots are stored independently per harness.
 
+## Saved messages
+
+`GET /saved-messages` returns a newest-save-first array:
+
+```json
+[
+  {
+    "channel_id": "…", "seq": 12, "saved_at": "2026-12-14T12:00:00Z",
+    "channel_name": "general", "channel_kind": "channel", "archived_at": null,
+    "author_kind": "agent", "author_id": "…", "author_name": "builder",
+    "text_excerpt": "Current message text (up to 240 characters)"
+  }
+]
+```
+
+`PUT /channels/{id}/messages/{seq}/saved` saves a human or agent message, and
+`DELETE` of the same route removes its save. Both return 204 with no body.
+Repeated saves keep the original save time and repeated unsaves are no-ops.
+Missing or deleted messages and non-message events cannot be saved (404).
+Membership is required for either operation, including archived conversations.
+All authenticated devices share the same owner list; it persists across daemon
+restarts. Only references are stored. The list resolves the current message text
+and channel membership on each read; deleted or inaccessible messages are omitted.
+Saving/unsaving does not append conversation events, dispatch agents, or modify
+their context. The Saved screen navigates to the original channel and sequence
+(including a run's thread); archived history opens read-only without unarchiving.
+
 ## WebSocket frames
 
 The socket path is `/ws`. In daemon mode the first client frame contains a cursor and launch or device token:
@@ -269,7 +298,7 @@ Client commands use a `type` field:
 
 A `queue` frame carries a channel's full list of pending deliveries whenever it changes. An empty list means nothing is pending. After cursor replay (or a replay-overflow `resync`), the socket sends one authoritative `queue` frame for every subscribed channel, including channels with an empty queue. On a fresh connection these follow the cursor acknowledgement. New deliveries always target a specific agent.
 
-After replay, the server sends current `channel_summary`, `agent_status`, `context`, `usage`, available `harness_limits`, `me`, and `workspace_settings` frames. These snapshots are captured before replay is sent. Live changes use the same frame types. `channel_summary`, `agent_status`, and `context` flatten their HTTP object into the frame beside `type`. A `usage` frame carries a run's token counters or grouped `totals`; a limits update includes `harness` and `limits`. An `agent` frame announces creation, configuration changes, or retirement. Global agent, usage-limit, profile, and workspace-settings updates reach every connected window. `workspace_settings` flattens the `GET /workspace/settings` object beside `type` and is published after each successful PATCH.
+After replay, the server sends current `channel_summary`, `agent_status`, `context`, `usage`, available `harness_limits`, `me`, and `workspace_settings` frames. These snapshots are captured before replay is sent. Live changes use the same frame types. `channel_summary`, `agent_status`, and `context` flatten their HTTP object into the frame beside `type`. A `usage` frame carries a run's token counters or grouped `totals`; a limits update includes `harness` and `limits`. An `agent` frame announces creation, configuration changes, or retirement. Global agent, usage-limit, profile, and workspace-settings updates reach every connected window. A `{"type":"saved_messages","items":[...]}` frame after replay and after bookmark, edit/deletion, or metadata changes replaces the owner’s complete Saved list; it is resolved at socket send time, including an empty list. `workspace_settings` flattens the `GET /workspace/settings` object beside `type` and is published after each successful PATCH.
 
 A deletion uses `deleted: true` in `edit_message`. Commands produce durable event frames. Errors produce an error frame. Text deltas are live only. A subscriber whose live buffer overflows receives `resync` and closes with code `1013`.
 

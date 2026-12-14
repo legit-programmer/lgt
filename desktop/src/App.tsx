@@ -15,6 +15,7 @@ import { Toasts } from "./components/Toasts";
 import { TopBar } from "./components/TopBar";
 import { StartupOverlay } from "./components/StartupOverlay";
 import { ConnectionDialog } from "./features/settings/ConnectionDialog";
+import { SavedScreen } from "./features/saved/SavedScreen";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
 import { ScanOverlay } from "./components/ScanOverlay";
 import { PathPromptHost } from "./components/PathPrompt";
@@ -186,7 +187,7 @@ function Workspace() {
   useEffect(() => {
     if (view.kind !== "channel") return;
     const channel = channels[view.channelId];
-    if (!channel || channel.archived_at) navigate({ kind: "home" }, { replace: true });
+    if (!channel || (channel.archived_at && view.anchorSeq === undefined)) navigate({ kind: "home" }, { replace: true });
   }, [view, channels, navigate]);
 
   useEffect(() => {
@@ -225,6 +226,7 @@ function Workspace() {
         {view.kind === "agent-edit" ? <AgentForm key={view.agentId} agentId={view.agentId} /> : null}
         {view.kind === "onboarding" ? <Onboarding /> : null}
         {view.kind === "settings" ? <SettingsScreen /> : null}
+        {view.kind === "saved" ? <SavedScreen /> : null}
       </main>
       <CommandPalette />
       <NewChannelDialog />

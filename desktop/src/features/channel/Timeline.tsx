@@ -2,6 +2,7 @@ import { ArrowDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
 import { buildTimeline, sortedEvents, type Block } from "../../lib/timeline";
+import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import {
   Divider, HumanMessage, Notice, RoutingNotice, RunEnd, RunSegment, type BlockContext,
@@ -53,16 +54,30 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
     setAwayAt(null);
   }, [channelId]);
 
-  // Jump to a search anchor once it is loaded.
+  // Prefer the actual message inside a run segment rather than the segment
+  // header, whose seq may also be the first message's seq. Progress messages
+  // folded out of the timeline are anchored in the original run's thread.
+  const anchored = useRef<{ seq: number; target: Element | string } | null>(null);
   useEffect(() => {
-    if (anchorSeq === undefined) return;
-    const target = content.current?.querySelector(`[data-seq="${anchorSeq}"]`);
+    if (anchorSeq === undefined) { anchored.current = null; return; }
+    if (timeline?.loading) return;
+    const event = timeline?.events[anchorSeq];
+    const selector = event?.kind === "message" ? "[data-message-seq" : "[data-seq";
+    const target = content.current?.querySelector(`${selector}="${anchorSeq}"]`);
     if (target) {
+      if (anchored.current?.seq === anchorSeq && anchored.current.target === target) return;
+      anchored.current = { seq: anchorSeq, target };
+      pinned.current = false;
       target.scrollIntoView({ block: "center" });
       target.classList.add("is-anchor");
       window.setTimeout(() => target.classList.remove("is-anchor"), 2000);
+    } else if (event?.kind === "message" && event.run_id
+               && blocks.some((block) => block.type === "run" && block.thread?.runId === event.run_id)) {
+      if (anchored.current?.seq === anchorSeq && anchored.current.target === event.run_id) return;
+      anchored.current = { seq: anchorSeq, target: event.run_id };
+      useUi.getState().openThread(event.run_id);
     }
-  }, [anchorSeq, blocks.length]);
+  }, [anchorSeq, timeline, blocks]);
 
   // Advance the server read cursor while the newest message is in view.
   useEffect(() => {

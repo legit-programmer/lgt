@@ -17,7 +17,7 @@ const NEAR_BOTTOM = 60;
  * tool calls the channel folds away, in log order, with the live stream at the end.
  * The final reply stays in the channel only.
  */
-export function ThreadPanel({ runId, ctx }: { runId: string; ctx: BlockContext }) {
+export function ThreadPanel({ runId, ctx, anchorSeq }: { runId: string; ctx: BlockContext; anchorSeq?: number }) {
   const timeline = useWorkspace((s) => s.timelines[ctx.channelId]);
   const partial = useWorkspace((s) => s.partials[runId]?.text);
   const closeThread = useUi((s) => s.closeThread);
@@ -34,18 +34,29 @@ export function ThreadPanel({ runId, ctx }: { runId: string; ctx: BlockContext }
   // Follow the stream while the reader is at the bottom; leave them be once they scroll up.
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
+  const pinned = useRef(anchorSeq === undefined);
+  const anchored = useRef<Element | null>(null);
   useLayoutEffect(() => {
     const element = scroller.current;
     const inner = content.current;
     if (!element || !inner) return;
-    element.scrollTop = element.scrollHeight;
+    if (pinned.current) element.scrollTop = element.scrollHeight;
     const observer = new ResizeObserver(() => {
       if (pinned.current) element.scrollTop = element.scrollHeight;
     });
     observer.observe(inner);
     return () => observer.disconnect();
   }, []);
+  useLayoutEffect(() => {
+    if (anchorSeq === undefined) return;
+    const target = content.current?.querySelector(`[data-message-seq="${anchorSeq}"]`);
+    if (!target || target === anchored.current) return;
+    anchored.current = target;
+    pinned.current = false;
+    target.scrollIntoView({ block: "center" });
+    target.classList.add("is-anchor");
+    window.setTimeout(() => target.classList.remove("is-anchor"), 2000);
+  }, [anchorSeq, thread]);
   const onScroll = () => {
     const element = scroller.current;
     if (element) pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM;

@@ -1016,6 +1016,22 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
         event = await orch.invoke_skill(channel_id, **body.model_dump())
         return _event_payload(event, orch.store)
 
+    @app.get("/saved-messages")
+    async def list_saved_messages():
+        return JSONResponse(orch.store.saved_messages(orch.human_id), headers={"Cache-Control": "no-store"})
+
+    @app.put("/channels/{channel_id}/messages/{seq}/saved", status_code=204)
+    async def save_message(channel_id: str, seq: int):
+        _require_channel(orch, channel_id)
+        await orch.set_message_saved(channel_id, seq, True)
+        return Response(status_code=204)
+
+    @app.delete("/channels/{channel_id}/messages/{seq}/saved", status_code=204)
+    async def unsave_message(channel_id: str, seq: int):
+        _require_channel(orch, channel_id)
+        await orch.set_message_saved(channel_id, seq, False)
+        return Response(status_code=204)
+
     @app.post("/channels/{channel_id}/messages", status_code=201)
     async def send_message(channel_id: str, body: SendMessageBody):
         _require_channel(orch, channel_id)
@@ -1084,6 +1100,8 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
             if revoked is not None and revoked.is_set():
                 await websocket.close(code=1008, reason="Device credential revoked.")
                 raise WebSocketDisconnect(code=1008)
+            if isinstance(frame, Mapping) and frame.get("type") == "saved_messages":
+                frame = {"type": "saved_messages", "items": orch.store.saved_messages(orch.human_id)}
             await websocket.send_json(frame)
 
         try:

@@ -17,6 +17,7 @@ summary: The Zustand workspace store (what it holds, how frames are applied, tim
 | Field | Source |
 | --- | --- |
 | `agents`, `channels`, `statuses`, `me` | `boot()` over HTTP, then the `agent`, `channel_summary`, `agent_status` and `me` frames |
+| `savedMessages` | Complete `saved_messages` snapshot/updates; clear on disconnect or resync, never mutate optimistically |
 | `workspaceSettings` | The `workspace_settings` snapshot frame; the Settings screen fetches `GET /workspace/settings` only if it hasn't arrived (a 404 means the backend predates it and needs a restart) |
 | `timelines[channelId]` | `{events by seq, oldestSeq, hasOlder, loading}`. Filled by `loadTimeline` (latest 100), `loadOlder` (`before_seq`) and `loadAround(seq)`, then by `event` frames for loaded channels only. |
 | `partials[runId]` | `delta` and `partial_snapshot` frames. Cleared by the run's `message` event or its terminal `run_status`. |
@@ -43,7 +44,7 @@ Each `queue` frame replaces that channel’s pending list, including an empty li
 
 ## UI store (`desktop/src/store/ui.ts`)
 
-- `view`: `home`, `channel` (with an optional `anchorSeq`), `agent-new`, `agent-edit`, `onboarding` or `settings` (with an optional `section`). It is synced to the URL hash: `#/c/<id>`, `#/agents/new`, `#/agents/<id>`, `#/onboarding`, `#/settings[/<section>]`.
+- `view`: `home`, `channel` (with an optional `anchorSeq`), `agent-new`, `agent-edit`, `onboarding`, `saved`, or `settings` (with an optional `section`). It is synced to the URL hash: `#/c/<id>`, `#/agents/new`, `#/agents/<id>`, `#/onboarding`, `#/saved`, `#/settings[/<section>]`.
 - The detail panel tab, the run filter and the selected run; the palette and new-channel dialog flags.
 - The theme (`lgt.theme`) and sidebar visibility (`lgt.sidebar`), both stored in `localStorage`. They are per-window display preferences, not workspace state.
 - View history (`history`, `historyIndex`, `back()`, `forward()`) for the top bar's arrows and Alt+←/→. Automatic redirects pass `{ replace: true }`, so Back never lands on an empty view.

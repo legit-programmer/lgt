@@ -1087,6 +1087,76 @@ class Store:
         row = self.conn.execute("SELECT display_name FROM human_profiles WHERE human_id = ?", (human_id,)).fetchone()
         return {"human_id": human_id, "display_name": row["display_name"] if row else "You"}
 
+    def _message_deleted(self, channel_id: str, seq: int) -> bool:
+        # Edits are patches: a text-only edit does not undo a prior deletion.
+        row = self.conn.execute(
+            """SELECT json_extract(payload, '$.deleted') FROM events
+               WHERE channel_id = ? AND kind = 'message_edit'
+                 AND json_extract(payload, '$.target_seq') = ?
+                 AND json_type(payload, '$.deleted') IS NOT NULL
+               ORDER BY seq DESC LIMIT 1""",
+            (channel_id, seq),
+        ).fetchone()
+        return bool(row and row[0])
+
+    def set_message_saved(self, human_id: str, channel_id: str, seq: int, saved: bool) -> None:
+        """Idempotently change an owner bookmark, without changing the event log."""
+        with self.transaction():
+            if not self.conn.execute(
+                """SELECT 1 FROM channel_members WHERE channel_id = ?
+                   AND member_kind = 'human' AND member_id = ?""", (channel_id, human_id),
+            ).fetchone():
+                raise KeyError(channel_id)
+            if saved:
+                event = self.get_event(channel_id, seq)
+                if (event.kind != "message" or event.author_kind not in {"human", "agent"}
+                        or self._message_deleted(channel_id, seq)):
+                    raise KeyError((channel_id, seq))
+                self.conn.execute(
+                    """INSERT INTO saved_messages(human_id, channel_id, message_seq, saved_at)
+                       VALUES (?, ?, ?, ?) ON CONFLICT(human_id, channel_id, message_seq) DO NOTHING""",
+                    (human_id, channel_id, seq, utc_now()),
+                )
+            else:
+                self.conn.execute(
+                    "DELETE FROM saved_messages WHERE human_id = ? AND channel_id = ? AND message_seq = ?",
+                    (human_id, channel_id, seq),
+                )
+
+    def saved_messages(self, human_id: str) -> list[dict[str, Any]]:
+        """Resolve current text and access at read time, not from a cached excerpt."""
+        rows = self.conn.execute(
+            """SELECT s.channel_id, s.message_seq AS seq, s.saved_at, c.name AS channel_name,
+                      c.kind AS channel_kind, c.archived_at, e.author_kind, e.author_id,
+                      CASE WHEN e.author_kind = 'agent'
+                           THEN COALESCE(a.handle, json_extract(e.payload, '$.author_handle'), e.author_id)
+                           ELSE COALESCE(h.display_name, 'You') END AS author_name,
+                      substr(COALESCE(
+                          (SELECT json_extract(edit.payload, '$.text') FROM events AS edit
+                           WHERE edit.channel_id = e.channel_id AND edit.kind = 'message_edit'
+                             AND json_extract(edit.payload, '$.target_seq') = e.seq
+                             AND json_type(edit.payload, '$.text') IS NOT NULL
+                           ORDER BY edit.seq DESC LIMIT 1),
+                          json_extract(e.payload, '$.text'), ''), 1, 240) AS text_excerpt
+               FROM saved_messages AS s
+               JOIN channel_members AS m ON m.channel_id = s.channel_id
+                   AND m.member_kind = 'human' AND m.member_id = s.human_id
+               JOIN channels AS c ON c.channel_id = s.channel_id
+               JOIN events AS e ON e.channel_id = s.channel_id AND e.seq = s.message_seq
+               LEFT JOIN agents AS a ON e.author_kind = 'agent' AND a.agent_id = e.author_id
+               LEFT JOIN human_profiles AS h ON e.author_kind = 'human' AND h.human_id = e.author_id
+               WHERE s.human_id = ? AND e.kind = 'message' AND e.author_kind IN ('human', 'agent')
+                 AND NOT COALESCE(
+                     (SELECT json_extract(edit.payload, '$.deleted') FROM events AS edit
+                      WHERE edit.channel_id = e.channel_id AND edit.kind = 'message_edit'
+                        AND json_extract(edit.payload, '$.target_seq') = e.seq
+                        AND json_type(edit.payload, '$.deleted') IS NOT NULL
+                      ORDER BY edit.seq DESC LIMIT 1), 0)
+               ORDER BY s.saved_at DESC, e.id DESC""",
+            (human_id,),
+        )
+        return [dict(row) for row in rows]
+
     def get_workspace_setting(self, key: str) -> Any:
         """Return a stored workspace preference, or None while the configured default applies."""
         row = self.conn.execute("SELECT value FROM workspace_settings WHERE key = ?", (key,)).fetchone()

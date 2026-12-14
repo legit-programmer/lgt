@@ -10,6 +10,8 @@ Message replies are implemented through optional `reply_to_seq`/`reply_selection
 
 Skill discovery and invocation are implemented for Codex and Claude through `GET /channels/{id}/skills` and `POST …/skills/invoke`. The server owns source identity, eligible executors, primary defaults, declared tool checks and queued revalidation. The desktop offers explicit backend/agent choices and permission-failure recovery. Gemini/custom skill discovery remains an adapter extension. See [Skill discovery and invocation](../kb/topics/backend/skill-invocation.md).
 
+Saved messages are implemented with durable owner-scoped references and a server-resolved, authorized `saved_messages` snapshot. The desktop uses message actions and a Saved list with exact channel/thread anchors; no conversation event is appended. See [Saved messages](../docs/backend-reference.md#saved-messages).
+
 ## Open: found while building the desktop app
 
 Inline agent transfers are implemented through `<@agent_id:handoff>` and `<@agent_id:delegation>` in completed agent messages. The backend owns dispatch and ownership; the desktop renders known targets as `@handle`. See [agent transfers](../docs/backend-reference.md#channel-changes).

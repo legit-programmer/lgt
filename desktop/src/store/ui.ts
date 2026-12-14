@@ -3,6 +3,7 @@ import { applyWindowGlass } from "../lib/windowGlass";
 
 export type View =
   | { kind: "home" }
+  | { kind: "saved" }
   | { kind: "channel"; channelId: string; anchorSeq?: number }
   | { kind: "agent-new"; returnTo?: View; harness?: string; addToChannelId?: string }
   | { kind: "agent-edit"; agentId: string; returnTo?: View; harness?: string }
@@ -74,6 +75,8 @@ export function viewToHash(view: View): string {
       return `#/agents/${view.agentId}`;
     case "onboarding":
       return "#/onboarding";
+    case "saved":
+      return "#/saved";
     case "settings":
       return view.section ? `#/settings/${view.section}` : "#/settings";
     default:
@@ -87,6 +90,7 @@ export function viewFromHash(hash: string): View {
   if (parts[0] === "agents" && parts[1] === "new") return { kind: "agent-new" };
   if (parts[0] === "agents" && parts[1]) return { kind: "agent-edit", agentId: decodeURIComponent(parts[1]) };
   if (parts[0] === "onboarding") return { kind: "onboarding" };
+  if (parts[0] === "saved") return { kind: "saved" };
   if (parts[0] === "settings") {
     const section = SETTINGS_SECTIONS.find((name) => name === parts[1]);
     return section ? { kind: "settings", section } : { kind: "settings" };

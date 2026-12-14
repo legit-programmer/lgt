@@ -3,7 +3,7 @@ id: 20261008-screens
 title: Screens and features
 tags: [desktop, ui]
 created: 2026-10-08
-updated: 2026-12-10
+updated: 2026-12-14
 related: [20261008-timeline-model, 20261008-live-state, 20261008-design-system, 20261008-open-gaps, 20261013-skill-invocation, 20261021-artefacts, 20261025-focus-mode, 20261208-message-steering]
 summary: Which desktop/src/features file implements each screen of Lgt Screens.pdf and the Settings page, which backend routes each uses, and which design elements are deliberately omitted.
 ---
@@ -25,6 +25,7 @@ The composer lists skills across Codex and Claude installations through `/` and 
 | 4. Empty channel | `features/channel/EmptyChannel.tsx` | `/cwd` and channel membership/primary state |
 | 5. Onboarding | `features/onboarding/Onboarding.tsx` | `/harnesses`, `/templates`, `/bootstrap` |
 | New channel | `features/channel/NewChannelDialog.tsx` | `POST /channels` with nonempty members and explicit `primary_agent_id` |
+| Saved | `features/saved/SavedScreen.tsx`, `SaveMessageButton.tsx` in channel/thread message actions | `GET /saved-messages`, saved-message PUT/DELETE and complete `saved_messages` frames; jump to channel/seq (thread when folded, archived read-only) |
 | Ctrl/⌘ K palette | `features/palette/CommandPalette.tsx` | `/search`, `/unarchive` |
 | Settings (sidebar gear, `#/settings/<section>`) | `features/settings/SettingsScreen.tsx`, `DevicesSettings.tsx`, `ConnectionDialog.tsx` | `PATCH /me`, `GET`/`PATCH /workspace/settings`, `/harnesses`, `/connection`, `/devices` |
 

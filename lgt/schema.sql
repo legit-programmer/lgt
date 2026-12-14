@@ -145,6 +145,17 @@ CREATE TABLE IF NOT EXISTS harness_limits (
     updated_at TEXT NOT NULL
 );
 
+-- Owner bookmarks are separate from the append-only conversation log.
+-- Only the original message identity is retained, never a text snapshot.
+CREATE TABLE IF NOT EXISTS saved_messages (
+    human_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    message_seq INTEGER NOT NULL,
+    saved_at TEXT NOT NULL,
+    PRIMARY KEY (human_id, channel_id, message_seq),
+    FOREIGN KEY (channel_id, message_seq) REFERENCES events(channel_id, seq) ON DELETE RESTRICT
+);
+
 CREATE TABLE IF NOT EXISTS human_profiles (
     human_id TEXT PRIMARY KEY,
     display_name TEXT NOT NULL
