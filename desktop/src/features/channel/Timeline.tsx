@@ -17,6 +17,10 @@ interface TimelineProps {
 const NEAR_BOTTOM = 80;
 const EMPTY_QUEUE: never[] = [];
 
+function isNearBottom(element: HTMLDivElement) {
+  return element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM;
+}
+
 export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
   const timeline = useWorkspace((s) => s.timelines[channelId]);
   const runs = useWorkspace((s) => s.runs);
@@ -25,7 +29,7 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
-  const lastRead = useRef(0);
+  const lastRead = useRef({ channelId, seq: 0 });
   // The newest seq when the reader scrolled away from the bottom; null while pinned.
   const [awayAt, setAwayAt] = useState<number | null>(null);
   // Until this time, scroll events come from our own smooth jump and don't count as scrolling away.
@@ -64,20 +68,46 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
     }
   }, [anchorSeq, blocks.length]);
 
-  // Advance the server read cursor while the newest message is in view.
-  useEffect(() => {
-    if (!latestSeq || latestSeq <= lastRead.current || !pinned.current || document.hidden) return;
-    const timer = window.setTimeout(() => {
-      lastRead.current = latestSeq;
-      void api.markRead(channelId, latestSeq).catch(() => undefined);
-    }, 400);
-    return () => window.clearTimeout(timer);
+  // Advance the read cursor after the newest message has been in view for 400ms.
+  // Scroll and visibility changes can make the same seq readable (or unreadable)
+  // without any new events. Use actual geometry, including during a smooth jump.
+  useLayoutEffect(() => {
+    if (lastRead.current.channelId !== channelId) lastRead.current = { channelId, seq: 0 };
+    const element = scroller.current;
+    if (!element || !latestSeq || latestSeq <= lastRead.current.seq) return;
+    let timer: number | undefined;
+    const canRead = () => !document.hidden && isNearBottom(element);
+    const cancel = () => {
+      window.clearTimeout(timer);
+      timer = undefined;
+    };
+    const schedule = () => {
+      if (!canRead()) {
+        cancel();
+        return;
+      }
+      if (timer !== undefined || latestSeq <= lastRead.current.seq) return;
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        if (!canRead()) return;
+        lastRead.current.seq = latestSeq;
+        void api.markRead(channelId, latestSeq).catch(() => undefined);
+      }, 400);
+    };
+    element.addEventListener("scroll", schedule);
+    document.addEventListener("visibilitychange", schedule);
+    schedule();
+    return () => {
+      cancel();
+      element.removeEventListener("scroll", schedule);
+      document.removeEventListener("visibilitychange", schedule);
+    };
   }, [channelId, latestSeq]);
 
   const onScroll = () => {
     const element = scroller.current;
     if (!element) return;
-    const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM;
+    const atBottom = isNearBottom(element);
     if (!atBottom && Date.now() < jumpingUntil.current) return;
     pinned.current = atBottom;
     if (atBottom !== (awayAt === null)) setAwayAt(atBottom ? null : latestSeq);
