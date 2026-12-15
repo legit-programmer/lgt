@@ -53,7 +53,7 @@ export function MessageContent({ message, text, ctx, collapsible }: {
     return () => document.removeEventListener("selectionchange", update);
   }, []);
   return (
-    <div className="fv-reply-message" data-seq={message.seq}>
+    <div className="fv-reply-message" data-seq={message.seq} data-message-seq={message.seq}>
       {message.payload.reply ? <ReplyQuoteView quote={message.payload.reply} displayName={ctx.displayName} /> : null}
       <div ref={body} className="fv-message-text">
         {collapsible
@@ -341,6 +341,7 @@ export function ToolRow({ entry, cwd, child }: { entry: ToolEntry; cwd: string; 
   return (
     <>
       <button className={`fv-tool${child ? " fv-tool--child" : ""}${error ? " fv-tool--error" : ""}`}
+        data-seq={entry.call.seq} data-tool-seq={entry.call.seq}
         onClick={() => setOpen(!open)} aria-expanded={open} disabled={pending && !call.input}>
         {pending ? <span className="tool-glyph"><WorkingDots /></span> : open ? <ChevronDown /> : <ChevronRight />}
         <span className="fv-tool-name">{toolName(call)}</span>

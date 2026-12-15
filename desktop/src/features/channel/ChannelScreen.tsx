@@ -142,7 +142,7 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
         </div>
       </section>
       {!detailOpen ? null : detailTab === "thread" ? (
-        threadRunId ? <ThreadPanel key={threadRunId} runId={threadRunId} ctx={ctx} /> : null
+        threadRunId ? <ThreadPanel key={threadRunId} runId={threadRunId} ctx={ctx} anchorSeq={anchorSeq} /> : null
       ) : !isDm || detailTab === "artefacts" ? (
         <>
           {artefactsOpen ? <PaneDivider container={screen} /> : null}

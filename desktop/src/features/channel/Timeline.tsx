@@ -2,7 +2,9 @@ import { ArrowDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
 import { buildTimeline, sortedEvents, type Block } from "../../lib/timeline";
+import { useUi, type View } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
+import { anchorTarget, revealAnchor } from "./anchors";
 import {
   Divider, HumanMessage, Notice, RoutingNotice, RunEnd, RunSegment, type BlockContext,
 } from "./blocks";
@@ -22,6 +24,7 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
   const runs = useWorkspace((s) => s.runs);
   const queue = useWorkspace((s) => s.queues[channelId] ?? EMPTY_QUEUE);
   const loadOlder = useWorkspace((s) => s.loadOlder);
+  const view = useUi((s) => s.view);
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -53,16 +56,31 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
     setAwayAt(null);
   }, [channelId]);
 
-  // Jump to a search anchor once it is loaded.
+  // Jump to the exact rendered search hit, or open the thread that contains it.
+  // Remember the navigation request (not just its seq) so picking the same hit
+  // again reopens a closed thread, without reopening it on ordinary live updates.
+  const anchored = useRef<{ view: View; seq: number; target: Element | string } | null>(null);
   useEffect(() => {
-    if (anchorSeq === undefined) return;
-    const target = content.current?.querySelector(`[data-seq="${anchorSeq}"]`);
+    if (anchorSeq === undefined) { anchored.current = null; return; }
+    if (timeline?.loading) return;
+    const event = timeline?.events[anchorSeq];
+    if (!event) return;
+    const target = anchorTarget(content.current, event);
+    const alreadyAnchored = (next: Element | string) =>
+      anchored.current?.view === view && anchored.current.seq === anchorSeq && anchored.current.target === next;
     if (target) {
-      target.scrollIntoView({ block: "center" });
-      target.classList.add("is-anchor");
-      window.setTimeout(() => target.classList.remove("is-anchor"), 2000);
+      if (alreadyAnchored(target)) return;
+      anchored.current = { view, seq: anchorSeq, target };
+      pinned.current = false;
+      revealAnchor(target);
+    } else if ((event.kind === "message" || event.kind === "tool_call") && event.run_id
+               && blocks.some((block) => block.type === "run" && block.thread?.runId === event.run_id)) {
+      if (alreadyAnchored(event.run_id)) return;
+      anchored.current = { view, seq: anchorSeq, target: event.run_id };
+      pinned.current = false;
+      useUi.getState().openThread(event.run_id);
     }
-  }, [anchorSeq, blocks.length]);
+  }, [anchorSeq, timeline, blocks, view]);
 
   // Advance the server read cursor while the newest message is in view.
   useEffect(() => {
