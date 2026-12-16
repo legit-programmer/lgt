@@ -2,7 +2,9 @@ import { ArrowDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
 import { buildTimeline, sortedEvents, type Block } from "../../lib/timeline";
+import { useUi, type View } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
+import { anchorTarget, revealAnchor } from "./anchors";
 import {
   Divider, HumanMessage, Notice, RoutingNotice, RunEnd, RunSegment, type BlockContext,
 } from "./blocks";
@@ -17,15 +19,20 @@ interface TimelineProps {
 const NEAR_BOTTOM = 80;
 const EMPTY_QUEUE: never[] = [];
 
+function isNearBottom(element: HTMLDivElement) {
+  return element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM;
+}
+
 export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
   const timeline = useWorkspace((s) => s.timelines[channelId]);
   const runs = useWorkspace((s) => s.runs);
   const queue = useWorkspace((s) => s.queues[channelId] ?? EMPTY_QUEUE);
   const loadOlder = useWorkspace((s) => s.loadOlder);
+  const view = useUi((s) => s.view);
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
-  const lastRead = useRef(0);
+  const lastRead = useRef({ channelId, seq: 0 });
   // The newest seq when the reader scrolled away from the bottom; null while pinned.
   const [awayAt, setAwayAt] = useState<number | null>(null);
   // Until this time, scroll events come from our own smooth jump and don't count as scrolling away.
@@ -53,31 +60,72 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
     setAwayAt(null);
   }, [channelId]);
 
-  // Jump to a search anchor once it is loaded.
+  // Jump to the exact rendered search hit, or open the thread that contains it.
+  // Remember the navigation request (not just its seq) so picking the same hit
+  // again reopens a closed thread, without reopening it on ordinary live updates.
+  const anchored = useRef<{ view: View; seq: number; target: Element | string } | null>(null);
   useEffect(() => {
-    if (anchorSeq === undefined) return;
-    const target = content.current?.querySelector(`[data-seq="${anchorSeq}"]`);
+    if (anchorSeq === undefined) { anchored.current = null; return; }
+    if (timeline?.loading) return;
+    const event = timeline?.events[anchorSeq];
+    if (!event) return;
+    const target = anchorTarget(content.current, event);
+    const alreadyAnchored = (next: Element | string) =>
+      anchored.current?.view === view && anchored.current.seq === anchorSeq && anchored.current.target === next;
     if (target) {
-      target.scrollIntoView({ block: "center" });
-      target.classList.add("is-anchor");
-      window.setTimeout(() => target.classList.remove("is-anchor"), 2000);
+      if (alreadyAnchored(target)) return;
+      anchored.current = { view, seq: anchorSeq, target };
+      pinned.current = false;
+      revealAnchor(target);
+    } else if ((event.kind === "message" || event.kind === "tool_call") && event.run_id
+               && blocks.some((block) => block.type === "run" && block.thread?.runId === event.run_id)) {
+      if (alreadyAnchored(event.run_id)) return;
+      anchored.current = { view, seq: anchorSeq, target: event.run_id };
+      pinned.current = false;
+      useUi.getState().openThread(event.run_id);
     }
-  }, [anchorSeq, blocks.length]);
+  }, [anchorSeq, timeline, blocks, view]);
 
-  // Advance the server read cursor while the newest message is in view.
-  useEffect(() => {
-    if (!latestSeq || latestSeq <= lastRead.current || !pinned.current || document.hidden) return;
-    const timer = window.setTimeout(() => {
-      lastRead.current = latestSeq;
-      void api.markRead(channelId, latestSeq).catch(() => undefined);
-    }, 400);
-    return () => window.clearTimeout(timer);
+  // Advance the read cursor after the newest message has been in view for 400ms.
+  // Scroll and visibility changes can make the same seq readable (or unreadable)
+  // without any new events. Use actual geometry, including during a smooth jump.
+  useLayoutEffect(() => {
+    if (lastRead.current.channelId !== channelId) lastRead.current = { channelId, seq: 0 };
+    const element = scroller.current;
+    if (!element || !latestSeq || latestSeq <= lastRead.current.seq) return;
+    let timer: number | undefined;
+    const canRead = () => !document.hidden && isNearBottom(element);
+    const cancel = () => {
+      window.clearTimeout(timer);
+      timer = undefined;
+    };
+    const schedule = () => {
+      if (!canRead()) {
+        cancel();
+        return;
+      }
+      if (timer !== undefined || latestSeq <= lastRead.current.seq) return;
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        if (!canRead()) return;
+        lastRead.current.seq = latestSeq;
+        void api.markRead(channelId, latestSeq).catch(() => undefined);
+      }, 400);
+    };
+    element.addEventListener("scroll", schedule);
+    document.addEventListener("visibilitychange", schedule);
+    schedule();
+    return () => {
+      cancel();
+      element.removeEventListener("scroll", schedule);
+      document.removeEventListener("visibilitychange", schedule);
+    };
   }, [channelId, latestSeq]);
 
   const onScroll = () => {
     const element = scroller.current;
     if (!element) return;
-    const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM;
+    const atBottom = isNearBottom(element);
     if (!atBottom && Date.now() < jumpingUntil.current) return;
     pinned.current = atBottom;
     if (atBottom !== (awayAt === null)) setAwayAt(atBottom ? null : latestSeq);

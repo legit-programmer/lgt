@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-12-14
+updated: 2026-12-15
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -14,7 +14,17 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 
 Add new entries at the top. Use `git log --oneline` for the full history.
 
+## 2026-12-15
+
+- Make palette search jumps reveal and highlight exact progress messages and tool calls in their owning run thread, including loaded older history, while keeping human messages and final replies in the channel.
+
+- Acknowledge the latest timeline seq after returning to the bottom or becoming visible again, without waiting for another event. Cancel the 400ms read debounce when scrolling away, hiding the window, or switching channels.
+
 ## 2026-12-14
+
+- Add an off-by-default Finished work inbox across open channels and DMs. Server-side terminal run provenance excludes agent-only and explicit skill follow-ups, durable review records are independent of read cursors, and authoritative WebSocket snapshots replace the list on reconnect. Settings enables the inbox; the sidebar opens it, and each item jumps to its result or terminal failure/cancellation.
+
+- Add owner Saved messages: idempotent save/unsave for human and agent messages, shared across paired devices and restarts. Current authorized excerpts are resolved from the log; jump to the exact conversation message or its run thread without dispatching work.
 
 - Keep queued channel assignments visible in resumed Focus-on turns after an earlier, separate task-owner turn saw their messages as background. `assigned_messages` uses the delivered batch rather than the resume history cursor, while preserving edits, reply/transfer metadata, reset and cold-context bounds, and separate ownership.
 - Send an authoritative queue snapshot for every subscribed channel at WebSocket connection, including empty pending lists. Reconnecting after offline delivery or cancellation clears stale queued badges and Steer/Cancel actions, including after replay overflow.

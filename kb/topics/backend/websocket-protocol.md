@@ -17,7 +17,7 @@ summary: The /ws cursor handshake, replay and snapshot order, every server frame
 1. A fresh client sends `{"last_id": null}` first; reconnects send the last acknowledged integer cursor as `{"last_id": n}` in manual mode. Daemon mode requires `{"last_id": n, "token": "<launch-or-device-token>"}` within five seconds. Missing or invalid credentials close the socket with 1008 before any workspace data is sent. An invalid cursor gets an `invalid_cursor` error and a 1008 close.
 2. The server subscribes to the bus for every channel the human belongs to (`broadcast.EventBus`). Then it captures replay rows, partial snapshots, queue snapshots and state frames.
 3. With a null cursor it acknowledges the captured durable head in a `cursor` frame and skips replay. Otherwise it sends replayed `event` frames with id greater than `last_id`. If there are more than `replay_cap`, it sends one `resync` frame with the current head in `last_id` instead.
-4. It sends `partial_snapshot` for each run that is streaming, `queue` for every subscribed channel (including `items: []` for empty queues, so clients replace stale pre-disconnect state even after replay overflow), then the state frames: `channel_summary`, `agent_status`, `context`, `usage`, `harness_limits`, `me` and `workspace_settings` ([live state](live-state.md)).
+4. It sends `partial_snapshot` for each run that is streaming, `queue` for every subscribed channel (including `items: []` for empty queues, so clients replace stale pre-disconnect state even after replay overflow), then the state frames: `channel_summary`, `agent_status`, `context`, `usage`, `harness_limits`, `me`, `saved_messages` and `workspace_settings` ([live state](live-state.md)).
 5. It streams live frames. Durable events already sent in the replay are de-duplicated by id.
 
 Device sockets register an `asyncio.Event` with `device_auth.DeviceAuth`. Revocation signals all sockets for that device; idle sockets wake and close with 1008, and replay/live sends check the same signal. Cleanup cancels the revocation waiter and unregisters it. The local desktop and other devices stay connected.
@@ -33,6 +33,7 @@ Device sockets register an `asyncio.Event` with `device_auth.DeviceAuth`. Revoca
 | `channel_summary`, `agent_status`, `context`, `me`, `workspace_settings` | The HTTP object, flattened beside `type` | no |
 | `usage` | A run's counters plus agent `totals` | no |
 | `harness_limits` | `{harness, limits}` | no |
+| `saved_messages` | `{items: [...]}`: complete owner list, resolved at send time from current membership and edits, including empty lists | no |
 | `agent` | The full agent, flattened: created, changed or retired | no |
 | `cursor` | `{last_id}`: acknowledged initial head, retained for reconnect | — |
 | `resync` | `{channels, last_id?}`: reload over HTTP; replay overflow includes the new cursor | — |

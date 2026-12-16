@@ -1,0 +1,57 @@
+.fv-saved {
+  width: min(100%, var(--measure));
+  margin: 0 auto;
+  padding: var(--space-400);
+}
+.fv-saved-heading {
+  margin: 0 0 var(--space-200);
+}
+.fv-saved-empty {
+  margin-top: var(--space-400);
+  color: var(--text-2);
+}
+.fv-saved-list {
+  list-style: none;
+  margin: var(--space-400) 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-200);
+}
+.fv-saved-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-200);
+  padding: var(--space-300);
+  background: var(--well);
+  border: 1px solid var(--stroke-1);
+  border-radius: var(--radius-md);
+}
+.fv-saved-jump {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  display: grid;
+  gap: var(--space-150);
+  color: var(--text-1);
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.fv-saved-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-150);
+}
+.fv-saved-excerpt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fv-saved-open {
+  display: flex;
+  gap: var(--space-100);
+  align-items: center;
+}
+.fv-saved-open svg { width: 14px; height: 14px; }
+.fv-saved-jump:hover .fv-saved-open { color: var(--text-1); }

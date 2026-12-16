@@ -2129,7 +2129,7 @@ html.is-scanning body > :not(.scan-overlay) {
   height: 18px;
 }
 
-/* The panel is too narrow for the Reply gutter: text takes the full width, and replies start from the channel. */
+/* The panel is too narrow for the Reply gutter: replies start from the channel, and Save sits inline. */
 .thread-msg .fv-message-text,
 .thread-msg .fv-reply-message > .fv-reply-quote,
 .thread-msg .partial-text {
@@ -2137,7 +2137,14 @@ html.is-scanning body > :not(.scan-overlay) {
 }
 
 .thread-msg .fv-reply-actions {
-  display: none;
+  position: static;
+  flex-direction: row;
+  margin-top: var(--space-100);
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .thread-tools {

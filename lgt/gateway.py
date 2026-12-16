@@ -124,6 +124,10 @@ class WorkspaceSettingsPatch(_StrictModel):
     checkpoint_summarizer: CheckpointSummarizerChoice
 
 
+class FinishedWorkPatch(_StrictModel):
+    enabled: bool
+
+
 class DeviceName(_StrictModel):
     name: str = Field(min_length=1, max_length=100)
 
@@ -652,6 +656,20 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
         choice = body.checkpoint_summarizer
         return _plain(await orch.update_checkpoint_summarizer(choice.harness, choice.model))
 
+    @app.get("/finished-work")
+    async def get_finished_work():
+        return _plain(orch.finished_work())
+
+    @app.patch("/finished-work")
+    async def patch_finished_work(body: FinishedWorkPatch):
+        return _plain(orch.set_finished_work_enabled(body.enabled))
+
+    @app.post("/finished-work/{run_id}/review")
+    async def review_finished_work(run_id: str):
+        run = orch.store.get_run(run_id)
+        _require_channel(orch, run.channel_id)
+        return _plain(await orch.mark_finished_work_reviewed(run_id))
+
     @app.get("/agents")
     async def list_agents():
         return [_plain(agent) for agent in orch.store.list_agents()]
@@ -1016,6 +1034,22 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
         event = await orch.invoke_skill(channel_id, **body.model_dump())
         return _event_payload(event, orch.store)
 
+    @app.get("/saved-messages")
+    async def list_saved_messages():
+        return JSONResponse(orch.store.saved_messages(orch.human_id), headers={"Cache-Control": "no-store"})
+
+    @app.put("/channels/{channel_id}/messages/{seq}/saved", status_code=204)
+    async def save_message(channel_id: str, seq: int):
+        _require_channel(orch, channel_id)
+        await orch.set_message_saved(channel_id, seq, True)
+        return Response(status_code=204)
+
+    @app.delete("/channels/{channel_id}/messages/{seq}/saved", status_code=204)
+    async def unsave_message(channel_id: str, seq: int):
+        _require_channel(orch, channel_id)
+        await orch.set_message_saved(channel_id, seq, False)
+        return Response(status_code=204)
+
     @app.post("/channels/{channel_id}/messages", status_code=201)
     async def send_message(channel_id: str, body: SendMessageBody):
         _require_channel(orch, channel_id)
@@ -1084,6 +1118,8 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
             if revoked is not None and revoked.is_set():
                 await websocket.close(code=1008, reason="Device credential revoked.")
                 raise WebSocketDisconnect(code=1008)
+            if isinstance(frame, Mapping) and frame.get("type") == "saved_messages":
+                frame = {"type": "saved_messages", "items": orch.store.saved_messages(orch.human_id)}
             await websocket.send_json(frame)
 
         try:

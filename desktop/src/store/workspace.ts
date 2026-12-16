@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { api, ApiError } from "../api/client";
 import type {
   Agent, AgentStatus, ChannelSummary, ContextStats, HarnessLimits, Profile, QueueItem,
-  RunStatus, RunStatusPayload, ServerFrame, UsageRow, WorkspaceEvent, WorkspaceSettings,
+  RunStatus, RunStatusPayload, ServerFrame, UsageRow, SavedMessage, WorkspaceEvent, WorkspaceSettings, FinishedWork,
 } from "../api/types";
 
 export type Connection = "connecting" | "open" | "reconnecting" | "unreachable";
@@ -45,6 +45,9 @@ interface WorkspaceState {
   me: Profile | null;
   /** Workspace preferences from the workspace_settings frame; null until the server sends them. */
   workspaceSettings: WorkspaceSettings | null;
+  finishedWork: FinishedWork | null;
+  /** Null until the socket supplies current, authorized bookmarks. */
+  savedMessages: SavedMessage[] | null;
   agents: Record<string, Agent>;
   statuses: Record<string, AgentStatus>;
   channels: Record<string, ChannelSummary>;
@@ -114,6 +117,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   lastEventId: null,
   me: null,
   workspaceSettings: null,
+  finishedWork: null,
+  savedMessages: null,
   agents: {},
   statuses: {},
   channels: {},
@@ -127,6 +132,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   toasts: [],
 
   async boot() {
+    set({ savedMessages: null });
     try {
       const [agents, channels, statuses, me] = await Promise.all([
         api.agents(), api.channels(), api.agentStatuses(), api.me(),
@@ -259,6 +265,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         set({ me: profile });
         return;
       }
+      case "finished_work": {
+        const { type: _type, ...finishedWork } = frame;
+        set({ finishedWork });
+        return;
+      }
+      case "saved_messages":
+        set({ savedMessages: frame.items });
+        return;
       case "workspace_settings": {
         const { type: _type, ...workspaceSettings } = frame;
         set({ workspaceSettings });
@@ -273,13 +287,26 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         set({ lastEventId: frame.last_id });
         // A timeline may have loaded before the socket subscribed. Refresh its
         // latest page after the head is established to close that startup gap.
-        for (const channelId of Object.keys(get().timelines)) void get().loadTimeline(channelId, true);
+        for (const channelId of Object.keys(get().timelines)) {
+          const view = useUi.getState().view;
+          void get().loadTimeline(channelId, true).then(() => {
+            if (view.kind === "channel" && view.channelId === channelId && view.anchorSeq !== undefined)
+              return get().loadAround(channelId, view.anchorSeq);
+          });
+        }
         return;
       case "resync":
+        set({ savedMessages: null });
         if (frame.last_id !== undefined) set({ lastEventId: frame.last_id });
         void get().refreshSummaries();
         for (const channelId of frame.channels) {
-          if (get().timelines[channelId]) void get().loadTimeline(channelId, true);
+          if (get().timelines[channelId]) {
+            const view = useUi.getState().view;
+            void get().loadTimeline(channelId, true).then(() => {
+              if (view.kind === "channel" && view.channelId === channelId && view.anchorSeq !== undefined)
+                return get().loadAround(channelId, view.anchorSeq);
+            });
+          }
         }
         return;
       case "error":
@@ -346,11 +373,24 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   async loadAround(channelId, seq) {
     await get().loadTimeline(channelId);
-    // Page back until the anchor is loaded.
-    for (let guard = 0; guard < 50; guard++) {
+    // A Finished work result can be older than the previous fixed 50-page
+    // limit. Keep paging while each request makes progress, but stop on
+    // failure (loadOlder reports it) rather than issuing repeated requests.
+    for (;;) {
       const timeline = get().timelines[channelId];
-      if (!timeline || timeline.oldestSeq === null || timeline.oldestSeq <= seq || !timeline.hasOlder) return;
+      if (!timeline) return;
+      if (timeline.loading) {
+        await new Promise<void>((resolve) => {
+          const unsub = useWorkspace.subscribe((state) => {
+            if (!state.timelines[channelId]?.loading) { unsub(); resolve(); }
+          });
+        });
+        continue;
+      }
+      if (timeline.oldestSeq === null || timeline.oldestSeq <= seq || !timeline.hasOlder) return;
       await get().loadOlder(channelId);
+      const oldest = get().timelines[channelId]?.oldestSeq;
+      if (oldest == null || oldest >= timeline.oldestSeq) return;
     }
   },
 
@@ -371,7 +411,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   setConnection(connection) {
-    set({ connection });
+    set({ connection, ...(connection !== "open" ? { savedMessages: null } : {}) });
   },
 
   toast(message, tone) {
