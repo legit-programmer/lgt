@@ -3,7 +3,7 @@ id: 20261008-live-state
 title: Live state frames
 tags: [backend, api]
 created: 2026-10-08
-updated: 2026-12-10
+updated: 2026-12-14
 related: [20261008-websocket-protocol, 20261008-event-store, 20261008-screens, 20261008-context-and-sessions]
 summary: The server-computed state behind the sidebar, status dots, activity lines, context header and usage — channel summaries, agent statuses, context stats, usage totals, plan limits, profile — and when each is published.
 ---
@@ -24,11 +24,14 @@ Context frames go through `_context_frames`, which skips (and logs) an agent who
 | Usage totals by agent | `GET /usage` | `Store.usage` | Every usage update |
 | Plan limits | `GET /harnesses/{h}/limits` | `Store.get_harness_limits` | Backend startup (`Orchestrator.refresh_limits`), or a harness `limits` event: Codex `account/rateLimits/updated`, or Claude's per-turn `rate_limit_event` (see [harness adapters](harness-adapters.md#claude-plan-limits)) |
 | Profile | `GET /me` | `Store.get_human_profile` | `PATCH /me` |
+| Finished work: `enabled`, unreviewed terminal runs with conversation, agent and anchor | `GET /finished-work` | `Orchestrator.finished_work` and `Store.finished_work` | Terminal events, preference/review actions, conversation changes and agent edits; replacement snapshot on reconnect |
 | Workspace settings: `checkpoint_summarizer {harness, model, default_models}`, read-only `checkpoints` limits | `GET /workspace/settings` | `Orchestrator.workspace_settings` | `PATCH /workspace/settings` (`workspace_settings` frame) |
+| Saved messages: current excerpts with channel, author and original seq | `GET /saved-messages` | `Store.saved_messages` | Save/unsave, edit/deletion and metadata changes; gateway resolves each `saved_messages` frame at send time |
 
 ## Rules
 
 - **Read cursors are server state** (`POST /channels/{id}/read {seq}`). They advance monotonically and survive restarts. Unread counts include agent messages after the cursor.
+- **Review is distinct from reading:** `POST /finished-work/{run_id}/review` persists a review and republishes the inbox, not an unread count. The workspace opts in via `PATCH /finished-work`; disabled is the default.
 - **Previews follow edits**, and deletions hide the original text.
 - **No currency:** `cost_usd` is never returned. Usage means token counters and the harness's own plan-limit windows.
 - **Ownership is channel-wide:** the desktop uses the server's `routing_mode` and stored primary. It never guesses the next recipient from completion order or the last speaker. Delegated task activity is attributed to its parent; independent overlap keeps the selected primary. An unavailable primary reports `routing_mode: unassigned` until the user selects a member.

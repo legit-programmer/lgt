@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Harness, WorkspaceSettings } from "../../api/types";
 import { useUi } from "../../store/ui";
@@ -13,11 +13,11 @@ const mocks = vi.hoisted(() => {
   return {
     ApiError,
     api: { connectionInfo: vi.fn(), harnesses: vi.fn(), workspaceSettings: vi.fn(), setCheckpointSummarizer: vi.fn(),
-      updateMe: vi.fn(), devices: vi.fn() },
+      updateMe: vi.fn(), devices: vi.fn(), finishedWork: vi.fn(), setFinishedWork: vi.fn() },
   };
 });
 vi.mock("../../api/client", () => ({
-  api: mocks.api, ApiError: mocks.ApiError, backendUrl: () => "http://127.0.0.1:8000", isRemoteConnection: () => false,
+  api: mocks.api, ApiError: mocks.ApiError, backendUrl: () => "http://127.0.0.1:8000", isRemoteConnection: () => false, isTauri: () => false,
   forgetPairedConnection: vi.fn(), savePairedConnection: vi.fn(),
 }));
 vi.mock("../../components/ProviderLogo", () => ({ ProviderLogo: () => <span /> }));
@@ -89,4 +89,18 @@ it("asks for a restart when the backend predates workspace settings", async () =
   mocks.api.workspaceSettings.mockRejectedValue(new mocks.ApiError(404, "not_found", "Not Found"));
   mount();
   expect((await screen.findByRole("alert")).textContent).toMatch(/Quit Lgt and start it again/);
+});
+
+it("opts in through Settings and waits for the server's inbox snapshot", async () => {
+  useUi.setState({ view: { kind: "settings", section: "finished-work" } });
+  useWorkspace.setState({ finishedWork: { enabled: false, items: [] } });
+  mocks.api.setFinishedWork.mockResolvedValue({ enabled: true, items: [] });
+  mount();
+  const toggle = screen.getByRole("switch", { name: "Show Finished work inbox" });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(toggle);
+  await waitFor(() => expect(mocks.api.setFinishedWork).toHaveBeenCalledWith(true));
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  act(() => useWorkspace.getState().applyFrame({ type: "finished_work", enabled: true, items: [] }));
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
 });

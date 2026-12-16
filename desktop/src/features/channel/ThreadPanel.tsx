@@ -6,8 +6,9 @@ import { StatusBadge } from "../../components/Status";
 import { hueStyle } from "../../lib/agents";
 import { clockTime, duration } from "../../lib/format";
 import { buildThread, runIsActive, sortedEvents, threadCounts } from "../../lib/timeline";
-import { useUi } from "../../store/ui";
+import { useUi, type View } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
+import { anchorTarget, revealAnchor } from "./anchors";
 import { MessageContent, ToolRow, type BlockContext } from "./blocks";
 
 const NEAR_BOTTOM = 60;
@@ -17,10 +18,11 @@ const NEAR_BOTTOM = 60;
  * tool calls the channel folds away, in log order, with the live stream at the end.
  * The final reply stays in the channel only.
  */
-export function ThreadPanel({ runId, ctx }: { runId: string; ctx: BlockContext }) {
+export function ThreadPanel({ runId, ctx, anchorSeq }: { runId: string; ctx: BlockContext; anchorSeq?: number }) {
   const timeline = useWorkspace((s) => s.timelines[ctx.channelId]);
   const partial = useWorkspace((s) => s.partials[runId]?.text);
   const closeThread = useUi((s) => s.closeThread);
+  const view = useUi((s) => s.view);
   const run = ctx.runs[runId];
   const live = runIsActive(run?.status);
 
@@ -34,18 +36,28 @@ export function ThreadPanel({ runId, ctx }: { runId: string; ctx: BlockContext }
   // Follow the stream while the reader is at the bottom; leave them be once they scroll up.
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
+  const pinned = useRef(anchorSeq === undefined);
+  const anchored = useRef<{ view: View; target: Element } | null>(null);
   useLayoutEffect(() => {
     const element = scroller.current;
     const inner = content.current;
     if (!element || !inner) return;
-    element.scrollTop = element.scrollHeight;
+    if (pinned.current) element.scrollTop = element.scrollHeight;
     const observer = new ResizeObserver(() => {
       if (pinned.current) element.scrollTop = element.scrollHeight;
     });
     observer.observe(inner);
     return () => observer.disconnect();
   }, []);
+  useLayoutEffect(() => {
+    const event = anchorSeq === undefined ? undefined : timeline?.events[anchorSeq];
+    if (!event || event.run_id !== runId || timeline?.loading) return;
+    const target = anchorTarget(content.current, event);
+    if (!target || (anchored.current?.view === view && anchored.current.target === target)) return;
+    anchored.current = { view, target };
+    pinned.current = false;
+    revealAnchor(target);
+  }, [anchorSeq, timeline, thread, runId, view]);
   const onScroll = () => {
     const element = scroller.current;
     if (element) pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM;
@@ -85,7 +97,7 @@ export function ThreadPanel({ runId, ctx }: { runId: string; ctx: BlockContext }
                 <span className="fv-meta">{clockTime(item.event.ts)}</span>
               </div>
               <div className="fv-msg-body">
-                <MessageContent message={item.event} text={item.event.payload.text} ctx={ctx} />
+                <MessageContent message={item.event} text={item.event.payload.text} ctx={ctx} inThread />
               </div>
             </div>
           ) : (

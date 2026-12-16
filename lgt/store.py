@@ -857,6 +857,82 @@ class Store:
         )
         return [_run(row) for row in rows]
 
+    def finished_work(self, human_id: str, *, run_id: str | None = None,
+                      include_reviewed: bool = False) -> list[dict[str, Any]]:
+        """One entry per terminal ordinary human-started run in a visible, open conversation.
+
+        New runs record the ordinary human delivery at dispatch (even in a mixed
+        coalesced batch). For older runs, only a direct human message trigger
+        qualifies; a human chain root alone does not make a follow-up human-started.
+        """
+        rows = self.conn.execute(
+            """
+            SELECT r.run_id, r.channel_id, c.name AS channel_name, c.kind AS channel_kind,
+                   r.agent_id, a.handle AS agent_handle, r.status,
+                   COALESCE(r.ended_at, terminal.ts) AS ended_at,
+                   terminal.seq AS terminal_seq, terminal.payload AS terminal_payload,
+                   CASE WHEN json_type(queued.payload, '$.inbox_trigger_seq') IS NOT NULL
+                        THEN json_extract(queued.payload, '$.inbox_trigger_seq')
+                        WHEN trigger.kind = 'message' AND trigger.author_kind = 'human'
+                             AND trigger.author_id = :human_id
+                             AND json_extract(trigger.payload, '$.skill') IS NULL
+                        THEN trigger.seq END AS human_seq
+            FROM runs r
+            JOIN channels c ON c.channel_id = r.channel_id
+            JOIN channel_members m ON m.channel_id = c.channel_id
+                AND m.member_kind = 'human' AND m.member_id = :human_id
+            JOIN agents a ON a.agent_id = r.agent_id
+            JOIN events trigger ON trigger.channel_id = r.channel_id AND trigger.seq = r.trigger_seq
+            JOIN events terminal ON terminal.run_id = r.run_id AND terminal.kind = 'run_status'
+                AND json_extract(terminal.payload, '$.status') IN ('completed', 'failed', 'cancelled')
+            LEFT JOIN events queued ON queued.id = (
+                SELECT id FROM events WHERE run_id = r.run_id AND kind = 'run_status'
+                    AND json_extract(payload, '$.status') = 'queued' ORDER BY id LIMIT 1
+            )
+            LEFT JOIN finished_work_reviews review ON review.run_id = r.run_id AND review.human_id = :human_id
+            WHERE c.archived_at IS NULL AND r.status IN ('completed', 'failed', 'cancelled')
+                AND (:run_id IS NULL OR r.run_id = :run_id)
+                AND (:include_reviewed OR review.run_id IS NULL)
+                AND human_seq IS NOT NULL
+            ORDER BY ended_at DESC, terminal.id DESC
+            """, {"human_id": human_id, "run_id": run_id, "include_reviewed": include_reviewed},
+        )
+        items = []
+        for row in rows:
+            payload = _load(row["terminal_payload"])
+            anchor_seq = row["terminal_seq"]
+            has_reply = False
+            if row["status"] == "completed":
+                final_seq = payload.get("final_seq")
+                if "final_seq" not in payload:
+                    # Older timelines have inline replies rather than a final_seq.
+                    final = self.conn.execute(
+                        """SELECT seq FROM events WHERE run_id = ? AND kind = 'message'
+                           AND author_kind = 'agent' AND COALESCE(json_extract(payload, '$.phase'), '') != 'commentary'
+                           ORDER BY seq DESC LIMIT 1""", (row["run_id"],),
+                    ).fetchone()
+                    final_seq = final["seq"] if final else None
+                has_reply = final_seq is not None
+                anchor_seq = final_seq if has_reply else row["human_seq"]
+            items.append({
+                "run_id": row["run_id"], "channel_id": row["channel_id"],
+                "channel_name": row["channel_name"], "channel_kind": row["channel_kind"],
+                "agent_id": row["agent_id"], "agent_handle": row["agent_handle"],
+                "status": row["status"], "ended_at": row["ended_at"],
+                "anchor_seq": anchor_seq, "has_reply": has_reply,
+            })
+        return items
+
+    def mark_finished_work_reviewed(self, human_id: str, run_id: str) -> None:
+        with self.transaction():
+            if not self.finished_work(human_id, run_id=run_id, include_reviewed=True):
+                raise KeyError(run_id)
+            self.conn.execute(
+                """INSERT INTO finished_work_reviews(human_id, run_id, reviewed_at)
+                   VALUES (?, ?, ?) ON CONFLICT(human_id, run_id) DO NOTHING""",
+                (human_id, run_id, utc_now()),
+            )
+
     def update_run(self, run_id: str, **allowed_fields: Any) -> None:
         unknown = set(allowed_fields) - _RUN_UPDATE_FIELDS
         if unknown:
@@ -1086,6 +1162,76 @@ class Store:
     def get_human_profile(self, human_id: str = "local") -> dict[str, str]:
         row = self.conn.execute("SELECT display_name FROM human_profiles WHERE human_id = ?", (human_id,)).fetchone()
         return {"human_id": human_id, "display_name": row["display_name"] if row else "You"}
+
+    def _message_deleted(self, channel_id: str, seq: int) -> bool:
+        # Edits are patches: a text-only edit does not undo a prior deletion.
+        row = self.conn.execute(
+            """SELECT json_extract(payload, '$.deleted') FROM events
+               WHERE channel_id = ? AND kind = 'message_edit'
+                 AND json_extract(payload, '$.target_seq') = ?
+                 AND json_type(payload, '$.deleted') IS NOT NULL
+               ORDER BY seq DESC LIMIT 1""",
+            (channel_id, seq),
+        ).fetchone()
+        return bool(row and row[0])
+
+    def set_message_saved(self, human_id: str, channel_id: str, seq: int, saved: bool) -> None:
+        """Idempotently change an owner bookmark, without changing the event log."""
+        with self.transaction():
+            if not self.conn.execute(
+                """SELECT 1 FROM channel_members WHERE channel_id = ?
+                   AND member_kind = 'human' AND member_id = ?""", (channel_id, human_id),
+            ).fetchone():
+                raise KeyError(channel_id)
+            if saved:
+                event = self.get_event(channel_id, seq)
+                if (event.kind != "message" or event.author_kind not in {"human", "agent"}
+                        or self._message_deleted(channel_id, seq)):
+                    raise KeyError((channel_id, seq))
+                self.conn.execute(
+                    """INSERT INTO saved_messages(human_id, channel_id, message_seq, saved_at)
+                       VALUES (?, ?, ?, ?) ON CONFLICT(human_id, channel_id, message_seq) DO NOTHING""",
+                    (human_id, channel_id, seq, utc_now()),
+                )
+            else:
+                self.conn.execute(
+                    "DELETE FROM saved_messages WHERE human_id = ? AND channel_id = ? AND message_seq = ?",
+                    (human_id, channel_id, seq),
+                )
+
+    def saved_messages(self, human_id: str) -> list[dict[str, Any]]:
+        """Resolve current text and access at read time, not from a cached excerpt."""
+        rows = self.conn.execute(
+            """SELECT s.channel_id, s.message_seq AS seq, s.saved_at, c.name AS channel_name,
+                      c.kind AS channel_kind, c.archived_at, e.author_kind, e.author_id,
+                      CASE WHEN e.author_kind = 'agent'
+                           THEN COALESCE(a.handle, json_extract(e.payload, '$.author_handle'), e.author_id)
+                           ELSE COALESCE(h.display_name, 'You') END AS author_name,
+                      substr(COALESCE(
+                          (SELECT json_extract(edit.payload, '$.text') FROM events AS edit
+                           WHERE edit.channel_id = e.channel_id AND edit.kind = 'message_edit'
+                             AND json_extract(edit.payload, '$.target_seq') = e.seq
+                             AND json_type(edit.payload, '$.text') IS NOT NULL
+                           ORDER BY edit.seq DESC LIMIT 1),
+                          json_extract(e.payload, '$.text'), ''), 1, 240) AS text_excerpt
+               FROM saved_messages AS s
+               JOIN channel_members AS m ON m.channel_id = s.channel_id
+                   AND m.member_kind = 'human' AND m.member_id = s.human_id
+               JOIN channels AS c ON c.channel_id = s.channel_id
+               JOIN events AS e ON e.channel_id = s.channel_id AND e.seq = s.message_seq
+               LEFT JOIN agents AS a ON e.author_kind = 'agent' AND a.agent_id = e.author_id
+               LEFT JOIN human_profiles AS h ON e.author_kind = 'human' AND h.human_id = e.author_id
+               WHERE s.human_id = ? AND e.kind = 'message' AND e.author_kind IN ('human', 'agent')
+                 AND NOT COALESCE(
+                     (SELECT json_extract(edit.payload, '$.deleted') FROM events AS edit
+                      WHERE edit.channel_id = e.channel_id AND edit.kind = 'message_edit'
+                        AND json_extract(edit.payload, '$.target_seq') = e.seq
+                        AND json_type(edit.payload, '$.deleted') IS NOT NULL
+                      ORDER BY edit.seq DESC LIMIT 1), 0)
+               ORDER BY s.saved_at DESC, e.id DESC""",
+            (human_id,),
+        )
+        return [dict(row) for row in rows]
 
     def get_workspace_setting(self, key: str) -> Any:
         """Return a stored workspace preference, or None while the configured default applies."""

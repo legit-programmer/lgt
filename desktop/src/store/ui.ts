@@ -3,6 +3,8 @@ import { applyWindowGlass } from "../lib/windowGlass";
 
 export type View =
   | { kind: "home" }
+  | { kind: "finished-work" }
+  | { kind: "saved" }
   | { kind: "channel"; channelId: string; anchorSeq?: number }
   | { kind: "agent-new"; returnTo?: View; harness?: string; addToChannelId?: string }
   | { kind: "agent-edit"; agentId: string; returnTo?: View; harness?: string }
@@ -10,7 +12,7 @@ export type View =
   | { kind: "settings"; section?: SettingsSection };
 
 /** The sections of the Settings screen (features/settings/SettingsScreen.tsx). */
-export const SETTINGS_SECTIONS = ["profile", "appearance", "window", "checkpoints", "devices", "connection"] as const;
+export const SETTINGS_SECTIONS = ["profile", "appearance", "window", "checkpoints", "finished-work", "devices", "connection"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** "thread" shows one run's progress messages and tools; see features/channel/ThreadPanel.tsx. */
@@ -66,6 +68,8 @@ interface UiState {
 /** The view as a URL hash, so a window can be reloaded or deep-linked. */
 export function viewToHash(view: View): string {
   switch (view.kind) {
+    case "finished-work":
+      return "#/finished-work";
     case "channel":
       return `#/c/${view.channelId}`;
     case "agent-new":
@@ -74,6 +78,8 @@ export function viewToHash(view: View): string {
       return `#/agents/${view.agentId}`;
     case "onboarding":
       return "#/onboarding";
+    case "saved":
+      return "#/saved";
     case "settings":
       return view.section ? `#/settings/${view.section}` : "#/settings";
     default:
@@ -83,10 +89,12 @@ export function viewToHash(view: View): string {
 
 export function viewFromHash(hash: string): View {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  if (parts[0] === "finished-work") return { kind: "finished-work" };
   if (parts[0] === "c" && parts[1]) return { kind: "channel", channelId: decodeURIComponent(parts[1]) };
   if (parts[0] === "agents" && parts[1] === "new") return { kind: "agent-new" };
   if (parts[0] === "agents" && parts[1]) return { kind: "agent-edit", agentId: decodeURIComponent(parts[1]) };
   if (parts[0] === "onboarding") return { kind: "onboarding" };
+  if (parts[0] === "saved") return { kind: "saved" };
   if (parts[0] === "settings") {
     const section = SETTINGS_SECTIONS.find((name) => name === parts[1]);
     return section ? { kind: "settings", section } : { kind: "settings" };
