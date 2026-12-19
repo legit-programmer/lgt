@@ -443,7 +443,7 @@ plus `cwd`) and emits a live-only `artefact_open` frame with `channel_id` and
 
 | Route | Behavior |
 | --- | --- |
-| `GET /channels/{id}/artefacts` | Current recursive list: `name`, relative `path`, `kind`, `size_bytes`, `revision` |
+| `GET /channels/{id}/artefacts` | Current recursive list: `name`, relative `path`, `kind`, `size_bytes`, `revision`, `modified_at` (UTC ISO). Sorted newest first |
 | `GET /channels/{id}/artefacts/content?path=…` | Authenticated bytes; HTML served as non-executable plain text |
 | `PATCH /channels/{id}/artefacts?path=…` | Body `{ "name": "new.md" }`; rename within the same folder, preserving extension; never overwrite |
 | `DELETE /channels/{id}/artefacts?path=…` | Delete that file |

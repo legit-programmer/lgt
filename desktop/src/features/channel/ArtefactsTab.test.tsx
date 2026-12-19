@@ -13,7 +13,7 @@ vi.mock("../../api/client", () => ({
   ApiError: class extends Error {},
 }));
 const channel = { channel_id: "c1", cwd: "/project" } as ChannelSummary;
-const markdown: Artefact = { name: "plan.md", path: "plan.md", kind: "markdown", size_bytes: 20, revision: "1" };
+const markdown: Artefact = { name: "plan.md", path: "plan.md", kind: "markdown", size_bytes: 20, revision: "1", modified_at: "2026-12-19T10:00:00.000000+00:00" };
 const html: Artefact = { ...markdown, name: "chart.html", path: "chart.html", kind: "html" };
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -33,6 +33,13 @@ it("lists files from the backend and renders Markdown outside chat", async () =>
   fireEvent.click(await screen.findByRole("button", { name: /plan.md/ }));
   expect(await screen.findByRole("heading", { name: "A substantial plan" })).toBeTruthy();
   expect(useUi.getState().sidebarOpen).toBe(false);
+});
+it("keeps the backend's newest-first order and shows when each file changed", async () => {
+  vi.mocked(api.artefacts).mockResolvedValue([html, markdown]);
+  mount();
+  const rows = await screen.findAllByRole("button", { name: /\.(md|html)/ });
+  expect(rows.map((row) => row.querySelector("strong")?.textContent)).toEqual(["chart.html", "plan.md"]);
+  expect(rows[0].querySelector(".artefact-side")?.textContent).toMatch(/HTML · 20 B/);
 });
 it("uses a separate sandboxed URL for HTML without workspace credentials", async () => {
   mount();

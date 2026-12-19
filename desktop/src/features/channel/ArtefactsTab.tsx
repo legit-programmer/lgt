@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { api, assetUrl } from "../../api/client";
 import type { Artefact, ChannelSummary } from "../../api/types";
 import { Markdown } from "../../components/Markdown";
+import { bytes, relativeTime } from "../../lib/format";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
 
@@ -19,6 +20,7 @@ export function ArtefactsTab({ channel }: { channel: ChannelSummary }) {
   const [action, setAction] = useState<"rename" | "delete" | null>(null);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
+  const now = Date.now();
   const files = useQuery({
     queryKey: ["artefacts", channel.channel_id, channel.cwd, revision],
     queryFn: () => api.artefacts(channel.channel_id),
@@ -54,8 +56,15 @@ export function ArtefactsTab({ channel }: { channel: ChannelSummary }) {
       : <div className="artefact-list">
         {!files.data?.length ? <div className="artefact-empty"><FileText /><h2>No artefacts yet</h2><p>Ask an agent to create a plan, document, PDF or interactive visualisation. Files saved for this channel appear here.</p></div> : null}
         {files.data?.map((file) => <button className="artefact-row" key={file.path} onClick={() => useUi.getState().openArtefact(channel.channel_id, channel.cwd, file.path)}>
-          {file.kind === "html" ? <FileCode /> : <FileText />}
-          <span><strong>{file.name}</strong><small className="fv-meta">{file.path !== file.name ? `${file.path} · ` : ""}{file.kind === "markdown" ? "Markdown" : file.kind.toUpperCase()} · {Math.max(1, Math.round(file.size_bytes / 1024))} KB</small></span>
+          <span className="artefact-icon">{file.kind === "html" ? <FileCode /> : <FileText />}</span>
+          <span className="artefact-main">
+            <strong>{file.name}</strong>
+            {file.path !== file.name ? <small className="fv-meta artefact-folder">{file.path.slice(0, file.path.length - file.name.length - 1)}</small> : null}
+          </span>
+          <span className="artefact-side">
+            <small className="fv-meta" title={new Date(file.modified_at).toLocaleString()}>{relativeTime(file.modified_at, now)}</small>
+            <small className="fv-meta">{file.kind === "markdown" ? "Markdown" : file.kind.toUpperCase()} · {bytes(file.size_bytes)}</small>
+          </span>
         </button>)}
       </div>}
     <Dialog.Root open={action !== null} onOpenChange={(open) => { if (!open && !saving) setAction(null); }}>

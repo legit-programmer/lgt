@@ -1,5 +1,6 @@
 from dataclasses import replace
 import json
+import os
 
 import pytest
 
@@ -12,6 +13,16 @@ from tests.support import eventually
 @pytest.fixture
 def channel(tmp_path):
     return Channel("channel-a", "channel", "test", str(tmp_path), False)
+
+
+def test_listing_is_newest_first(channel):
+    directory = artefacts.root(channel, setup=True)
+    for name, mtime in (("old.md", 1_700_000_000), ("b-new.md", 1_800_000_000), ("a-new.md", 1_800_000_000)):
+        (directory / name).write_text("x")
+        os.utime(directory / name, (mtime, mtime))
+    listed = artefacts.listing(channel)
+    assert [f["name"] for f in listed] == ["a-new.md", "b-new.md", "old.md"]
+    assert listed[0]["modified_at"] == "2027-01-15T08:00:00.000000+00:00"
 
 
 def test_folder_is_source_of_truth_and_isolated(channel):

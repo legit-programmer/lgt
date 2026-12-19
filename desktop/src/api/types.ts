@@ -495,6 +495,7 @@ export interface Artefact {
   kind: "markdown" | "html" | "pdf";
   size_bytes: number;
   revision: string;
+  modified_at: string;
 }
 
 export interface SavedMessage {

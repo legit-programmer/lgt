@@ -3,7 +3,7 @@ id: 20261021-artefacts
 title: Channel artefacts
 tags: [backend, desktop, api, security]
 created: 2026-10-21
-updated: 2026-11-08
+updated: 2026-12-19
 related: [20261008-context-and-sessions, 20261008-gateway-http, 20261008-screens, 20261025-focus-mode]
 summary: Filesystem artefacts, agent announcements, isolated previews and channel viewer.
 ---
@@ -13,7 +13,7 @@ summary: Filesystem artefacts, agent announcements, isolated previews and channe
 `lgt/artefacts.py` owns setup, safe paths, recursive discovery, metadata, bounded
 reads and complete `lgt-artefact` messages. Each channel uses its current
 `<cwd>/.lgt/artefacts/<channel_id>`; filenames are identities, not database rows.
-External rename/removal is reflected by subsequent listings. Cwd changes select
+`listing` returns files newest first by modification time (`modified_at`, UTC ISO), ties alphabetical. External rename/removal is reflected by subsequent listings. Cwd changes select
 the new folder; old files remain untouched. Files are never relocated automatically.
 
 `Orchestrator._execute` sets up and injects instructions before every turn.
@@ -35,7 +35,7 @@ Related: [context](context-and-sessions.md), [gateway](gateway-http.md),
 
 `ArtefactsTab.tsx` lists the channel folder, rechecking every three seconds while
 visible and on backend notifications. Selection is scoped to channel and cwd.
-Missing files show a recoverable message; the list always reflects current disk
+Rows show the folder, relative modified time and size; order is the backend's newest-first, never re-sorted in the UI. Missing files show a recoverable message; the list always reflects current disk
 contents. Rename/delete use dialogs and follow backend events, not optimistic
 state. Historical artefact messages have an Open button.
 

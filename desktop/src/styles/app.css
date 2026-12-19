@@ -2042,12 +2042,16 @@ html.is-scanning body > :not(.scan-overlay) {
 .artefacts-toolbar { display: flex; align-items: center; gap: var(--space-200); padding: var(--space-200) var(--space-300); border-bottom: 1px solid var(--stroke-1); }
 .artefacts-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .artefacts-spacer { flex: 1; }
-.artefact-list { overflow: auto; padding: var(--space-300); }
-.artefact-row { display: flex; align-items: center; gap: var(--space-300); width: 100%; text-align: left; padding: var(--space-300); border-radius: var(--radius-sm); }
-.artefact-row:hover { background: var(--surface-3); }
-.artefact-row > svg { flex: none; width: 20px; height: 20px; }
-.artefact-row > span { display: grid; gap: var(--space-100); min-width: 0; overflow-wrap: anywhere; }
-.artefact-row strong { font-weight: 500; }
+.artefact-list { display: flex; flex-direction: column; gap: var(--space-100); overflow: auto; padding: var(--space-200); }
+.artefact-row { display: flex; align-items: center; gap: var(--space-300); width: 100%; flex: none; text-align: left; padding: var(--space-200) var(--space-300); border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; cursor: pointer; }
+.artefact-row:hover { background: var(--surface-3); border-color: var(--stroke-1); }
+.artefact-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--radius-sm); background: var(--surface-3); border: 1px solid var(--stroke-1); color: var(--text-2); }
+.artefact-row:hover .artefact-icon { background: var(--surface-2); color: var(--text-1); }
+.artefact-icon > svg { width: 18px; height: 18px; }
+.artefact-main { display: grid; gap: var(--space-050); flex: 1; min-width: 0; }
+.artefact-main strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artefact-folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artefact-side { display: grid; gap: var(--space-050); flex: none; justify-items: end; text-align: right; white-space: nowrap; }
 .artefact-empty { padding: var(--space-600); text-align: center; color: var(--text-2); }
 .artefact-empty > svg { width: 32px; height: 32px; }
 .artefact-empty h2 { font-size: 1rem; margin: var(--space-300) 0; }

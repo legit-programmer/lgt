@@ -3,7 +3,7 @@ import type { ChannelSummary, ServerFrame } from "../api/types";
 import { useUi } from "./ui";
 import { useWorkspace } from "./workspace";
 const frame: ServerFrame = { type: "artefact_open", channel_id: "c1", artefact: {
-  name: "plan.md", path: "plan.md", kind: "markdown", size_bytes: 12, revision: "1", cwd: "/project",
+  name: "plan.md", path: "plan.md", kind: "markdown", size_bytes: 12, revision: "1", modified_at: "2026-12-19T10:00:00.000000+00:00", cwd: "/project",
 } };
 beforeEach(() => {
   useWorkspace.setState({ channels: { c1: { cwd: "/project" } as ChannelSummary }, lastEventId: 0, artefactRevision: 0 });

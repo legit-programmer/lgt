@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 import re
 from typing import Any
@@ -50,7 +51,8 @@ def describe(channel: Channel, name: str) -> dict[str, Any]:
     path = path_for(channel, name)
     stat = path.stat()
     return {"name": path.name, "path": name, "kind": TYPES[path.suffix.lower()],
-            "size_bytes": stat.st_size, "revision": f"{stat.st_mtime_ns}-{stat.st_size}"}
+            "size_bytes": stat.st_size, "revision": f"{stat.st_mtime_ns}-{stat.st_size}",
+            "modified_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(timespec="microseconds")}
 
 
 def listing(channel: Channel) -> list[dict[str, Any]]:
@@ -66,7 +68,9 @@ def listing(channel: Channel) -> list[dict[str, Any]]:
                 result.append(describe(channel, path.relative_to(directory).as_posix()))
             except (OSError, KeyError, WorkspaceError):
                 continue  # An external edit may race the directory scan.
-    return sorted(result, key=lambda item: item["path"].casefold())
+    result.sort(key=lambda item: item["path"].casefold())
+    result.sort(key=lambda item: item["modified_at"], reverse=True)  # Newest first; stable, so ties stay alphabetical.
+    return result
 
 
 def read(channel: Channel, name: str) -> tuple[dict[str, Any], bytes]:
