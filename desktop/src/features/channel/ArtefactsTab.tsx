@@ -12,12 +12,13 @@ import { reportError, useWorkspace } from "../../store/workspace";
 const PdfArtefact = lazy(() => import("./PdfArtefact"));
 const noHandles = new Set<string>();
 const noAgents = {};
+type MutationKind = "rename" | "delete";
 
 export function ArtefactsTab({ channel }: { channel: ChannelSummary }) {
   const revision = useWorkspace((s) => s.artefactRevision);
   const selection = useUi((s) => s.selectedArtefact);
   const [refresh, setRefresh] = useState(0);
-  const [action, setAction] = useState<"rename" | "delete" | null>(null);
+  const [action, setAction] = useState<{ kind: MutationKind; target: Artefact; selection: NonNullable<typeof selection> } | null>(null);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const now = Date.now();
@@ -28,12 +29,28 @@ export function ArtefactsTab({ channel }: { channel: ChannelSummary }) {
   });
   const selectedPath = selection?.channelId === channel.channel_id && selection.cwd === channel.cwd ? selection.path : null;
   const selected = files.data?.find((file) => file.path === selectedPath);
+  const targetChanged = action !== null && (selection !== action.selection || selectedPath !== action.target.path
+    || (files.isSuccess && selected?.revision !== action.target.revision));
+  const confirmation = targetChanged ? null : action;
+  useEffect(() => {
+    if (targetChanged) setAction(null);
+  }, [targetChanged]);
+
+  const newName = name.trim();
+  const canSubmit = confirmation !== null && files.isSuccess && !saving
+    && (confirmation.kind === "delete" || (newName !== "" && newName !== confirmation.target.name));
+  const openAction = (kind: MutationKind) => {
+    if (!selected || !selection) return;
+    setName(selected.name);
+    setAction({ kind, target: selected, selection });
+  };
   const mutate = async () => {
-    if (!selected || !action) return;
+    if (!canSubmit || !confirmation || useUi.getState().selectedArtefact !== confirmation.selection) return;
+    const { kind, selection: { channelId }, target: { path } } = confirmation;
     setSaving(true);
     try {
-      if (action === "rename") await api.renameArtefact(channel.channel_id, selected.path, name.trim());
-      else await api.deleteArtefact(channel.channel_id, selected.path);
+      if (kind === "rename") await api.renameArtefact(channelId, path, newName);
+      else await api.deleteArtefact(channelId, path);
       setAction(null);
       await files.refetch();
     } catch (error) { reportError(error); }
@@ -44,9 +61,9 @@ export function ArtefactsTab({ channel }: { channel: ChannelSummary }) {
       {selectedPath ? <button className="fv-icon-btn" aria-label="All artefacts" onClick={() => useUi.getState().clearArtefact()}><ArrowLeft /></button> : null}
       <span className="artefacts-title" title={selected?.path}>{selected?.name ?? "Channel artefacts"}</span>
       <button className="fv-icon-btn" aria-label="Refresh artefacts" onClick={() => { setRefresh((n) => n + 1); void files.refetch(); }}><RefreshCw /></button>
-      {selected ? <>
-        <button className="fv-icon-btn" aria-label="Rename artefact" onClick={() => { setName(selected.name); setAction("rename"); }}><Pencil /></button>
-        <button className="fv-icon-btn" aria-label="Delete artefact" onClick={() => setAction("delete")}><Trash2 /></button>
+      {selected && files.isSuccess ? <>
+        <button className="fv-icon-btn" aria-label="Rename artefact" disabled={saving} onClick={() => openAction("rename")}><Pencil /></button>
+        <button className="fv-icon-btn" aria-label="Delete artefact" disabled={saving} onClick={() => openAction("delete")}><Trash2 /></button>
       </> : null}
     </div>
     {files.isError ? <p className="artefact-notice" role="alert">{files.error.message}</p>
@@ -67,18 +84,18 @@ export function ArtefactsTab({ channel }: { channel: ChannelSummary }) {
           </span>
         </button>)}
       </div>}
-    <Dialog.Root open={action !== null} onOpenChange={(open) => { if (!open && !saving) setAction(null); }}>
-      <Dialog.Portal><Dialog.Overlay className="fv-dialog-overlay" /><Dialog.Content className="fv-dialog fv-glass">
-        <Dialog.Title className="fv-dialog-title">{action === "rename" ? "Rename artefact" : "Delete artefact"}</Dialog.Title>
-        <Dialog.Description className="fv-dialog-desc">{action === "rename" ? "Keep the file extension. This renames the file on disk." : `Delete ${selected?.name ?? "this file"} from disk? This cannot be undone.`}</Dialog.Description>
+    <Dialog.Root open={confirmation !== null} onOpenChange={(open) => { if (!open && !saving) setAction(null); }}>
+      {confirmation ? <Dialog.Portal><Dialog.Overlay className="fv-dialog-overlay" /><Dialog.Content className="fv-dialog fv-glass">
+        <Dialog.Title className="fv-dialog-title">{confirmation.kind === "rename" ? "Rename artefact" : "Delete artefact"}</Dialog.Title>
+        <Dialog.Description className="fv-dialog-desc">{confirmation.kind === "rename" ? `Rename ${confirmation.target.path} on disk. Keep the file extension.` : `Delete ${confirmation.target.path} from disk? This cannot be undone.`}</Dialog.Description>
         <form className="fv-field" onSubmit={(event) => { event.preventDefault(); void mutate(); }}>
-          {action === "rename" ? <><label htmlFor="artefact-name">Filename</label><input id="artefact-name" className="fv-input" value={name} onChange={(event) => setName(event.target.value)} /></> : null}
+          {confirmation.kind === "rename" ? <><label htmlFor="artefact-name">Filename</label><input id="artefact-name" className="fv-input" value={name} onChange={(event) => setName(event.target.value)} /></> : null}
           <div className="fv-dialog-actions">
             <button type="button" className="fv-btn fv-btn--ghost" disabled={saving} onClick={() => setAction(null)}>Cancel</button>
-            <button className={`fv-btn ${action === "delete" ? "fv-btn--danger" : "fv-btn--primary"}`} disabled={saving || !selected || (action === "rename" && (!name.trim() || name.trim() === selected.name))}>{saving ? "Saving…" : action === "rename" ? "Rename" : "Delete"}</button>
+            <button className={`fv-btn ${confirmation.kind === "delete" ? "fv-btn--danger" : "fv-btn--primary"}`} disabled={!canSubmit}>{saving ? "Saving…" : confirmation.kind === "rename" ? "Rename" : "Delete"}</button>
           </div>
         </form>
-      </Dialog.Content></Dialog.Portal>
+      </Dialog.Content></Dialog.Portal> : null}
     </Dialog.Root>
   </div>;
 }

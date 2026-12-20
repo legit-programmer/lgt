@@ -24,6 +24,8 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 - Local frontend prototype for visual review only. Group channel and DM navigation, adapt side panes to available width, preserve drafts and scroll across inspector changes, and show recorded thread context. No API or daemon changes.
 
+- Close a pending rename or delete confirmation when a live artefact opening changes the selection or the listed file disappears or changes revision. Confirmations display the file's relative path.
+
 ## 2026-12-19
 
 - Sort the channel artefact list newest first using a new backend-owned `modified_at` field, and restyle the list rows (icon tile, folder, relative time, human size) instead of unstyled default buttons.
