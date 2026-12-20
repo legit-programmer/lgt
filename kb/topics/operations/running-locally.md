@@ -3,7 +3,7 @@ id: 20261008-running-locally
 title: Running locally
 tags: [ops, config]
 created: 2026-10-08
-updated: 2026-11-22
+updated: 2026-12-20
 related: [20261010-desktop-daemon, 20261008-runtime-and-config, 20261008-origins-and-media, 20261008-testing]
 summary: Step-by-step commands to run the backend and the desktop app together for development, including the config the desktop needs and how to point the app at another backend.
 ---
@@ -51,6 +51,17 @@ The Tauri shell starts the backend automatically. `LGT_CONFIG` selects an absolu
 
 - `pnpm bundle` builds installers with the standalone Python runtime, locked production dependencies, and backend source. It uses `src-tauri/tauri.release.conf.json`.
 - `pnpm tauri build --no-bundle` builds only the shell. Distribute a build made with the release configuration to include the backend.
+
+## Testing the phone against a dev backend
+
+No environment variable controls this. In debug builds, the desktop daemon reads the repo's `config.local.json` (or the absolute path in `LGT_CONFIG`). To let a phone on the same Wi-Fi connect:
+
+1. In `settings`, set `"listen_host": "0.0.0.0"`, `"listen_port": 8000` and `"advertised_url": "http://<PC LAN IP>:8000"`. With `listen_host` set, the daemon keeps the configured port instead of a dynamic one.
+2. Allow inbound TCP 8000 on private networks in Windows Firewall.
+3. Restart the backend: quit the workspace, then relaunch `pnpm tauri dev`.
+4. Under **Settings → Devices**, add a device, then scan its QR code with the release APK, which allows plain HTTP.
+
+Remote listening always requires the device credential, and plain HTTP exposes it on that network. See [mobile client](../desktop/mobile-client.md).
 
 ## Things that cost model usage
 
