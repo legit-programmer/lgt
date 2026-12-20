@@ -39,3 +39,15 @@ it("renames and deletes the selection only after backend events", () => {
   useWorkspace.getState().applyFrame({ type: "event", event: { ...event, id: 2, seq: 2, payload: { ...event.payload, path: "next.md", new_path: null } } });
   expect(useUi.getState().selectedArtefact).toBeNull();
 });
+
+it("restores the sidebar after preview unless the user had it hidden", () => {
+  const ui = useUi.getState();
+  ui.openArtefact("c1", "/project", "plan.md");
+  ui.openArtefact("c1", "/project", "notes.md");
+  ui.setDetailTab("agents");
+  expect(useUi.getState().sidebarOpen).toBe(true);
+  ui.setSidebarOpen(false);
+  ui.openArtefact("c1", "/project", "plan.md");
+  ui.setDetailOpen(false);
+  expect(useUi.getState().sidebarOpen).toBe(false);
+});

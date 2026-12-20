@@ -42,12 +42,13 @@ export interface BlockContext {
   onReply: (seq: number, selection?: string) => void;
 }
 
-export function MessageContent({ message, text, ctx, collapsible, inThread }: {
+export function MessageContent({ message, text, ctx, collapsible, inThread, latestReply }: {
   message: WorkspaceEvent<MessagePayload>; text: string; ctx: BlockContext;
   /** Cap a long body with a fade and Show more (the person's own messages). */
   collapsible?: boolean;
   /** Threads have no Reply gutter; their save control sits inline. */
   inThread?: boolean;
+  latestReply?: boolean;
 }) {
   const body = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<string | null>(null);
@@ -58,6 +59,7 @@ export function MessageContent({ message, text, ctx, collapsible, inThread }: {
   }, []);
   return (
     <div className="fv-reply-message" data-seq={message.seq} data-message-seq={message.seq}>
+      {latestReply ? <div className="fv-meta fv-latest-reply">Latest reply</div> : null}
       {message.payload.reply ? <ReplyQuoteView quote={message.payload.reply} displayName={ctx.displayName} /> : null}
       <div ref={body} className="fv-message-text">
         {collapsible
@@ -204,7 +206,7 @@ function AttachmentLink({ item }: { item: AttachmentSummary }) {
 
 // Agent run segments --------------------------------------------------------
 
-export function RunSegment({ block, ctx }: { block: RunBlock; ctx: BlockContext }) {
+export function RunSegment({ block, ctx, latestReplySeq }: { block: RunBlock; ctx: BlockContext; latestReplySeq?: number }) {
   const agent = ctx.agents[block.agentId];
   const run = block.runId ? ctx.runs[block.runId] : undefined;
   const partial = useWorkspace((s) => (block.live && block.runId ? s.partials[block.runId]?.text : undefined));
@@ -240,11 +242,17 @@ export function RunSegment({ block, ctx }: { block: RunBlock; ctx: BlockContext 
             ) : (
               <span className="fv-meta">{clockTime(block.ts)}</span>
             )}
+            {live && block.runId ? (
+              <button className="fv-btn fv-btn--danger fv-btn--sm fv-msg-stop" onClick={stop} disabled={stopping}>
+                <Square /> Stop
+              </button>
+            ) : null}
           </div>
         ) : null}
         <div className="fv-msg-body">
           {block.messages.map((message) => (
-            <MessageContent key={message.seq} message={message} text={message.payload.text} ctx={ctx} />
+            <MessageContent key={message.seq} message={message} text={message.payload.text} ctx={ctx}
+              latestReply={message.seq === latestReplySeq} />
           ))}
           {live && partial && !thread ? (
             <div className="partial-text">
@@ -266,13 +274,6 @@ export function RunSegment({ block, ctx }: { block: RunBlock; ctx: BlockContext 
           </div></div>
         ) : null}
       </div>
-      {live && block.runId && !block.cont ? (
-        <div className="fv-msg-actions">
-          <button className="fv-btn fv-btn--danger fv-btn--sm" onClick={stop} disabled={stopping}>
-            <Square /> Stop
-          </button>
-        </div>
-      ) : null}
     </article>
   );
 }
@@ -286,13 +287,14 @@ function ThreadLink({ thread, live, partial }: { thread: ThreadInfo; live: boole
   const preview = live ? (partial ? lastLine(partial) : thread.preview) : null;
   return (
     <button type="button" className={`fv-thread-link${open ? " is-open" : ""}${live ? " fv-thread-link--live" : ""}`}
-      aria-expanded={open} aria-label={`${open ? "Close" : "Open"} thread${counts ? `, ${counts}` : ""}`}
+      data-thread-id={thread.runId} aria-expanded={open} aria-controls={open ? "run-thread" : undefined}
+      aria-label={`${open ? "Close" : "Open"} run thread${counts ? `, ${counts}` : ""}`}
       onClick={() => (open ? closeThread() : openThread(thread.runId))}>
       <MessagesSquare />
-      <span className="fv-thread-count">{counts || "Thread"}</span>
+      <span className="fv-thread-label">Run thread</span>
+      {counts ? <span className="fv-thread-count">{counts}</span> : null}
       {thread.errors ? <span className="fv-chip fv-chip--failed">{thread.errors} err</span> : null}
-      {preview ? <span className="fv-thread-preview" title={preview}>{preview}</span>
-        : <span className="fv-thread-cta">{open ? "Hide thread" : "View thread"}</span>}
+      {preview ? <span className="fv-thread-preview" title={preview}>{preview}</span> : null}
       <ChevronRight className="fv-thread-chevron" />
     </button>
   );

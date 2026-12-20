@@ -14,7 +14,7 @@ export const isIos = platform === "ios";
 export const isWindowsDesktop = platform === "windows";
 
 const COMPACT_QUERY = "(max-width: 760px)";
-/** A phone-width touch screen: panels open by swiping instead of top bar toggles (lib/gestures.ts). */
+/** A phone-width touch screen: panels can also open by swiping (lib/gestures.ts). */
 const TOUCH_PANELS_QUERY = "(max-width: 760px) and (pointer: coarse)";
 
 function matches(query: string): boolean {
@@ -43,4 +43,9 @@ export function useCompactLayout(): boolean {
 /** Phone-width touch layout: swipes open and close the panels. */
 export function useTouchPanels(): boolean {
   return useMediaQuery(TOUCH_PANELS_QUERY);
+}
+
+/** Below this width there isn't room for both side panes and a readable chat. */
+export function useNarrowLayout(): boolean {
+  return useMediaQuery("(max-width: 1119px)");
 }

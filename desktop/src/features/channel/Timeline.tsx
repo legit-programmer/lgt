@@ -1,5 +1,5 @@
 import { ArrowDown } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { api } from "../../api/client";
 import { buildTimeline, sortedEvents, type Block } from "../../lib/timeline";
 import { useUi, type View } from "../../store/ui";
@@ -37,10 +37,15 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
   const [awayAt, setAwayAt] = useState<number | null>(null);
   // Until this time, scroll events come from our own smooth jump and don't count as scrolling away.
   const jumpingUntil = useRef(0);
+  const jumpId = useId();
 
   const events = useMemo(() => (timeline ? sortedEvents(timeline.events) : []), [timeline]);
   const blocks = useMemo(() => buildTimeline(events, runs, queue), [events, runs, queue]);
   const latestSeq = events.length ? events[events.length - 1].seq : 0;
+  const latestReplySeq = blocks.reduce((latest, block) => (
+    block.type === "run" && !block.live ? Math.max(latest, block.messages.at(-1)?.seq ?? 0) : latest
+  ), 0);
+  const hasNewActivity = awayAt !== null && latestSeq > awayAt;
 
   // Keep the view pinned to the newest block while content grows (streaming).
   useLayoutEffect(() => {
@@ -132,9 +137,11 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
     if (element.scrollTop < 200 && timeline?.hasOlder && !timeline.loading) void loadOlder(channelId);
   };
 
-  const jumpToLatest = () => {
+  const jumpToLatest = (event: MouseEvent<HTMLButtonElement>) => {
     const element = scroller.current;
     if (!element) return;
+    // The button disappears after activation. Keep keyboard scrolling in the conversation.
+    if (document.activeElement === event.currentTarget) element.focus({ preventScroll: true });
     pinned.current = true;
     setAwayAt(null);
     jumpingUntil.current = Date.now() + 800;
@@ -146,7 +153,8 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
   }
 
   return (
-    <div className="timeline" ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-busy={timeline?.loading}>
+    <div className="timeline" ref={scroller} onScroll={onScroll} tabIndex={-1}
+      role="log" aria-live="polite" aria-busy={timeline?.loading}>
       <div className="timeline-inner" ref={content}>
         {events.length === 0 ? (
           <TimelineSkeleton rows={4} />
@@ -155,13 +163,16 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
             ? <TimelineSkeleton rows={2} />
             : <div className="timeline-older fv-meta">Scroll up for earlier messages</div>
         ) : null}
-        {blocks.map((block) => <BlockView key={block.key} block={block} ctx={ctx} />)}
+        {blocks.map((block) => <BlockView key={block.key} block={block} ctx={ctx} latestReplySeq={latestReplySeq} />)}
       </div>
       {awayAt !== null ? (
         <div className="timeline-jump">
-          <button type="button" className={`fv-btn fv-btn--sm timeline-jump-btn${latestSeq > awayAt ? " has-new" : ""}`}
+          <button type="button" className="fv-btn timeline-jump-btn"
+            aria-labelledby={jumpId} aria-describedby={hasNewActivity ? `${jumpId}-activity` : undefined}
             onClick={jumpToLatest}>
-            <ArrowDown /> {latestSeq > awayAt ? "New activity" : "Jump to latest"}
+            <ArrowDown aria-hidden="true" />
+            <span id={jumpId}>Jump to latest</span>
+            {hasNewActivity ? <span id={`${jumpId}-activity`} className="timeline-jump-activity">New activity</span> : null}
           </button>
         </div>
       ) : null}
@@ -193,12 +204,12 @@ function TimelineSkeleton({ rows }: { rows: number }) {
   );
 }
 
-function BlockView({ block, ctx }: { block: Block; ctx: BlockContext }) {
+function BlockView({ block, ctx, latestReplySeq }: { block: Block; ctx: BlockContext; latestReplySeq: number }) {
   switch (block.type) {
     case "human":
       return block.deleted ? null : <HumanMessage block={block} ctx={ctx} />;
     case "run":
-      return <RunSegment block={block} ctx={ctx} />;
+      return <RunSegment block={block} ctx={ctx} latestReplySeq={latestReplySeq} />;
     case "routing":
       return <RoutingNotice event={block.event} ctx={ctx} />;
     case "run_end":

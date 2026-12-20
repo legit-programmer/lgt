@@ -114,18 +114,31 @@ export function sortedEvents(events: Record<number, WorkspaceEvent>): WorkspaceE
   return Object.values(events).sort((a, b) => a.seq - b.seq);
 }
 
-export function buildTimeline(
-  events: WorkspaceEvent[],
-  runs: Record<string, RunState | undefined>,
-  queue: QueueItem[] = [],
-): Block[] {
+function messageEdits(events: WorkspaceEvent[]) {
   const edits = new Map<number, { text?: string; deleted?: boolean }>();
   for (const event of events) {
     if (event.kind !== "message_edit") continue;
     const payload = event.payload as { target_seq: number; text?: string; deleted?: boolean };
     edits.set(payload.target_seq, { ...edits.get(payload.target_seq), ...payload });
   }
+  return edits;
+}
 
+/** Only show a run's recorded trigger, and only if it is loaded and still visible. */
+export function threadPrompt(events: WorkspaceEvent[], seq: number | undefined): string | null {
+  if (seq === undefined) return null;
+  const trigger = events.find((event) => event.seq === seq);
+  if (!trigger || trigger.kind !== "message") return null;
+  const edit = messageEdits(events).get(seq);
+  return edit?.deleted ? null : edit?.text ?? as<MessagePayload>(trigger).payload.text;
+}
+
+export function buildTimeline(
+  events: WorkspaceEvent[],
+  runs: Record<string, RunState | undefined>,
+  queue: QueueItem[] = [],
+): Block[] {
+  const edits = messageEdits(events);
   const queuedFor = new Map<number, string[]>();
   const steerableFor = new Map<number, string[]>();
   const awaitingRoute = new Set<number>();

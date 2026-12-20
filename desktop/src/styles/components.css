@@ -641,7 +641,7 @@ select {
   display: grid;
   grid-template-columns: var(--size-avatar) minmax(0, 1fr);
   column-gap: var(--space-300);
-  padding: var(--space-300) var(--space-300) var(--space-300) var(--space-300);
+  padding: var(--space-200) var(--space-300);
   border-radius: var(--radius-lg);
 }
 
@@ -651,6 +651,15 @@ select {
   flex-wrap: wrap;
   gap: var(--space-200);
   min-height: 26px;
+}
+
+.fv-msg-head > .fv-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fv-msg-stop {
+  margin-inline-start: auto;
 }
 
 .fv-msg-author {
@@ -747,6 +756,13 @@ select {
   position: relative;
 }
 
+.fv-latest-reply {
+  margin-block-end: var(--space-050);
+  color: var(--text-2);
+  font-weight: 600;
+  overflow-anchor: none;
+}
+
 .fv-message-text,
 .fv-reply-message > .fv-reply-quote,
 .partial-text {
@@ -820,7 +836,7 @@ select {
   width: fit-content;
   padding: var(--space-150) var(--space-300);
   border-radius: var(--radius-lg);
-  background: var(--glass-pane-raised);
+  background: color-mix(in srgb, var(--surface-3) 60%, var(--glass-pane-raised));
 }
 
 .fv-msg--human:not(.fv-msg--queued) .fv-msg-body > :first-child {
@@ -1387,9 +1403,10 @@ button.fv-tool:hover {
   padding: var(--space-100) var(--space-250) var(--space-100) var(--space-200);
   border: 1px solid var(--stroke-1);
   border-radius: var(--radius-md);
-  background: transparent;
+  background: var(--surface-1);
   color: var(--text-2);
   font: var(--type-meta);
+  font-size: 13px;
   text-align: left;
   cursor: pointer;
 }
@@ -1412,14 +1429,14 @@ button.fv-tool:hover {
   height: 14px;
 }
 
-.fv-thread-count {
+.fv-thread-label {
   flex: none;
   color: var(--text-1);
   font-weight: 600;
 }
 
-.fv-thread-preview,
-.fv-thread-cta {
+.fv-thread-count,
+.fv-thread-preview {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -3,7 +3,8 @@ import { ArrowLeft, ArrowRight, Bot, Copy, Hash, Minus, PanelLeft, Plus, Square,
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useUi } from "../store/ui";
-import { isAndroid, isMobile, useCompactLayout, useTouchPanels } from "../lib/platform";
+import { isAndroid, isMobile } from "../lib/platform";
+import { usePaneLayout } from "../lib/usePaneLayout";
 
 /*
  * The window's top bar. It is the title bar and the app chrome in one row:
@@ -18,8 +19,7 @@ import { isAndroid, isMobile, useCompactLayout, useTouchPanels } from "../lib/pl
  *
  * On a phone there is no window to drag or control, the sidebar is a drawer, and
  * Forward and the "new" menu are dropped for space (the sidebar's section
- * buttons cover it); Android's back gesture replaces Back. On touch phones the
- * panels open by swiping (lib/gestures.ts), so the sidebar toggle goes too.
+ * buttons cover it); Android's back gesture replaces Back. Swiping remains an alternative to the buttons.
  */
 
 const SLOT_IDS = { title: "topbar-title", actions: "topbar-actions" } as const;
@@ -62,11 +62,7 @@ function useUndecoratedWindow() {
 
 export function TopBar({ workspace }: { workspace: boolean }) {
   const { win, maximized } = useUndecoratedWindow();
-  const compact = useCompactLayout();
-  const touchPanels = useTouchPanels();
-  const sidebarOpen = useUi((s) => s.sidebarOpen);
-  const toggleSidebar = useUi((s) => s.toggleSidebar);
-  const setSidebarOpen = useUi((s) => s.setSidebarOpen);
+  const { compact, sidebarOpen, toggleSidebar } = usePaneLayout();
   const canBack = useUi((s) => s.historyIndex > 0);
   const canForward = useUi((s) => s.historyIndex < s.history.length - 1);
   const back = useUi((s) => s.back);
@@ -77,22 +73,19 @@ export function TopBar({ workspace }: { workspace: boolean }) {
   // Mobile has no window to drag; the attribute would only fail permission checks.
   const drag = isMobile ? undefined : true;
   const showBack = !(compact && isAndroid);
-  // On Android touch phones nothing is left in the lead zone, so it collapses.
-  const lead = workspace && (!touchPanels || showBack);
+  const drawerOpen = workspace && compact && sidebarOpen;
 
   return (
     <header className={`topbar${workspace && sidebarOpen && !compact ? " has-sidebar" : ""}`} data-tauri-drag-region={drag}>
-      {lead ? (
+      {workspace ? (
         <div className="topbar-lead" data-tauri-drag-region={drag}>
-          {touchPanels ? null : (
-            <button className="fv-icon-btn" aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-              title={`${sidebarOpen ? "Hide" : "Show"} sidebar (Ctrl+B)`} aria-keyshortcuts="Control+B"
-              aria-pressed={sidebarOpen} onClick={compact ? () => setSidebarOpen(!sidebarOpen) : toggleSidebar}>
-              <PanelLeft />
-            </button>
-          )}
+          <button className="fv-icon-btn" aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+            title={`${sidebarOpen ? "Hide" : "Show"} sidebar (Ctrl+B)`} aria-keyshortcuts="Control+B"
+            aria-pressed={sidebarOpen} aria-controls="workspace-sidebar" id="sidebar-toggle" onClick={toggleSidebar}>
+            <PanelLeft />
+          </button>
           {showBack ? (
-            <button className="fv-icon-btn" aria-label="Back" disabled={!canBack} onClick={back}><ArrowLeft /></button>
+            <button className="fv-icon-btn" aria-label="Back" disabled={!canBack} inert={drawerOpen} onClick={back}><ArrowLeft /></button>
           ) : null}
           {compact ? null : (
             <button className="fv-icon-btn" aria-label="Forward" disabled={!canForward} onClick={forward}><ArrowRight /></button>
@@ -116,7 +109,7 @@ export function TopBar({ workspace }: { workspace: boolean }) {
           )}
         </div>
       ) : null}
-      <div className="topbar-main" data-tauri-drag-region={drag}>
+      <div className="topbar-main" inert={drawerOpen} data-tauri-drag-region={drag}>
         <div id={SLOT_IDS.title} className="topbar-title" data-tauri-drag-region={drag} />
         <div id={SLOT_IDS.actions} className="topbar-actions" />
       </div>

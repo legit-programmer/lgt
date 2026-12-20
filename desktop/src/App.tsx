@@ -21,7 +21,8 @@ import { SettingsScreen } from "./features/settings/SettingsScreen";
 import { ScanOverlay } from "./components/ScanOverlay";
 import { PathPromptHost } from "./components/PathPrompt";
 import { ClosePromptHost } from "./components/ClosePrompt";
-import { isMobile, useCompactLayout, useTouchPanels } from "./lib/platform";
+import { isMobile, useTouchPanels } from "./lib/platform";
+import { usePaneLayout } from "./lib/usePaneLayout";
 import { swipeAction, useSwipe } from "./lib/gestures";
 import { cancelScan, isScanning } from "./lib/scan";
 
@@ -143,10 +144,9 @@ function Workspace() {
   const navigate = useUi((s) => s.navigate);
   const openChannel = useUi((s) => s.openChannel);
   const setPaletteOpen = useUi((s) => s.setPaletteOpen);
-  const sidebarOpen = useUi((s) => s.sidebarOpen);
+  const { compact, narrow, sidebarOpen, toggleSidebar, detail } = usePaneLayout();
   const setSidebarOpen = useUi((s) => s.setSidebarOpen);
   const setDetailOpen = useUi((s) => s.setDetailOpen);
-  const compact = useCompactLayout();
   const touchPanels = useTouchPanels();
   const agents = useWorkspace((s) => s.agents);
   const channels = useWorkspace((s) => s.channels);
@@ -175,14 +175,33 @@ function Workspace() {
     if (recent) openChannel(recent.channel_id, undefined, { replace: true });
   }, [view.kind, hasAgents, channels, navigate, openChannel]);
 
+  useLayoutEffect(() => {
+    if (narrow) setDetailOpen(false);
+  }, [narrow, setDetailOpen]);
+
   // On a phone the sidebar and panel overlay the conversation: each view opens
   // with both closed, so picking a conversation from the drawer reveals it.
   // A layout effect, so a stored open sidebar never flashes over the first view.
   useLayoutEffect(() => {
     if (!compact) return;
+    const previous = useUi.getState().sidebarOpen;
+    return () => setSidebarOpen(previous);
+  }, [compact, setSidebarOpen]);
+
+  useLayoutEffect(() => {
+    if (!compact) return;
     setSidebarOpen(false);
     setDetailOpen(false);
   }, [compact, view, setSidebarOpen, setDetailOpen]);
+
+  useLayoutEffect(() => {
+    // The first compact render closes the stored desktop sidebar above.
+    if (!compact || !sidebarOpen || !useUi.getState().sidebarOpen) return;
+    document.querySelector<HTMLElement>(".sidebar-search")?.focus({ preventScroll: true });
+    return () => {
+      if (document.activeElement?.closest(".sidebar")) document.getElementById("sidebar-toggle")?.focus();
+    };
+  }, [compact, sidebarOpen]);
 
   // A missing or archived conversation (deep link, or archived elsewhere) falls back home.
   useEffect(() => {
@@ -194,7 +213,14 @@ function Workspace() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mod = event.ctrlKey || event.metaKey;
-      if (mod && event.key.toLowerCase() === "k") {
+      if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector('[role="dialog"],[role="menu"]')) {
+        const ui = useUi.getState();
+        if (compact && sidebarOpen) ui.setSidebarOpen(false);
+        else if (detail && (compact || ui.detailTab === "thread" || document.activeElement?.closest(".detail"))) {
+          if (ui.detailTab === "thread") ui.closeThread();
+          else ui.setDetailOpen(false);
+        }
+      } else if (mod && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPaletteOpen(true);
       } else if (mod && !event.shiftKey && event.code === "KeyB") {
@@ -202,9 +228,10 @@ function Workspace() {
         // The physical key is matched, since Alt changes event.key on some layouts.
         event.preventDefault();
         const ui = useUi.getState();
-        if (event.altKey) ui.setDetailOpen(!ui.detailOpen);
-        else if (compact) ui.setSidebarOpen(!ui.sidebarOpen);
-        else ui.toggleSidebar();
+        if (event.altKey) {
+          if (compact && sidebarOpen && hasDetail) ui.setSidebarOpen(false);
+          ui.setDetailOpen(!ui.detailOpen);
+        } else toggleSidebar();
       } else if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
         event.preventDefault();
         if (event.key === "ArrowLeft") useUi.getState().back();
@@ -213,13 +240,13 @@ function Workspace() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setPaletteOpen, compact]);
+  }, [setPaletteOpen, compact, sidebarOpen, detail, hasDetail, toggleSidebar]);
 
   return (
     <div className={`app${sidebarOpen && !compact ? "" : " app--no-sidebar"}`}>
       {sidebarOpen && compact ? <div className="drawer-scrim" aria-hidden="true" onClick={() => setSidebarOpen(false)} /> : null}
-      {sidebarOpen ? <Sidebar /> : null}
-      <main className="app-main">
+      <Sidebar hidden={!sidebarOpen} />
+      <main className="app-main" inert={compact && sidebarOpen}>
         {view.kind === "channel" && channels[view.channelId] ? (
           <ChannelScreen key={view.channelId} channelId={view.channelId} anchorSeq={view.anchorSeq} />
         ) : null}
