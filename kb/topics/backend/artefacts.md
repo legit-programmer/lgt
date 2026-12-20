@@ -3,7 +3,7 @@ id: 20261021-artefacts
 title: Channel artefacts
 tags: [backend, desktop, api, security]
 created: 2026-10-21
-updated: 2026-12-19
+updated: 2026-12-20
 related: [20261008-context-and-sessions, 20261008-gateway-http, 20261008-screens, 20261025-focus-mode]
 summary: Filesystem artefacts, agent announcements, isolated previews and channel viewer.
 ---
@@ -36,8 +36,10 @@ Related: [context](context-and-sessions.md), [gateway](gateway-http.md),
 `ArtefactsTab.tsx` lists the channel folder, rechecking every three seconds while
 visible and on backend notifications. Selection is scoped to channel and cwd.
 Rows show the folder, relative modified time and size; order is the backend's newest-first, never re-sorted in the UI. Missing files show a recoverable message; the list always reflects current disk
-contents. Rename/delete use dialogs and follow backend events, not optimistic
-state. Historical artefact messages have an Open button.
+contents. Rename and delete dialogs show the selected file's relative path, and
+the viewer follows backend events after a mutation. A pending confirmation closes
+if the selection or channel folder changes or if the list reports that the file
+is gone or has a different revision. Historical artefact messages have an Open button.
 
 `DetailPanel` adds Artefacts alongside Agents and Runs. Opening it hides the left
 sidebar and divides the desktop equally between chat and viewer. Phone layouts

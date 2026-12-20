@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-12-19
+updated: 2026-12-20
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,24 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2026-12-20
+
+- Use a background and stronger text for the selected sidebar row, with a separate keyboard focus outline.
+
+- Keep Jump to latest visible as the action when new activity arrives, and mark the latest visible agent reply.
+
+- Keep the active conversation visible in folded navigation, wrap long names at compact widths, and keep the phone drawer toggle usable during pane changes.
+
+- Show a compact agent roster, labeled run thread links and a thread action that focuses the conversation composer while preserving its draft.
+
+- Group channel and DM navigation, adapt side panes to available width, preserve drafts and scroll across inspector changes, and show recorded thread context.
+
+- Close a pending rename or delete confirmation when a live artefact opening changes the selection or the listed file disappears or changes revision. Confirmations display the file's relative path.
+
+- Apply corrections, deletions and full retractions to checkpoint summaries even when the edit is in the raw tail. Cold rebuilds skip older checkpoints that missed a covered edit.
+
+- Preserve composer edits made while a channel reply, direct message, or skill invocation is sending.
 
 ## 2026-12-19
 

@@ -3,7 +3,7 @@ id: 20261008-screens
 title: Screens and features
 tags: [desktop, ui]
 created: 2026-10-08
-updated: 2026-12-14
+updated: 2026-12-20
 related: [20261008-timeline-model, 20261008-live-state, 20261008-design-system, 20261008-open-gaps, 20261013-skill-invocation, 20261021-artefacts, 20261025-focus-mode, 20261208-message-steering]
 summary: Which desktop/src/features file implements each screen of Lgt Screens.pdf and the Settings page, which backend routes each uses, and which design elements are deliberately omitted.
 ---
@@ -11,6 +11,12 @@ summary: Which desktop/src/features file implements each screen of Lgt Screens.p
 # Screens and features
 
 > Summary: Which desktop/src/features file implements each screen of Lgt Screens.pdf and the Settings page, which backend routes each uses, and which design elements are deliberately omitted.
+
+## Workspace layout prototype (local review)
+
+At 1120px and above, the sidebar, timeline and inspector can scroll separately. At 761–1119px, details start closed and temporarily take the sidebar's place beside chat. At 760px or below, both panes overlay chat. At 600px or below the channel header uses a second row for actions. See `lib/usePaneLayout.ts`, `App.tsx`, `TopBar.tsx` and `styles/app.css`.
+
+Channels and direct messages collapse separately and keep their selected conversation visible. A selection via history or search reveals its group. At tablet and phone widths, the conversation title and the active navigation row can wrap onto two lines. Unread counts, active work and agent states use the server frames. Stop shares the live run header’s wrapping layout with the agent and status. The composer resizes when its available width changes. The panel supports left and right arrows between tabs. Back from a thread restores the previous tab, while × closes the panel. Run thread links carry update and tool counts. The thread’s **Compose in** button focuses the existing conversation composer and dismisses the sheet on phones. The composer labels the destination even when the draft has text.
 
 ## Map
 
@@ -71,9 +77,11 @@ Both channel and DM headers include `FocusModeToggle.tsx`. It patches `focus_mod
 
 See [open gaps](../status/open-gaps.md).
 
-## Agents tab cards
+## Agents tab roster
 
-Each card in `DetailPanel.tsx` shows the agent's avatar without a status ring (the badge carries the status), then `AgentFacts`: **Now** (the server's activity summary, only when this is the agent's one active run), **plan usage** (`PlanUsage`: the harness's 5-hour and weekly windows from the `harness_limits` frame, each with a bar, `% used` and its reset time, shown up front and turning red with "nearly full" from 90%), then a **View more** toggle. Behind it: **Context** here (messages, tokens and window as plain figures, with no meter, because most context tokens are cached and a fill bar misleads), **Last run** in this channel (`GET /runs?limit=1`, refetched when one of its runs changes status; it opens the run in the Runs view) and **All channels** token use. A harness with no reported limits (Gemini, custom, or before its first run) shows no plan usage. The run detail view reuses `PlanUsage` under a "<Harness> plan usage" heading. Remove from the channel moved into a ⋯ menu with a confirmation dialog. In the sidebar footer, Quit sits apart at the right and hovers red. The composer starts at one line and grows as you type.
+The rows in `DetailPanel.tsx` show identity, primary, provider and status. An active row shows the server's activity summary when the agent has only one active run. The ⋯ menu holds **Runs**, **Edit agent** and **Remove**. The chevron reveals context, the last run and all-channel token use. The last-run query starts when the row expands and refetches if its run status changes. Selecting the last run opens it in Runs.
+
+Reported plan usage stays visible in each row. The 5-hour and weekly windows include bars, percentages and reset times, with **nearly full** at 90%. The run detail view reuses the same plan usage display.
 
 ## Related
 

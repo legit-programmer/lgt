@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SkillCatalog, SkillEntry } from "../../api/types";
 import { useUi } from "../../store/ui";
@@ -35,7 +35,7 @@ afterEach(cleanup);
 function setup(allowMentions = true, existingId?: string) {
   const channelId = existingId ?? `skills-test-${++channelNumber}`;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><Composer channelId={channelId} placeholder="Message" members={[]}
+  render(<QueryClientProvider client={client}><Composer channelId={channelId} label="Message #work" members={[]}
     allowMentions={allowMentions} reply={null} replyLoading={false} displayName="You" onClearReply={vi.fn()} />
   </QueryClientProvider>);
   return channelId;
@@ -128,6 +128,34 @@ describe("skill discovery and invocation", () => {
     await waitFor(() => expect(mocks.invokeSkill).toHaveBeenCalledWith(channel, {
       skill_id: skill.skill_id, agent_id: "reviewer", arguments: "saved arguments", attachments: [],
     }));
+  });
+
+  it("preserves a newer executor selection while a skill invocation is in flight", async () => {
+    catalog = { ...catalog, skills: [{ ...skill, status: "ready", default_agent_id: "reviewer",
+      eligible_agent_ids: ["reviewer", "alternate"], agents: [skill.agents[1],
+        { ...skill.agents[1], agent_id: "alternate", handle: "alternate" }] }] };
+    let finish!: () => void;
+    mocks.invokeSkill.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    const channel = setup();
+    await selectSkill();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "/review arguments" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(mocks.invokeSkill).toHaveBeenCalledWith(channel, {
+      skill_id: skill.skill_id, agent_id: "reviewer", arguments: "arguments", attachments: [],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose agent or backend" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run with alternate" }));
+    await act(async () => finish());
+    expect(screen.getByText("/review · run with alternate")).toBeTruthy();
+    cleanup();
+    setup(true, channel);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })); });
+    expect(mocks.invokeSkill).toHaveBeenCalledTimes(2);
+    expect(mocks.invokeSkill).toHaveBeenLastCalledWith(channel, {
+      skill_id: skill.skill_id, agent_id: "alternate", arguments: "arguments", attachments: [],
+    });
   });
 
   it("blocks a restored selection when fresh server eligibility has changed", async () => {

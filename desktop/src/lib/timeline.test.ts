@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceEvent } from "../api/types";
-import { buildTimeline, toolGroupSummary, type RunBlock } from "./timeline";
+import { buildTimeline, threadPrompt, toolGroupSummary, type RunBlock } from "./timeline";
 
 let id = 0;
 function ev(seq: number, kind: string, payload: Record<string, unknown>, extra: Partial<WorkspaceEvent> = {}): WorkspaceEvent {
@@ -148,4 +148,13 @@ describe("buildTimeline", () => {
     ], {});
     expect(blocks.map((b) => b.type)).toEqual(["human", "notice", "notice", "notice"]);
   });
+});
+
+it("uses only the recorded thread trigger and respects edits, deletion and missing history", () => {
+  const events = [human(1, "first"), human(2, "another request"), ev(3, "message_edit", { target_seq: 1, text: "edited" })];
+  expect(threadPrompt(events, 1)).toBe("edited");
+  expect(threadPrompt(events, undefined)).toBeNull();
+  expect(threadPrompt(events, 5)).toBeNull();
+  events.push(ev(4, "message_edit", { target_seq: 1, deleted: true }));
+  expect(threadPrompt(events, 1)).toBeNull();
 });

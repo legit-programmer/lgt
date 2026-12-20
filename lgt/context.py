@@ -40,12 +40,16 @@ def _message_lines(store: Store, event: Event, label: str, edit: dict) -> list[s
 def render_delta(
     store: Store, agent_id: str, channel_id: str,
     from_seq: int, to_seq: int, mode: SessionMode,
+    *, edits_through_seq: int | None = None,
 ) -> str:
-    """Render exactly the requested log range, with edits visible at to_seq."""
+    """Render the requested log range, optionally applying edits beyond its end."""
     channel = store.get_channel(channel_id)
     all_events = store.events(channel_id, to_seq=to_seq)
+    edit_events = all_events
+    if edits_through_seq is not None and edits_through_seq > to_seq:
+        edit_events = all_events + store.events(channel_id, from_seq=to_seq + 1, to_seq=edits_through_seq)
     edits: dict[int, dict] = {}
-    for event in all_events:
+    for event in edit_events:
         if event.kind == "message_edit":
             target = event.payload["target_seq"]
             edits.setdefault(target, {}).update(event.payload)
@@ -206,25 +210,31 @@ def resolve_session(
 def cold_plan(events: list[Event]) -> SessionPlan:
     end_seq = max((e.seq for e in events), default=0)
     reset_seq = max((e.seq for e in events if e.kind == "context_reset"), default=0)
+    edits = [(e.seq, e.payload["target_seq"]) for e in events if e.kind == "message_edit"]
     checkpoints = [
         e for e in events
         if e.kind == "context_checkpoint"
         and reset_seq <= e.payload.get("covers_through_seq", -1) <= end_seq
         and e.seq > reset_seq
-        and not any(
-            edit.kind == "message_edit"
-            and edit.seq > e.seq
-            and edit.payload["target_seq"] <= e.payload["covers_through_seq"]
-            for edit in events
-        )
     ]
-    if checkpoints:
-        checkpoint = max(checkpoints, key=lambda e: e.seq)
-        return SessionPlan(
-            "cold", checkpoint.payload["covers_through_seq"] + 1,
-            None, checkpoint.payload["summary"],
-        )
-    return SessionPlan("cold", reset_seq + 1, None, None)
+    plan = SessionPlan("cold", reset_seq + 1, None, None)
+    stale_legacy = False
+    for checkpoint in sorted(checkpoints, key=lambda e: e.seq):
+        covers = checkpoint.payload["covers_through_seq"]
+        edits_through = checkpoint.payload.get("edits_through_seq")
+        if edits_through is None:
+            # A legacy summary only saw edits through its covered prefix. Later
+            # legacy summaries may have inherited it via the rolling prompt.
+            stale_legacy = stale_legacy or any(
+                covers < seq < checkpoint.seq and reset_seq < target <= covers
+                for seq, target in edits
+            )
+            if stale_legacy:
+                continue
+            edits_through = checkpoint.seq
+        if not any(seq > edits_through and target <= covers for seq, target in edits):
+            plan = SessionPlan("cold", covers + 1, None, checkpoint.payload["summary"])
+    return plan
 
 
 def rendered_size(store: Store, channel_id: str, from_seq: int, to_seq: int) -> int:

@@ -23,10 +23,19 @@ export function DetailPanel({ channel, members }: { channel: ChannelSummary; mem
   return (
     <aside className={`detail${tab === "artefacts" ? " detail--artefacts" : ""}`} aria-label="Channel details">
       <div className="detail-head">
-        <div className="fv-tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "agents"} onClick={() => setTab("agents")}>Agents</button>
-          <button role="tab" aria-selected={tab === "artefacts"} onClick={() => setTab("artefacts")}>Artefacts</button>
-          <button role="tab" aria-selected={tab === "run"} onClick={() => setTab("run")}>Runs</button>
+        <div className="fv-tabs" role="tablist" aria-label="Channel details" onKeyDown={(event) => {
+          if (event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+          const tabs = Array.from(event.currentTarget.querySelectorAll("button"));
+          const next = tabs.indexOf(event.target as HTMLButtonElement) + (event.key === "ArrowRight" ? 1 : -1);
+          const target = tabs[(next + tabs.length) % tabs.length];
+          event.preventDefault();
+          event.stopPropagation();
+          target.focus();
+          target.click();
+        }}>
+          <button role="tab" aria-selected={tab === "agents"} tabIndex={tab === "agents" ? 0 : -1} onClick={() => setTab("agents")}>Agents</button>
+          <button role="tab" aria-selected={tab === "artefacts"} tabIndex={tab === "artefacts" ? 0 : -1} onClick={() => setTab("artefacts")}>Artefacts</button>
+          <button role="tab" aria-selected={tab === "run"} tabIndex={tab === "run" ? 0 : -1} onClick={() => setTab("run")}>Runs</button>
         </div>
         <button className="fv-icon-btn" aria-label="Close panel" onClick={() => setOpen(false)}><X /></button>
       </div>
@@ -44,7 +53,11 @@ function AgentsTab({ channel, members }: { channel: ChannelSummary; members: Age
         <h2 className="detail-title">{members.length ? plural(members.length, "agent") : "No agents yet"}</h2>
         <AddAgentButton channel={channel} members={members} />
       </div>
-      {members.map((agent) => <AgentCard key={agent.agent_id} agent={agent} channel={channel} />)}
+      {members.length ? (
+        <ul className="agent-roster" aria-label="Channel agents">
+          {members.map((agent) => <AgentRow key={agent.agent_id} agent={agent} channel={channel} />)}
+        </ul>
+      ) : null}
       <ChannelFacts channel={channel} members={members} />
     </div>
   );
@@ -111,7 +124,7 @@ function AddAgentButton({ channel, members }: { channel: ChannelSummary; members
   );
 }
 
-function AgentCard({ agent, channel }: { agent: Agent; channel: ChannelSummary }) {
+function AgentRow({ agent, channel }: { agent: Agent; channel: ChannelSummary }) {
   const status = useWorkspace((s) => s.statuses[agent.agent_id]);
   const harnesses = useQuery({ queryKey: ["harnesses"], queryFn: api.harnesses });
   const navigate = useUi((s) => s.navigate);
@@ -119,6 +132,8 @@ function AgentCard({ agent, channel }: { agent: Agent; channel: ChannelSummary }
   const showRuns = useUi((s) => s.showRuns);
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const factsId = `agent-facts-${channel.channel_id}-${agent.agent_id}`;
   const here = channel.active_runs.find((r) => r.agent_id === agent.agent_id);
   const running = status?.active_runs.length ?? 0;
   const state = here ? (here.status === "queued" ? "queued" : "working") : status?.state === "failed" ? "failed" : "idle";
@@ -136,36 +151,42 @@ function AgentCard({ agent, channel }: { agent: Agent; channel: ChannelSummary }
   };
 
   const primary = channel.primary_agent_id === agent.agent_id;
+  // Activity is per agent, so show it here only when this is the agent's one run.
+  const activity = state === "working" && status?.active_runs.length === 1 ? status.activity : null;
 
   return (
-    <div className="fv-card agent-card">
-      <div className="agent-card-top">
-        {/* The badge carries the status here; a ring on the avatar would repeat it. */}
+    <li className="agent-row">
+      <div className="agent-row-summary">
         <AgentAvatar agent={agent} />
-        <div className="agent-card-text">
-          <span className="agent-card-name">
+        <div className="agent-row-text">
+          <span className="agent-row-name">
             <span className="fv-name" style={hueStyle(agent)}><AgentInference agent={agent}>{agent.handle}</AgentInference></span>
-            {primary ? <span className="agent-card-primary">Primary</span> : null}
+            {primary ? <span className="agent-row-primary">Primary</span> : null}
           </span>
-          <span className="fv-meta fv-provider-label"><ProviderLogo harness={agent.harness} />{cliTitle(agent, harnesses.data)}</span>
+          <span className="fv-meta fv-provider-label" title={cliTitle(agent, harnesses.data)}>
+            <ProviderLogo harness={agent.harness} />
+            <span className="agent-row-model">{cliTitle(agent, harnesses.data)}</span>
+          </span>
         </div>
-        <StatusBadge state={state} since={state === "working" ? here?.started_at : undefined} />
-      </div>
-      <AgentFacts agent={agent} channel={channel} working={state === "working"} />
-      <div className="agent-card-actions">
-        <button className="fv-btn fv-btn--ghost fv-btn--sm" onClick={() => showRuns(agent.agent_id)}>
-          <History /> Runs{running ? ` · ${running} running` : ""}
+        <StatusBadge plain state={state} since={state === "working" ? here?.started_at : undefined} />
+        <button type="button" className="fv-icon-btn fv-icon-btn--sm" aria-expanded={expanded} aria-controls={factsId}
+          aria-label={`Details for ${agent.handle}`} title={expanded ? "Hide details" : "Show details"}
+          onClick={() => setExpanded((open) => !open)}>
+          {expanded ? <ChevronUp /> : <ChevronDown />}
         </button>
-        <button className="fv-btn fv-btn--ghost fv-btn--sm" onClick={() => navigate({ kind: "agent-edit", agentId: agent.agent_id, returnTo: view })}>
-          <Pencil /> Edit
-        </button>
-        <span className="conversation-head-spacer" />
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
             <button className="fv-icon-btn fv-icon-btn--sm" aria-label={`More actions for ${agent.handle}`}><MoreHorizontal /></button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content className="fv-menu fv-glass" align="end" sideOffset={6}>
+              <DropdownMenu.Item className="fv-menu-item" onSelect={() => showRuns(agent.agent_id)}>
+                <History /> Runs{running ? ` · ${running} running` : ""}
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className="fv-menu-item" onSelect={() => navigate({ kind: "agent-edit", agentId: agent.agent_id, returnTo: view })}>
+                <Pencil /> Edit agent
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className="fv-menu-sep" />
               <DropdownMenu.Item className="fv-menu-item fv-menu-item--danger" onSelect={() => setConfirming(true)}>
                 <UserMinus /> Remove from #{channel.name}
               </DropdownMenu.Item>
@@ -173,6 +194,8 @@ function AgentCard({ agent, channel }: { agent: Agent; channel: ChannelSummary }
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
       </div>
+      {activity ? <p className="agent-row-activity" title={activity.summary}>{activity.summary}</p> : null}
+      <AgentFacts agent={agent} channel={channel} expanded={expanded} factsId={factsId} />
       <Dialog.Root open={confirming} onOpenChange={setConfirming}>
         <Dialog.Portal>
           <Dialog.Overlay className="fv-dialog-overlay" />
@@ -188,15 +211,18 @@ function AgentCard({ agent, channel }: { agent: Agent; channel: ChannelSummary }
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-    </div>
+    </li>
   );
 }
 
-/** What the agent is doing, its plan usage, and (behind "View more") its token use: all server state. */
-function AgentFacts({ agent, channel, working }: { agent: Agent; channel: ChannelSummary; working: boolean }) {
-  const status = useWorkspace((s) => s.statuses[agent.agent_id]);
+/** Server plan usage, with context, the last run and token totals in the disclosure. */
+function AgentFacts({ agent, channel, expanded, factsId }: {
+  agent: Agent;
+  channel: ChannelSummary;
+  expanded: boolean;
+  factsId: string;
+}) {
   const limits = useWorkspace((s) => s.limits[agent.harness]);
-  const [expanded, setExpanded] = useState(false);
   const stats = useWorkspace((s) => s.contexts[contextKey(channel.channel_id, agent.agent_id)]);
   const usage = useWorkspace((s) => s.usage.find((row) => row.agent === agent.agent_id));
   const runsInfo = useWorkspace((s) => s.runs);
@@ -207,36 +233,30 @@ function AgentFacts({ agent, channel, working }: { agent: Agent; channel: Channe
   const last = useQuery({
     queryKey: ["runs", channel.channel_id, agent.agent_id, 1, version],
     queryFn: () => api.runs({ channel_id: channel.channel_id, agent_id: agent.agent_id, limit: 1 }),
+    enabled: expanded,
     placeholderData: (previous) => previous,
   });
   const run = last.data?.[0];
-  // The activity is per agent, so it only names this channel's work when that is the agent's one run.
-  const activity = working && status?.active_runs.length === 1 ? status.activity : null;
   return (
-    <div className="agent-card-facts">
-      {activity ? <p className="agent-card-now" title={activity.summary}>{activity.summary}</p> : null}
+    <>
       <PlanUsage limits={limits} />
-      <button className="agent-card-more" aria-expanded={expanded} aria-controls={`agent-more-${channel.channel_id}-${agent.agent_id}`}
-        onClick={() => setExpanded((open) => !open)}>
-        {expanded ? <ChevronUp /> : <ChevronDown />} {expanded ? "View less" : "View more"}
-      </button>
-      {expanded ? (
-        <dl className="run-facts" id={`agent-more-${channel.channel_id}-${agent.agent_id}`}>
+      <div id={factsId} hidden={!expanded}>
+        {expanded ? <dl className="run-facts agent-row-facts">
           <dt>Context</dt>
           <dd>{contextSummary(stats)}</dd>
           <dt>Last run</dt>
           <dd>
             {run ? (
-              <button className="agent-card-link" onClick={() => showRuns(agent.agent_id, run.run_id)}>
+              <button className="agent-row-run" onClick={() => showRuns(agent.agent_id, run.run_id)}>
                 {capitalize(run.status)} · {run.started_at ? relativeTime(run.started_at) : "queued"} · {tokens(run.tokens_total)} tokens
               </button>
             ) : last.isSuccess ? "None here" : "–"}
           </dd>
           <dt title="Token use across every channel">All channels</dt>
           <dd>{usage ? `${tokens(usage.tokens_total)} tokens · ${plural(usage.run_count, "run")}` : "No runs"}</dd>
-        </dl>
-      ) : null}
-    </div>
+        </dl> : null}
+      </div>
+    </>
   );
 }
 

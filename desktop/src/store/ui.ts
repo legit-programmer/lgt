@@ -32,6 +32,7 @@ interface UiState {
   selectedRunId: string | null;
   /** The run whose thread is open in the detail panel. */
   threadRunId: string | null;
+  threadReturn: Exclude<DetailTab, "thread"> | null;
   /** The artefact panel's share of the channel's width (PaneDivider), a stored window preference. */
   artefactsShare: number;
   setArtefactsShare(share: number, persist: boolean): void;
@@ -41,6 +42,8 @@ interface UiState {
   /** Frosted window glass (Windows shell only; see lib/windowGlass.ts). */
   frosted: boolean;
   sidebarOpen: boolean;
+  /** The wide artefact preview may temporarily hide an open sidebar. */
+  restoreSidebar: boolean;
   closeAction: CloseAction;
   setCloseAction(action: CloseAction): void;
   /** Visited views, for back and forward. */
@@ -177,7 +180,12 @@ function applySurface(frosted: boolean, theme: Theme) {
 
 /** A thread belongs to one channel, so leaving it (or closing it) returns the panel to Agents. */
 function closedThread(state: Pick<UiState, "detailTab">): Partial<UiState> {
-  return state.detailTab === "thread" ? { detailTab: "agents", threadRunId: null } : { threadRunId: null };
+  return { threadReturn: null, threadRunId: null, ...(state.detailTab === "thread" ? { detailTab: "agents" } : {}) };
+}
+
+function sidebarForPreview(state: UiState, preview: boolean) {
+  if (preview) return { sidebarOpen: false, restoreSidebar: state.restoreSidebar || state.sidebarOpen };
+  return state.restoreSidebar ? { sidebarOpen: true, restoreSidebar: false } : {};
 }
 
 export const useUi = create<UiState>((set, get) => ({
@@ -186,13 +194,14 @@ export const useUi = create<UiState>((set, get) => ({
   detailTab: "agents",
   selectedArtefact: null,
   openArtefact(channelId, cwd, path) {
-    set({ detailOpen: true, detailTab: "artefacts", sidebarOpen: false,
+    set({ detailOpen: true, detailTab: "artefacts", ...sidebarForPreview(get(), true),
       selectedArtefact: { channelId, cwd, path, generation: (get().selectedArtefact?.generation ?? 0) + 1 } });
   },
   clearArtefact() { set({ selectedArtefact: null }); },
   runFilterAgentId: null,
   selectedRunId: null,
   threadRunId: null,
+  threadReturn: null,
   artefactsShare: storedShare(),
   setArtefactsShare(artefactsShare, persist) {
     if (persist) store("lgt.artefactsShare", artefactsShare.toFixed(3));
@@ -202,6 +211,7 @@ export const useUi = create<UiState>((set, get) => ({
   newChannelOpen: false,
   theme: storedTheme(),
   frosted: stored("lgt.surface") !== "opaque",
+  restoreSidebar: false,
   sidebarOpen: stored("lgt.sidebar") !== "closed",
   closeAction: storedCloseAction(),
   setCloseAction(closeAction) {
@@ -238,28 +248,34 @@ export const useUi = create<UiState>((set, get) => ({
   toggleSidebar() {
     const sidebarOpen = !get().sidebarOpen;
     store("lgt.sidebar", sidebarOpen ? "open" : "closed");
-    set({ sidebarOpen });
+    set({ sidebarOpen, restoreSidebar: false });
   },
   setSidebarOpen(sidebarOpen) {
-    if (get().sidebarOpen !== sidebarOpen) set({ sidebarOpen });
+    if (get().sidebarOpen !== sidebarOpen || get().restoreSidebar) set({ sidebarOpen, restoreSidebar: false });
   },
   setDetailOpen(detailOpen) {
-    set({ detailOpen });
+    set({ detailOpen, ...sidebarForPreview(get(), detailOpen && get().detailTab === "artefacts"),
+      ...(!detailOpen ? closedThread(get()) : {}) });
   },
   showRuns(agentId, runId = null) {
-    set({ detailOpen: true, detailTab: "run", runFilterAgentId: agentId, selectedRunId: runId });
+    set({ detailOpen: true, detailTab: "run", ...sidebarForPreview(get(), false), runFilterAgentId: agentId, selectedRunId: runId });
   },
   setDetailTab(detailTab) {
-    set({ detailTab, ...(detailTab === "artefacts" ? { sidebarOpen: false } : {}) });
+    set({ detailTab, ...sidebarForPreview(get(), detailTab === "artefacts") });
   },
   selectRun(selectedRunId) {
     set({ selectedRunId });
   },
   openThread(threadRunId) {
-    set({ detailOpen: true, detailTab: "thread", threadRunId });
+    const { detailOpen, detailTab, threadReturn } = get();
+    set({ detailOpen: true, detailTab: "thread", threadRunId, ...sidebarForPreview(get(), false),
+      threadReturn: !detailOpen ? null : detailTab === "thread" ? threadReturn : detailTab });
   },
   closeThread() {
-    set(closedThread(get()));
+    const { threadReturn, detailTab } = get();
+    if (detailTab !== "thread") return;
+    set({ detailOpen: threadReturn !== null, detailTab: threadReturn ?? "agents", threadRunId: null, threadReturn: null,
+      ...sidebarForPreview(get(), threadReturn === "artefacts") });
   },
   setPaletteOpen(paletteOpen) {
     set({ paletteOpen });

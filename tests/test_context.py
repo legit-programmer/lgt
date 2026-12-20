@@ -209,7 +209,7 @@ class ContextTests(unittest.TestCase):
         after_reset = self.add_human_message("new context")
         post_reset_checkpoint = self.add(
             "context_checkpoint", "system", "system",
-            {"covers_through_seq": after_reset.seq, "summary": "new summary"},
+            {"covers_through_seq": after_reset.seq, "edits_through_seq": after_reset.seq, "summary": "new summary"},
         )
         plan = self.resolve(post_reset_checkpoint.seq)
         self.assertEqual(plan.start_seq, after_reset.seq + 1)
@@ -222,6 +222,34 @@ class ContextTests(unittest.TestCase):
         invalidated = self.resolve(self.store.get_channel("channel-a").next_seq - 1)
         self.assertEqual((invalidated.mode, invalidated.start_seq), ("cold", reset.seq + 1))
         self.assertIsNone(invalidated.summary)
+
+    def test_legacy_checkpoint_is_ignored_when_it_missed_an_edit_before_publication(self) -> None:
+        original = self.add_human_message("blue room")
+        self.add_human_message("current agenda")
+        edit = self.add("message_edit", "human", "human-a", {"target_seq": original.seq, "text": "red room"})
+        checkpoint = self.add(
+            "context_checkpoint", "system", "system",
+            {"covers_through_seq": original.seq, "summary": "blue room"},
+        )
+        rolling = self.add(
+            "context_checkpoint", "system", "system",
+            {"covers_through_seq": edit.seq, "summary": "blue room and current agenda"},
+        )
+
+        self.assertIsNone(self.resolve(checkpoint.seq).summary)
+        plan = self.resolve(rolling.seq)
+        self.assertIsNone(plan.summary)
+        rendered = render_turn(self.store, self.agent, self.channel, plan, rolling.seq)
+        self.assertIn("red room", rendered)
+        self.assertIn("current agenda", rendered)
+        self.assertNotIn("blue room", rendered)
+
+        rebuilt = self.add("context_checkpoint", "system", "system", {
+            "covers_through_seq": edit.seq,
+            "edits_through_seq": rolling.seq,
+            "summary": "red room and current agenda",
+        })
+        self.assertEqual(self.resolve(rebuilt.seq).summary, "red room and current agenda")
 
 
 if __name__ == "__main__":

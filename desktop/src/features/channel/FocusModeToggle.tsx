@@ -23,7 +23,7 @@ export function FocusModeToggle({ channel }: { channel: Channel }) {
         <button className={`fv-btn fv-btn--sm${channel.focus_mode ? " fv-btn--primary" : ""}`}
           aria-label="Focus mode" aria-pressed={channel.focus_mode} disabled={saving}
           onClick={() => void toggle()}>
-          <Focus /><span>Focus {channel.focus_mode ? "on" : "off"}</span>
+          <Focus /><span className="topbar-label">Focus {channel.focus_mode ? "on" : "off"}</span>
         </button>
       </Tooltip.Trigger>
       <Tooltip.Portal>

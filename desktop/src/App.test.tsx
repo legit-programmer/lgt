@@ -40,7 +40,12 @@ vi.mock("./api/client", () => ({
   PairingRequiredError: mocks.PairingRequiredError,
 }));
 
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({ onCloseRequested: async () => () => {} }),
+}));
+
 vi.mock("./store/workspace", () => ({
+  reportError: vi.fn(),
   useWorkspace: Object.assign(
     (selector: (state: typeof mocks.workspace) => unknown) => selector(mocks.workspace),
     { getState: () => mocks.workspace },

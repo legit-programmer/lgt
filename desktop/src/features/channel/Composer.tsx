@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ArrowUp, AtSign, Ban, Check, FileText, Loader2, Paperclip, Slash, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { create } from "zustand";
 import { api } from "../../api/client";
 import type { Agent, Attachment, Command, SkillEntry } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
@@ -21,7 +22,7 @@ interface Pending {
 
 interface ComposerProps {
   channelId: string;
-  placeholder: string;
+  label: string;
   members: Agent[];
   allowMentions: boolean;
   disabled?: boolean;
@@ -41,24 +42,46 @@ interface Suggestion {
   skill?: SkillEntry;
 }
 
-// Drafts survive switching conversations within this window.
-const drafts = new Map<string, { text: string; skill: SkillEntry | null; agentId: string | null }>();
+interface Draft {
+  text: string;
+  skill: SkillEntry | null;
+  agentId: string | null;
+}
+
+interface ComposerState {
+  draft: Draft;
+  sending: boolean;
+}
+
+// Keep the persisted draft and send state together across conversation switches.
+const emptyDraft: Draft = { text: "", skill: null, agentId: null };
+const emptyComposer: ComposerState = { draft: emptyDraft, sending: false };
+const useComposers = create(() => new Map<string, ComposerState>());
+const getComposer = (channelId: string) => useComposers.getState().get(channelId) ?? emptyComposer;
+
+function updateComposer(channelId: string, patch: Partial<ComposerState>) {
+  const next = new Map(useComposers.getState());
+  next.set(channelId, { ...getComposer(channelId), ...patch });
+  useComposers.setState(next, true);
+}
+
 let localIds = 0;
 
-export function Composer({ channelId, placeholder, members, allowMentions, disabled, reply, replyLoading, displayName, onClearReply, skillRevision }: ComposerProps) {
-  const [text, setText] = useState(() => drafts.get(channelId)?.text ?? "");
+export function Composer({ channelId, label, members, allowMentions, disabled, reply, replyLoading, displayName, onClearReply, skillRevision }: ComposerProps) {
+  const { draft, sending } = useComposers((composers) => composers.get(channelId) ?? emptyComposer);
+  const { text, skill: selectedSkill, agentId: selectedAgent } = draft;
   const [files, setFiles] = useState<Pending[]>([]);
-  const [sending, setSending] = useState(false);
   const [caret, setCaret] = useState(0);
   const [highlight, setHighlight] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const [selectedSkill, setSelectedSkill] = useState<SkillEntry | null>(() => drafts.get(channelId)?.skill ?? null);
-  const [selectedAgent, setSelectedAgent] = useState<string | null>(() => drafts.get(channelId)?.agentId ?? null);
   const [choosingAgent, setChoosingAgent] = useState(false);
+  const inputId = useId();
   const area = useRef<HTMLTextAreaElement>(null);
   const suggestionList = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const latestReply = useRef({ reply, replyLoading });
+  latestReply.current = { reply, replyLoading };
   const commands = useQuery({ queryKey: ["commands"], queryFn: api.commands, staleTime: Infinity });
   const skills = useQuery({ queryKey: ["channel-skills", channelId, skillRevision],
     queryFn: () => api.channelSkills(channelId), enabled: text.startsWith("/") || selectedSkill !== null,
@@ -66,16 +89,28 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
   const currentSkill = skills.data?.skills.find((skill) => skill.skill_id === selectedSkill?.skill_id) ?? selectedSkill;
   useEffect(() => { if (reply) area.current?.focus(); }, [reply]);
 
-  useEffect(() => {
-    drafts.set(channelId, { text, skill: selectedSkill, agentId: selectedAgent });
-  }, [channelId, text, selectedSkill, selectedAgent]);
+  const editDraft = (patch: Partial<Draft>) => {
+    updateComposer(channelId, { draft: { ...getComposer(channelId).draft, ...patch } });
+  };
 
   // Grow with the text up to a cap.
   useEffect(() => {
     const element = area.current;
     if (!element) return;
-    element.style.height = "auto";
-    element.style.height = `${Math.min(element.scrollHeight, 240)}px`;
+    let width = element.clientWidth;
+    const resize = () => {
+      element.style.height = "auto";
+      element.style.height = `${Math.min(element.scrollHeight, 240)}px`;
+    };
+    resize();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      resize();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [text]);
 
   const filesRef = useRef(files);
@@ -114,15 +149,13 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
   }, [highlight, suggestions.length]);
 
   const applySuggestion = (suggestion: Suggestion) => {
-    setSelectedSkill(suggestion.skill ?? null);
-    setSelectedAgent(null);
     setChoosingAgent(!!suggestion.skill && suggestion.skill.status !== "ready");
     setDismissed(true);
     const before = text.slice(0, caret);
     const after = text.slice(caret);
     const start = suggestion.insert.startsWith("/") ? 0 : before.lastIndexOf("@");
     const next = before.slice(0, start) + suggestion.insert + after;
-    setText(next);
+    editDraft({ text: next, skill: suggestion.skill ?? null, agentId: null });
     const position = start + suggestion.insert.length;
     requestAnimationFrame(() => {
       area.current?.focus();
@@ -162,8 +195,9 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
   const canSend = !disabled && !sending && !uploading && !replyLoading && !skillBlocked && (text.trim().length > 0 || ready.length > 0);
 
   const send = async () => {
-    if (!canSend) return;
-    setSending(true);
+    if (!canSend || getComposer(channelId).sending) return;
+    let submittedDraft = draft;
+    updateComposer(channelId, { sending: true });
     try {
       let skill = currentSkill;
       const match = /^\/(\S+)(?:\s([\s\S]*))?$/.exec(text);
@@ -172,9 +206,12 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
         const matches = fresh.data?.skills.filter((entry) => [entry.name, `${entry.harness}:${entry.name}`].includes(match[1])) ?? [];
         if (matches.length !== 1) throw new Error("Skill is unavailable or ambiguous. Select its installation from /list.");
         skill = matches[0];
-        setSelectedSkill(skill);
-        setSelectedAgent(null);
-        if (!skill.default_agent_id) { setChoosingAgent(true); return; }
+        if (getComposer(channelId).draft === submittedDraft) {
+          submittedDraft = { ...submittedDraft, skill, agentId: null };
+          updateComposer(channelId, { draft: submittedDraft });
+          if (!skill.default_agent_id) setChoosingAgent(true);
+        }
+        if (!skill.default_agent_id) return;
       }
       const metadata = { attachments: ready.map((f) => f.attachment!.attachment_id),
         ...(reply ? { reply_to_seq: reply.reply_to_seq, reply_selection: reply.reply_selection } : {}) };
@@ -182,18 +219,20 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
         await api.invokeSkill(channelId, { skill_id: skill.skill_id,
           agent_id: selectedAgent ?? skill.default_agent_id ?? undefined, arguments: match?.[2] ?? "", ...metadata });
       } else await api.sendMessage(channelId, { text, ...metadata });
+      const submittedFiles = new Set(files.map((f) => f.localId));
       files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
-      setFiles([]);
-      setText("");
-      setSelectedSkill(null);
-      setSelectedAgent(null);
-      drafts.delete(channelId);
-      onClearReply();
+      setFiles((current) => current.filter((f) => !submittedFiles.has(f.localId)));
+      // A draft object identifies the edit that was submitted, even across a remount.
+      if (getComposer(channelId).draft === submittedDraft) updateComposer(channelId, { draft: emptyDraft });
+      if (reply && latestReply.current.reply === reply && !latestReply.current.replyLoading) onClearReply();
     } catch (error) {
       reportError(error);
-      if (currentSkill) { await skills.refetch(); setChoosingAgent(true); }
+      if (currentSkill) {
+        await skills.refetch();
+        if (getComposer(channelId).draft === submittedDraft) setChoosingAgent(true);
+      }
     } finally {
-      setSending(false);
+      updateComposer(channelId, { sending: false });
       area.current?.focus();
     }
   };
@@ -212,6 +251,7 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
         return;
       }
       if (event.key === "Escape") {
+        event.preventDefault();
         setDismissed(true);
         return;
       }
@@ -220,7 +260,10 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
       event.preventDefault();
       void send();
     }
-    if (event.key === "Escape" && (reply || replyLoading)) onClearReply();
+    if (event.key === "Escape" && (reply || replyLoading)) {
+      event.preventDefault();
+      onClearReply();
+    }
   };
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -243,7 +286,7 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
     const needsSpace = value === "@" && position > 0 && !/\s$/.test(text.slice(0, position));
     const piece = needsSpace ? ` ${value}` : value;
     const next = value === "/" ? `/${text}` : text.slice(0, position) + piece + text.slice(position);
-    setText(next);
+    editDraft({ text: next });
     const cursor = value === "/" ? 1 : position + piece.length;
     requestAnimationFrame(() => {
       element?.focus();
@@ -256,6 +299,7 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
     <div className={`composer${dragging ? " is-dragging" : ""}`}
       onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)} onDrop={onDrop}>
+      <label className="composer-destination fv-label" htmlFor={inputId} title={label}>{label}</label>
       {reply || replyLoading ? (
         <div className="composer-reply" aria-busy={replyLoading}>
           {replyLoading ? <span className="fv-meta">Loading reply quote…</span> : reply ? <ReplyQuoteView quote={reply.quote} displayName={displayName} /> : null}
@@ -291,15 +335,14 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
           ? `run with ${currentSkill.agents.find((agent) => agent.agent_id === executor)?.handle ?? "selected agent"}`
           : "requires a compatible agent"}</span>
         <button className="fv-btn fv-btn--ghost fv-btn--sm" onClick={() => setChoosingAgent(true)}>Choose agent or backend</button>
-        <button className="fv-icon-btn fv-icon-btn--sm" aria-label="Clear skill selection" onClick={() => {
-          setSelectedSkill(null); setSelectedAgent(null); setText("");
-        }}><X /></button>
+        <button className="fv-icon-btn fv-icon-btn--sm" aria-label="Clear skill selection"
+          onClick={() => editDraft(emptyDraft)}><X /></button>
       </div> : null}
       {currentSkill && skills.data && !skills.data.skills.some((skill) => skill.skill_id === currentSkill.skill_id)
         ? <p className="fv-error-text">This installation is no longer available. Select another skill from /list.</p> : null}
       {choosingAgent && currentSkill ? <SkillDialog skill={currentSkill} channelId={channelId}
         kind={skills.data?.kind ?? (allowMentions ? "channel" : "dm")} onClose={() => setChoosingAgent(false)}
-        onRefresh={() => skills.refetch()} onChoose={(agentId) => { setSelectedAgent(agentId); setChoosingAgent(false); }} /> : null}
+        onRefresh={() => skills.refetch()} onChoose={(agentId) => { editDraft({ agentId }); setChoosingAgent(false); }} /> : null}
       {files.length ? (
         <div className="composer-files">
           {files.map((pending) => (
@@ -318,17 +361,18 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
         </div>
       ) : null}
       <textarea
+        id={inputId}
         ref={area}
         className="composer-input"
         rows={1}
         value={text}
-        placeholder={placeholder}
+        placeholder="Write a message…"
         disabled={disabled}
-        aria-label={placeholder}
         onChange={(event) => {
           const value = event.target.value;
-          if (selectedSkill && value.split(/\s/)[0] !== `/${selectedSkill.name}`) { setSelectedSkill(null); setSelectedAgent(null); }
-          setText(value); setCaret(event.target.selectionStart); setDismissed(false);
+          if (selectedSkill && value.split(/\s/)[0] !== `/${selectedSkill.name}`) editDraft({ text: value, skill: null, agentId: null });
+          else editDraft({ text: value });
+          setCaret(event.target.selectionStart); setDismissed(false);
         }}
         onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
         onKeyDown={onKeyDown}
@@ -341,7 +385,7 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
         <button className="fv-icon-btn" aria-label="Insert a command" onClick={() => insert("/")}><Slash /></button>
         <button className="fv-icon-btn" aria-label="Attach files" onClick={() => picker.current?.click()}><Paperclip /></button>
         <input ref={picker} type="file" multiple hidden onChange={(event) => { if (event.target.files) upload(event.target.files); event.target.value = ""; }} />
-        <span className="composer-hint fv-meta">↵ send · ⇧↵ newline</span>
+        <span className="composer-hint fv-meta">Enter to send · Shift + Enter for a new line</span>
         <button className="fv-btn fv-btn--primary" onClick={send} disabled={!canSend}>
           <ArrowUp /> Send
         </button>

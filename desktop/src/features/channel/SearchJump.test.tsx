@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@radix-ui/react-tooltip";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../../api/client";
-import type { ChannelSummary, WorkspaceEvent } from "../../api/types";
+import type { ChannelSummary, Run, WorkspaceEvent } from "../../api/types";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { CommandPalette } from "../palette/CommandPalette";
@@ -52,6 +52,7 @@ beforeEach(() => {
   Element.prototype.scrollTo = vi.fn();
   Element.prototype.hasPointerCapture = () => false;
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+  vi.spyOn(api, "run").mockResolvedValue({ trigger_seq: 1 } as Run);
   vi.spyOn(api, "markRead").mockResolvedValue(channel);
   vi.spyOn(api, "commands").mockResolvedValue([]);
 });
@@ -76,8 +77,11 @@ function setup(paged: boolean) {
 
 async function jump(text: string) {
   act(() => useUi.getState().setPaletteOpen(true));
-  fireEvent.change(screen.getByPlaceholderText("Search messages, agents and channels…"), { target: { value: text } });
-  fireEvent.click(await screen.findByRole("option", { name: new RegExp(text) }));
+  const dialog = within(screen.getByRole("dialog", { name: "Search or jump to" }));
+  fireEvent.change(dialog.getByRole("combobox"), { target: { value: text } });
+  const result = await dialog.findByRole("option", { name: new RegExp(text) }, { timeout: 4000 });
+  fireEvent.click(result);
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search or jump to" })).toBeNull());
 }
 
 async function expectJump(container: HTMLElement, text: string, seq: number, thread: boolean) {
@@ -115,4 +119,4 @@ it.each([false, true])("jumps to folded progress and tool calls, then direct fin
   await expectJump(container, "Final needle", 8, false);
   await jump("Human needle");
   await expectJump(container, "Human needle", 1, false);
-});
+}, 15000);

@@ -1,6 +1,7 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SavedMessage, WorkspaceEvent } from "../../api/types";
+import type { Run, SavedMessage, WorkspaceEvent } from "../../api/types";
 import { api } from "../../api/client";
 import { useWorkspace } from "../../store/workspace";
 import { useUi, viewFromHash, viewToHash } from "../../store/ui";
@@ -99,15 +100,20 @@ describe("Saved messages", () => {
     expect(pages.mock.calls.length).toBeGreaterThan(50);
   });
 
-  it("opens the run's thread and highlights a saved progress message", () => {
+  it("opens the run's thread and highlights a saved progress message", async () => {
+    const prompt = message(6, "Start here");
+    vi.spyOn(api, "run").mockResolvedValue({ trigger_seq: 6 } as Run);
     const progress = message(7, "Progress message", "agent");
     const final = message(8, "Final reply", "agent");
     const end = { ...message(9, "", "agent"), kind: "run_status", payload: { agent_id: "agent", status: "completed", final_seq: 8 } };
-    useWorkspace.setState({ timelines: { room: { events: { 7: progress, 8: final, 9: end }, oldestSeq: 7, loading: false, hasOlder: false } } });
+    useWorkspace.setState({ timelines: { room: { events: { 6: prompt, 7: progress, 8: final, 9: end }, oldestSeq: 6, loading: false, hasOlder: false } } });
     render(<Timeline channelId="room" ctx={ctx} anchorSeq={7} empty={null} />);
     expect(useUi.getState().threadRunId).toBe("run");
     expect(screen.queryByText("Progress message")).toBeNull();
-    render(<ThreadPanel runId="run" ctx={ctx} anchorSeq={7} />);
+    const { container } = render(<QueryClientProvider client={new QueryClient()}>
+      <ThreadPanel runId="run" ctx={ctx} anchorSeq={7} />
+    </QueryClientProvider>);
+    await waitFor(() => expect(container.querySelector(".thread-origin")?.textContent).toContain("Start here"));
     expect(screen.getByText("Progress message").closest("[data-message-seq]")?.classList.contains("is-anchor")).toBe(true);
     expect(screen.getByRole("button", { name: "Save message #7" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reply to message #7" })).toBeNull();

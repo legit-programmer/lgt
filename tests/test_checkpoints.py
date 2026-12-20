@@ -107,6 +107,7 @@ async def test_async_checkpoint_keeps_its_captured_covers_seq_when_messages_arri
 
         checkpoint = checkpoint_events(store, channel.channel_id)[0]
         assert checkpoint.seq > intervening.seq > checkpoint.payload["covers_through_seq"]
+        assert checkpoint.payload["edits_through_seq"] == snapshot_end
         plan = cold_plan(store.events(channel.channel_id))
         assert plan.start_seq == checkpoint.payload["covers_through_seq"] + 1
         raw_tail = render_delta(
@@ -153,6 +154,57 @@ async def test_checkpoint_retains_the_recent_raw_tail_for_cold_rebuild(tmp_path)
     finally:
         await orch.close()
         store.close()
+
+
+@pytest.mark.parametrize("change", ["correction", "retraction", "deletion"])
+async def test_checkpoint_applies_committed_edits_across_raw_tail_boundary(checkpoint_workspace, change):
+    orch, store, factory, channel, summarizer = checkpoint_workspace
+    cid = channel.channel_id
+    await orch.send_message(cid, "Start")
+    await eventually(lambda: len(factory.started) == 1)
+
+    original = await orch.send_message(cid, "Book the blue room")
+    await orch.send_message(cid, "Keep the meeting agenda for review. " * 5)
+    raw_tail = await orch.send_message(cid, "Raw note")
+    if change == "correction":
+        edit = await orch.edit_message(cid, original.seq, "Book the red room")
+    elif change == "retraction":
+        cancellation = await orch.cancel_delivery(cid, original.seq)
+        assert cancellation.payload["retracted"] is True
+        edit, = store.events(cid, from_seq=cancellation.seq + 1)
+        assert edit.kind == "message_edit" and edit.payload["deleted"] is True
+    else:
+        edit = await orch.edit_message(cid, original.seq, deleted=True)
+
+    factory.started[0].finish("OK")
+    await eventually(lambda: len(summarizer.calls) == 1)
+    prompt, _ = summarizer.calls[0]
+    assert "Keep the meeting agenda" in prompt
+    assert "Raw note" not in prompt
+
+    # A later edit to a raw message belongs in the cold tail and leaves the summary valid.
+    await orch.edit_message(cid, raw_tail.seq, "Updated note")
+    summary = next((line.removeprefix("[local] ") for line in prompt.splitlines()
+                    if line.startswith("[local] Book the ")), "Keep the meeting agenda")
+    summarizer.resolve(0, summary)
+    await eventually(lambda: len(checkpoint_events(store, cid)) == 1)
+    checkpoint = checkpoint_events(store, cid)[0]
+    assert original.seq <= checkpoint.payload["covers_through_seq"] < raw_tail.seq < edit.seq
+
+    await eventually(lambda: len(factory.started) == 2)
+    factory.started[1].finish("")
+    await eventually(lambda: factory.started[1].turn.run.run_id not in orch._run_tasks)
+    await orch.send_message(cid, "Next task")
+    await eventually(lambda: len(factory.started) == 3)
+    turn = factory.started[2].turn
+    assert turn.run.session_mode == "cold"
+    assert f"<context_checkpoint>\n{summary}\n</context_checkpoint>" in turn.prompt
+    assert "Book the blue room" not in turn.prompt
+    assert "Book the blue room" not in prompt
+    assert ("Book the red room" in prompt) == (change == "correction")
+    assert "Raw note" not in turn.prompt
+    assert "[local] Updated note" in turn.prompt
+    assert "[alpha] OK" in turn.prompt
 
 
 @pytest.mark.asyncio
@@ -226,6 +278,14 @@ async def test_reset_or_edit_to_covered_seq_while_pending_rejects_stale_checkpoi
         assert checkpoint_events(store, channel.channel_id) == []
         if change == "reset":
             assert store.get_channel(channel.channel_id).rendered_chars_since_checkpoint == 0
+
+        await orch.send_message(channel.channel_id, "Next task")
+        await eventually(lambda: len(runner_factory.started) == 2)
+        next_turn = runner_factory.started[1].turn
+        assert next_turn.run.session_mode == "cold"
+        assert "<context_checkpoint>" not in next_turn.prompt
+        assert old_text not in next_turn.prompt
+        assert ("corrected covered message" in next_turn.prompt) == (change == "edit")
     finally:
         await orch.close()
         store.close()

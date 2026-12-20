@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from "react";
-import { Bookmark, Hash, Inbox, Moon, Plus, Power, Search, Settings, Sun } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Bookmark, ChevronDown, ChevronRight, Hash, Inbox, Moon, Plus, Power, Search, Settings, Sun } from "lucide-react";
 import { isRemoteConnection, isTauri, quitWorkspace } from "../../api/client";
 import type { Agent, AgentStatus, ChannelSummary } from "../../api/types";
 import { AgentAvatar, PersonAvatar } from "../../components/Avatar";
+import { StatusBadge } from "../../components/Status";
 import { activeAgents } from "../../lib/agents";
 import { relativeTime } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
@@ -11,7 +12,7 @@ import { reportError, useWorkspace } from "../../store/workspace";
 import { ProfileDialog } from "./ProfileDialog";
 import { isMobile } from "../../lib/platform";
 
-export function Sidebar() {
+export function Sidebar({ hidden = false }: { hidden?: boolean }) {
   const agentsById = useWorkspace((s) => s.agents);
   const channels = useWorkspace((s) => s.channels);
   const statuses = useWorkspace((s) => s.statuses);
@@ -49,8 +50,30 @@ export function Sidebar() {
   const working = agents.filter((a) => statuses[a.agent_id]?.state === "working").length;
   const displayName = me?.display_name ?? "You";
 
+  const nav = useRef<HTMLElement>(null);
+  const [roomsCollapsed, setRoomsCollapsed] = useState(false);
+  const [dmsCollapsed, setDmsCollapsed] = useState(false);
+  const kind = activeId ? channels[activeId]?.kind : undefined;
+  const visibleRooms = roomsCollapsed ? rooms.filter((channel) => channel.channel_id === activeId) : rooms;
+  const visibleDms = dmsCollapsed ? dms.filter(({ channel }) => channel.channel_id === activeId) : dms;
+
+  // History, search and deep links can select an item inside a collapsed group.
+  useLayoutEffect(() => {
+    if (kind === "channel") setRoomsCollapsed(false);
+    if (kind === "dm") setDmsCollapsed(false);
+  }, [kind, activeId]);
+
+  const revealed = useRef<typeof view | null>(null);
+  useLayoutEffect(() => {
+    if (hidden || revealed.current === view) return;
+    const row = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!row) return;
+    row.scrollIntoView?.({ block: "nearest" });
+    revealed.current = view;
+  }, [view, hidden, roomsCollapsed, dmsCollapsed]);
+
   return (
-    <aside className="sidebar" aria-label="Conversations">
+    <aside className="sidebar" id="workspace-sidebar" hidden={hidden} aria-label="Conversations">
 
       <button className="sidebar-search" onClick={() => setPaletteOpen(true)}>
         <Search />
@@ -58,7 +81,7 @@ export function Sidebar() {
         {isMobile ? null : <kbd className="fv-kbd">Ctrl K</kbd>}
       </button>
 
-      <nav className="sidebar-scroll">
+      <nav className="sidebar-scroll" aria-label="Workspace" ref={nav}>
         {finishedWork?.enabled ? (
           <button className={`sidebar-row${view.kind === "finished-work" ? " is-active" : ""}`}
             aria-current={view.kind === "finished-work" ? "page" : undefined}
@@ -69,7 +92,7 @@ export function Sidebar() {
                 <span className="sidebar-row-name">Finished work</span>
                 <span className="fv-meta">{finishedWork.items.length}</span>
               </span>
-              <span className="sidebar-row-line">Awaiting review</span>
+              <span className="fv-sr-only">Awaiting review</span>
             </span>
           </button>
         ) : null}
@@ -79,24 +102,26 @@ export function Sidebar() {
           <span className="sidebar-row-name">Saved</span>
         </button>
 
-        <SectionHeader label="Direct messages" count={dms.length}
-          action={{ label: "New agent", onClick: () => navigate({ kind: "agent-new", returnTo: view }) }} />
-        {dms.length === 0 ? (
-          <p className="sidebar-empty">Your agents show up here. Each one gets its own private conversation.</p>
+        <SectionHeader label="Channels" count={rooms.length} collapsed={roomsCollapsed}
+          onToggle={() => setRoomsCollapsed((value) => !value)}
+          action={{ label: "New channel", onClick: () => setNewChannelOpen(true) }} />
+        {!roomsCollapsed && rooms.length === 0 ? (
+          <p className="sidebar-empty">Put several agents in a channel to hand work between them.</p>
         ) : (
-          dms.map(({ agent, channel }) => (
-            <DmRow key={agent.agent_id} agent={agent} channel={channel} status={statuses[agent.agent_id]}
+          visibleRooms.map((channel) => (
+            <ChannelRow key={channel.channel_id} channel={channel} agents={agentsById}
               active={activeId === channel.channel_id} now={now} onOpen={() => openChannel(channel.channel_id)} />
           ))
         )}
 
-        <SectionHeader label="Channels" count={rooms.length}
-          action={{ label: "New channel", onClick: () => setNewChannelOpen(true) }} />
-        {rooms.length === 0 ? (
-          <p className="sidebar-empty">Put several agents in a channel to hand work between them.</p>
+        <SectionHeader label="Direct messages" count={dms.length} collapsed={dmsCollapsed}
+          onToggle={() => setDmsCollapsed((value) => !value)}
+          action={{ label: "New agent", onClick: () => navigate({ kind: "agent-new", returnTo: view }) }} />
+        {!dmsCollapsed && dms.length === 0 ? (
+          <p className="sidebar-empty">Your agents show up here. Each one gets its own private conversation.</p>
         ) : (
-          rooms.map((channel) => (
-            <ChannelRow key={channel.channel_id} channel={channel} agents={agentsById}
+          visibleDms.map(({ agent, channel }) => (
+            <DmRow key={agent.agent_id} agent={agent} channel={channel} status={statuses[agent.agent_id]}
               active={activeId === channel.channel_id} now={now} onOpen={() => openChannel(channel.channel_id)} />
           ))
         )}
@@ -104,7 +129,7 @@ export function Sidebar() {
 
       <div className="sidebar-foot">
         <button className="sidebar-foot-profile" onClick={() => setEditingProfile(true)} aria-label="Edit your display name">
-          <PersonAvatar name={displayName} size="lg" />
+          <PersonAvatar name={displayName} />
           <span className="sidebar-foot-text">
             <span className="sidebar-foot-name">{displayName}</span>
             <span className="fv-meta">
@@ -132,18 +157,30 @@ export function Sidebar() {
   );
 }
 
-function SectionHeader({ label, count, action }: { label: string; count: number; action: { label: string; onClick: () => void } }) {
+function SectionHeader({ label, count, collapsed, onToggle, action }: {
+  label: string;
+  count: number;
+  collapsed: boolean;
+  onToggle: () => void;
+  action: { label: string; onClick: () => void };
+}) {
   return (
     <div className="sidebar-section">
-      <span className="fv-label">{label}</span>
-      <span className="sidebar-section-end">
-        <button className="fv-icon-btn fv-icon-btn--sm sidebar-section-add" aria-label={action.label} onClick={action.onClick}>
-          <Plus />
-        </button>
-        <span className="fv-meta">{count}</span>
-      </span>
+      <button className="sidebar-section-toggle fv-label" aria-expanded={!collapsed} onClick={onToggle}>
+        {collapsed ? <ChevronRight /> : <ChevronDown />}
+        {label} <span className="fv-meta">{count}</span>
+      </button>
+      <button className="fv-icon-btn fv-icon-btn--sm" aria-label={action.label} title={action.label} onClick={action.onClick}>
+        <Plus />
+      </button>
     </div>
   );
+}
+
+function Unread({ count }: { count: number }) {
+  return count > 0 ? (
+    <span className="sidebar-unread" aria-label={`${count} unread`}>{count > 99 ? "99+" : count}</span>
+  ) : null;
 }
 
 interface DmRowProps {
@@ -157,8 +194,7 @@ interface DmRowProps {
 
 function DmRow({ agent, channel, status, active, now, onOpen }: DmRowProps) {
   const state = status?.state ?? "idle";
-  let line: ReactNode = channel.preview?.text_excerpt ?? agent.description;
-  let failed = false;
+  let line = channel.preview?.text_excerpt ?? agent.description;
   if (state === "working" && status?.activity) {
     line = `${status.activity.summary}…`;
   } else if (state === "failed" && status?.last_failure) {
@@ -166,19 +202,15 @@ function DmRow({ agent, channel, status, active, now, onOpen }: DmRowProps) {
     line = error?.exit_code !== null && error?.exit_code !== undefined
       ? `Run failed · exit ${error.exit_code}`
       : `Run failed · ${error?.code ?? "error"}`;
-    failed = true;
   }
   return (
-    <button className={`sidebar-row${active ? " is-active" : ""}`} onClick={onOpen} aria-current={active ? "page" : undefined}>
-      <AgentAvatar agent={agent} status={state} />
-      <span className="sidebar-row-text">
-        <span className="sidebar-row-top">
-          <span className="fv-name sidebar-row-name" style={{ color: "var(--text-1)" }}>{agent.handle}</span>
-          <span className="fv-meta">{relativeTime(channel.last_activity_at, now)}</span>
-          {channel.unread_count > 0 ? <span className="unread-dot" aria-label={`${channel.unread_count} unread`} /> : null}
-        </span>
-        <span className={`sidebar-row-line${failed ? " is-failed" : ""}`}>{line}</span>
-      </span>
+    <button className={`sidebar-row${active ? " is-active" : ""}`} onClick={onOpen} aria-current={active ? "page" : undefined}
+      aria-label={`${agent.handle}, ${state}${channel.unread_count ? `, ${channel.unread_count} unread` : ""}`}
+      title={`${agent.handle} · ${relativeTime(channel.last_activity_at, now)} — ${line}`}>
+      <AgentAvatar agent={agent} />
+      <span className="sidebar-row-name">{agent.handle}</span>
+      <StatusBadge state={state} plain />
+      <Unread count={channel.unread_count} />
     </button>
   );
 }
@@ -204,15 +236,17 @@ function ChannelRow({ channel, agents, active, now, onOpen }: ChannelRowProps) {
   }
   const fresh = !channel.preview && now - new Date(channel.created_at).getTime() < 3_600_000;
   return (
-    <button className={`sidebar-row${active ? " is-active" : ""}`} onClick={onOpen} aria-current={active ? "page" : undefined}>
+    <button className={`sidebar-row${active ? " is-active" : ""}`} onClick={onOpen} aria-current={active ? "page" : undefined}
+      aria-label={`#${channel.name}${channel.unread_count ? `, ${channel.unread_count} unread` : ""}${workingIds.length ? `, ${line}` : ""}`}
+      title={`#${channel.name} — ${line}`}>
       <span className="channel-tile" aria-hidden="true"><Hash /></span>
       <span className="sidebar-row-text">
         <span className="sidebar-row-top">
           <span className="sidebar-row-name channel-name">{channel.name}</span>
-          <span className="fv-meta">{fresh ? "new" : relativeTime(channel.last_activity_at, now)}</span>
-          {channel.unread_count > 0 ? <span className="unread-dot" aria-label={`${channel.unread_count} unread`} /> : null}
+          {channel.unread_count > 0 ? <Unread count={channel.unread_count} />
+            : <span className="fv-meta">{fresh ? "new" : relativeTime(channel.last_activity_at, now)}</span>}
         </span>
-        <span className="sidebar-row-line">{line}</span>
+        {active || workingIds.length ? <span className="sidebar-row-line">{line}</span> : null}
       </span>
     </button>
   );
