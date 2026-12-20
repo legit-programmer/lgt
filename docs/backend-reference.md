@@ -227,6 +227,8 @@ Mention routing writes `method: "mention"`, `reason_code: "mention"`, and `reaso
 
 Context reports `mode`, `start_seq`, `messages_in_context`, `context_tokens`, `model_context_window`, and `checkpoint_seq`. Usage and window fields are null when the harness has not reported them for the current context. A reset invalidates the previous context usage. Multi-agent channels require `agent_id` on this endpoint.
 
+New `context_checkpoint` events include `covers_through_seq` for the summarized prefix, `edits_through_seq` for the latest sequence considered for edits, and `summary`. Earlier checkpoint events may omit `edits_through_seq`.
+
 Run token counters are `tokens_in`, `tokens_out`, `tokens_cached_in`, `tokens_cache_creation`, `tokens_reasoning`, and `tokens_total`. `cost_usd` is absent from API responses. `/usage` returns rows with the group key (`agent`, `channel`, or `day`), `run_count`, and those token totals. Plan-limit snapshots are stored independently per harness.
 
 ## Saved messages
