@@ -38,7 +38,7 @@ function setup(allowMentions: boolean, initialReply: ReplyDraft | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClearReply = vi.fn();
   const composer = (reply: ReplyDraft | null) => <QueryClientProvider client={client}>
-    <Composer channelId={channelId} placeholder="Message" members={[]} allowMentions={allowMentions}
+    <Composer channelId={channelId} label="Message" members={[]} allowMentions={allowMentions}
       reply={reply} replyLoading={false} displayName="You" onClearReply={onClearReply} />
   </QueryClientProvider>;
   let view = render(composer(initialReply));

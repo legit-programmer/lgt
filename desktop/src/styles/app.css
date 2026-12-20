@@ -366,11 +366,9 @@ button.topbar-quiet:hover {
 
 .sidebar-row.is-active {
   background: var(--surface-4);
-  box-shadow: inset 3px 0 var(--text-2);
 }
 
 .sidebar-row:is(.is-active, :has(.sidebar-unread)) .sidebar-row-name {
-  color: var(--text-2);
   color: var(--text-1);
   font-weight: 700;
 }

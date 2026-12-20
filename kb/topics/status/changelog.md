@@ -16,13 +16,15 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-12-20
 
-- Keep Jump to latest visible as the action when new activity arrives, and mark the latest visible agent reply in the local frontend prototype.
+- Use a background and stronger text for the selected sidebar row, with a separate keyboard focus outline.
 
-- Keep the active conversation visible in folded navigation, wrap long names at compact widths, and keep the phone drawer toggle usable during pane changes in the local prototype.
+- Keep Jump to latest visible as the action when new activity arrives, and mark the latest visible agent reply.
 
-- Refine the local workspace prototype with a compact agent roster, labeled run thread links and a thread action that focuses the conversation composer without changing its draft.
+- Keep the active conversation visible in folded navigation, wrap long names at compact widths, and keep the phone drawer toggle usable during pane changes.
 
-- Local frontend prototype for visual review only. Group channel and DM navigation, adapt side panes to available width, preserve drafts and scroll across inspector changes, and show recorded thread context. No API or daemon changes.
+- Show a compact agent roster, labeled run thread links and a thread action that focuses the conversation composer while preserving its draft.
+
+- Group channel and DM navigation, adapt side panes to available width, preserve drafts and scroll across inspector changes, and show recorded thread context.
 
 - Close a pending rename or delete confirmation when a live artefact opening changes the selection or the listed file disappears or changes revision. Confirmations display the file's relative path.
 
