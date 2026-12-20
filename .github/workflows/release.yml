@@ -208,7 +208,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          ls -la dist
+          # Artifacts keep their bundle subfolders (nsis/, msi/); upload the files.
+          mapfile -t assets < <(find dist -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.apk' \) | sort)
+          printf '%s\n' "${assets[@]}"
+          [ "${#assets[@]}" -eq 3 ] || { echo "::error::Expected 3 release files, found ${#assets[@]}"; exit 1; }
           cat > notes.md <<'EOF'
           | File | Platform |
           | --- | --- |
@@ -218,7 +221,7 @@ jobs:
 
           The Windows installers are not code-signed, so SmartScreen may warn on first run. To pair the phone over a local network, set `listen_host` to `0.0.0.0` and `advertised_url` to `http://<LAN IP>:<port>`. Over plain HTTP the device token is not encrypted, so pair this way only on networks you trust.
           EOF
-          gh release create "v$VERSION" dist/* \
+          gh release create "v$VERSION" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Lgt $VERSION" \
