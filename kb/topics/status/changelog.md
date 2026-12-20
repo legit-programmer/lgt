@@ -16,6 +16,8 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-12-20
 
+- Allow plain HTTP in Android release builds so the phone can pair with a workspace over the local network; the token is unencrypted on that network, so HTTPS remains the recommendation on untrusted networks.
+
 - Fix phone-width layout found in a full 390px and 360px audit: stack the agent form's paired fields, CLI cards and onboarding templates so status chips no longer cover CLI names; wrap the Settings sections so Connection is reachable; scroll wide Markdown tables instead of breaking words mid-letter; give the composer's slash and mention menu a solid fill; use 16px text areas and selects; and clip the app shell so the sliding artefacts sheet can't leave a phone zoomed out.
 
 - Use a background and stronger text for the selected sidebar row, with a separate keyboard focus outline.

@@ -18,7 +18,11 @@ android {
     compileSdk = 37
     namespace = "com.lgt.desktop"
     defaultConfig {
-        manifestPlaceholders["usesCleartextTraffic"] = "false"
+        // Release builds allow plain HTTP so a phone can pair with a workspace on
+        // the local network (http://<LAN IP>:<port>). Android can't scope this to
+        // private addresses, and the bearer token then crosses the network
+        // unencrypted: prefer an HTTPS advertised_url on untrusted networks.
+        manifestPlaceholders["usesCleartextTraffic"] = "true"
         applicationId = "com.lgt.desktop"
         minSdk = 24
         targetSdk = 37
