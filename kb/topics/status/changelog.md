@@ -26,6 +26,8 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 - Close a pending rename or delete confirmation when a live artefact opening changes the selection or the listed file disappears or changes revision. Confirmations display the file's relative path.
 
+- Apply corrections, deletions and full retractions to checkpoint summaries even when the edit is in the raw tail. Cold rebuilds skip older checkpoints that missed a covered edit.
+
 ## 2026-12-19
 
 - Sort the channel artefact list newest first using a new backend-owned `modified_at` field, and restyle the list rows (icon tile, folder, relative time, human size) instead of unstyled default buttons.
