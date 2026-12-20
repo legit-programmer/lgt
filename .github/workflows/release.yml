@@ -70,6 +70,10 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
           cache-dependency-path: desktop/pnpm-lock.yaml
+      # The backend suite discovers harnesses for real: Codex agents need a
+      # codex binary on PATH (the fakes stand in for its app server).
+      - name: Codex CLI
+        run: npm install -g @openai/codex@0.177.4
       - name: Backend tests
         run: |
           uv sync
@@ -185,6 +189,8 @@ jobs:
   release:
     name: Publish release
     needs: [version, windows, android]
+    # Manual runs on other branches build and test without publishing.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
