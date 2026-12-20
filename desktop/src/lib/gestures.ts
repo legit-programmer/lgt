@@ -4,7 +4,7 @@ import { isScanning } from "./scan";
 /*
  * Phone panel gestures: swiping right reveals the sidebar on the left, swiping
  * left reveals the detail panel on the right, and the opposite swipe closes
- * whichever is open. They replace the top bar's panel toggles on touch phones.
+ * whichever is open. These complement the top bar's panel toggles.
  */
 
 export type Swipe = "left" | "right";

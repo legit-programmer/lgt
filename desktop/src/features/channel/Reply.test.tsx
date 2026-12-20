@@ -60,7 +60,7 @@ function renderHuman() {
 function renderComposer(onClearReply = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={client}>
-    <Composer channelId="reply-test" placeholder="Message" members={[]} allowMentions
+    <Composer channelId="reply-test" label="Message #work" members={[]} allowMentions
       reply={draft} replyLoading={false} displayName="You" onClearReply={onClearReply} />
   </QueryClientProvider>);
 }

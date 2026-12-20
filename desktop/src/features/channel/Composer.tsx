@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ArrowUp, AtSign, Ban, Check, FileText, Loader2, Paperclip, Slash, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { api } from "../../api/client";
 import type { Agent, Attachment, Command, SkillEntry } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
@@ -21,7 +21,7 @@ interface Pending {
 
 interface ComposerProps {
   channelId: string;
-  placeholder: string;
+  label: string;
   members: Agent[];
   allowMentions: boolean;
   disabled?: boolean;
@@ -45,7 +45,7 @@ interface Suggestion {
 const drafts = new Map<string, { text: string; skill: SkillEntry | null; agentId: string | null }>();
 let localIds = 0;
 
-export function Composer({ channelId, placeholder, members, allowMentions, disabled, reply, replyLoading, displayName, onClearReply, skillRevision }: ComposerProps) {
+export function Composer({ channelId, label, members, allowMentions, disabled, reply, replyLoading, displayName, onClearReply, skillRevision }: ComposerProps) {
   const [text, setText] = useState(() => drafts.get(channelId)?.text ?? "");
   const [files, setFiles] = useState<Pending[]>([]);
   const [sending, setSending] = useState(false);
@@ -56,6 +56,7 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
   const [selectedSkill, setSelectedSkill] = useState<SkillEntry | null>(() => drafts.get(channelId)?.skill ?? null);
   const [selectedAgent, setSelectedAgent] = useState<string | null>(() => drafts.get(channelId)?.agentId ?? null);
   const [choosingAgent, setChoosingAgent] = useState(false);
+  const inputId = useId();
   const area = useRef<HTMLTextAreaElement>(null);
   const suggestionList = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -74,8 +75,20 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
   useEffect(() => {
     const element = area.current;
     if (!element) return;
-    element.style.height = "auto";
-    element.style.height = `${Math.min(element.scrollHeight, 240)}px`;
+    let width = element.clientWidth;
+    const resize = () => {
+      element.style.height = "auto";
+      element.style.height = `${Math.min(element.scrollHeight, 240)}px`;
+    };
+    resize();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      resize();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [text]);
 
   const filesRef = useRef(files);
@@ -212,6 +225,7 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
         return;
       }
       if (event.key === "Escape") {
+        event.preventDefault();
         setDismissed(true);
         return;
       }
@@ -220,7 +234,10 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
       event.preventDefault();
       void send();
     }
-    if (event.key === "Escape" && (reply || replyLoading)) onClearReply();
+    if (event.key === "Escape" && (reply || replyLoading)) {
+      event.preventDefault();
+      onClearReply();
+    }
   };
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -256,6 +273,7 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
     <div className={`composer${dragging ? " is-dragging" : ""}`}
       onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)} onDrop={onDrop}>
+      <label className="composer-destination fv-label" htmlFor={inputId} title={label}>{label}</label>
       {reply || replyLoading ? (
         <div className="composer-reply" aria-busy={replyLoading}>
           {replyLoading ? <span className="fv-meta">Loading reply quote…</span> : reply ? <ReplyQuoteView quote={reply.quote} displayName={displayName} /> : null}
@@ -318,13 +336,13 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
         </div>
       ) : null}
       <textarea
+        id={inputId}
         ref={area}
         className="composer-input"
         rows={1}
         value={text}
-        placeholder={placeholder}
+        placeholder="Write a message…"
         disabled={disabled}
-        aria-label={placeholder}
         onChange={(event) => {
           const value = event.target.value;
           if (selectedSkill && value.split(/\s/)[0] !== `/${selectedSkill.name}`) { setSelectedSkill(null); setSelectedAgent(null); }
@@ -341,7 +359,7 @@ export function Composer({ channelId, placeholder, members, allowMentions, disab
         <button className="fv-icon-btn" aria-label="Insert a command" onClick={() => insert("/")}><Slash /></button>
         <button className="fv-icon-btn" aria-label="Attach files" onClick={() => picker.current?.click()}><Paperclip /></button>
         <input ref={picker} type="file" multiple hidden onChange={(event) => { if (event.target.files) upload(event.target.files); event.target.value = ""; }} />
-        <span className="composer-hint fv-meta">↵ send · ⇧↵ newline</span>
+        <span className="composer-hint fv-meta">Enter to send · Shift + Enter for a new line</span>
         <button className="fv-btn fv-btn--primary" onClick={send} disabled={!canSend}>
           <ArrowUp /> Send
         </button>

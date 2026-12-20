@@ -77,11 +77,12 @@ it("acknowledges the latest reply on returning to bottom without another event",
   advance(400);
   expect(api.markRead).toHaveBeenCalledWith("c1", 10);
   scrollTo(300);
+  expect(screen.getByRole("button", { name: "Jump to latest" })).toBeTruthy();
   receive(11);
   receive(12);
   advance(800);
   expect(api.markRead).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("button", { name: "New activity" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Jump to latest", description: "New activity" })).toBeTruthy();
   scrollTo(900);
   advance(399);
   expect(api.markRead).toHaveBeenCalledTimes(1);
@@ -128,7 +129,10 @@ it("does not acknowledge during a smooth jump until the timeline reaches bottom"
   receive(11);
   const log = screen.getByRole("log");
   log.scrollTo = vi.fn();
-  fireEvent.click(screen.getByRole("button", { name: "New activity" }));
+  const jump = screen.getByRole("button", { name: "Jump to latest", description: "New activity" });
+  jump.focus();
+  fireEvent.click(jump);
+  expect(document.activeElement).toBe(log);
   advance(500);
   expect(api.markRead).toHaveBeenCalledTimes(1);
   scrollTo(900);

@@ -1,0 +1,43 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it } from "vitest";
+import type { Agent, AgentStatus, ChannelSummary } from "../../api/types";
+import { useUi } from "../../store/ui";
+import { useWorkspace } from "../../store/workspace";
+import { Sidebar } from "./Sidebar";
+
+const initial = useWorkspace.getState();
+const ui = useUi.getState();
+afterEach(() => {
+  cleanup();
+  useWorkspace.setState(initial, true);
+  useUi.setState(ui, true);
+});
+
+it("surfaces unread counts, agent status and selection after navigating to a folded group", () => {
+  const room = { kind: "channel", name: "design", channel_id: "design", active_runs: [], unread_count: 3,
+    created_at: "2026-12-19", last_activity_at: "2026-12-19" } as unknown as ChannelSummary;
+  useWorkspace.setState({
+    agents: { scout: { agent_id: "scout", handle: "scout", name: "Scout", description: "Testing", dm_channel_id: "dm" } as Agent },
+    statuses: { scout: { agent_id: "scout", state: "working" } as AgentStatus },
+    channels: { design: room, dm: { ...room, channel_id: "dm", kind: "dm", unread_count: 0 } },
+  });
+  useUi.setState({ view: { kind: "channel", channelId: "dm" } });
+  render(<Sidebar />);
+  expect(screen.getByRole("button", { name: /scout, working/ }).getAttribute("aria-current")).toBe("page");
+  const toggle = screen.getByRole("button", { name: /Channels/ });
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText("design")).toBeNull();
+  act(() => useUi.getState().openChannel("design"));
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: /design, 3 unread/ }).getAttribute("aria-current")).toBe("page");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getByRole("button", { name: /design, 3 unread/ }).getAttribute("aria-current")).toBe("page");
+  act(() => useUi.getState().openChannel("dm"));
+  expect(screen.queryByRole("button", { name: /design, 3 unread/ })).toBeNull();
+  const dms = screen.getByRole("button", { name: /Direct messages/ });
+  fireEvent.click(dms);
+  expect(dms.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getByRole("button", { name: /scout, working/ }).getAttribute("aria-current")).toBe("page");
+});

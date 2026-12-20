@@ -1,11 +1,13 @@
-import { MessagesSquare, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../../api/client";
+import { ArrowLeft, MessagesSquare, Pencil, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { AgentAvatar } from "../../components/Avatar";
 import { Markdown } from "../../components/Markdown";
 import { StatusBadge } from "../../components/Status";
 import { hueStyle } from "../../lib/agents";
 import { clockTime, duration } from "../../lib/format";
-import { buildThread, runIsActive, sortedEvents, threadCounts } from "../../lib/timeline";
+import { buildThread, runIsActive, sortedEvents, threadCounts, threadPrompt } from "../../lib/timeline";
 import { useUi, type View } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { anchorTarget, revealAnchor } from "./anchors";
@@ -16,18 +18,29 @@ const NEAR_BOTTOM = 60;
 /**
  * One run's thread, Slack-style, in the detail column: the progress messages and
  * tool calls the channel folds away, in log order, with the live stream at the end.
- * The final reply stays in the channel only.
+ * The run's trigger supplies context when it is loaded. The final reply stays in the channel.
  */
-export function ThreadPanel({ runId, ctx, anchorSeq }: { runId: string; ctx: BlockContext; anchorSeq?: number }) {
+export function ThreadPanel({ runId, ctx, anchorSeq, composer }: {
+  runId: string;
+  ctx: BlockContext;
+  anchorSeq?: number;
+  composer?: { destination: string; onFocus: () => void };
+}) {
   const timeline = useWorkspace((s) => s.timelines[ctx.channelId]);
   const partial = useWorkspace((s) => s.partials[runId]?.text);
   const closeThread = useUi((s) => s.closeThread);
+  const returnTab = useUi((s) => s.threadReturn);
+  const setDetailOpen = useUi((s) => s.setDetailOpen);
   const view = useUi((s) => s.view);
   const run = ctx.runs[runId];
   const live = runIsActive(run?.status);
 
   const events = useMemo(() => (timeline ? sortedEvents(timeline.events) : []), [timeline]);
   const thread = useMemo(() => buildThread(events, runId), [events, runId]);
+  const source = useQuery({
+    queryKey: ["run", runId, run?.status], queryFn: () => api.run(runId), retry: false,
+  });
+  const prompt = useMemo(() => threadPrompt(events, source.data?.trigger_seq), [events, source.data?.trigger_seq]);
   const agentId = thread.agentId ?? run?.agent_id;
   const agent = agentId ? ctx.agents[agentId] : undefined;
   const updates = thread.items.filter((item) => item.type === "message").length;
@@ -64,15 +77,25 @@ export function ThreadPanel({ runId, ctx, anchorSeq }: { runId: string; ctx: Blo
   };
 
   return (
-    <aside className="detail thread-panel" aria-label={`Thread${agent ? ` from ${agent.handle}` : ""}`}>
+    <aside className="detail thread-panel" id="run-thread" aria-label={`Thread${agent ? ` from ${agent.handle}` : ""}`}>
       <div className="detail-head">
         <div className="thread-head">
-          <MessagesSquare className="thread-head-icon" />
+          {returnTab && !ctx.isDm && !ctx.archived ? (
+            <button className="fv-icon-btn" aria-label="Back to channel details" title="Back to channel details" onClick={closeThread}>
+              <ArrowLeft />
+            </button>
+          ) : <MessagesSquare className="thread-head-icon" />}
           <h2 className="detail-title">Thread</h2>
           {agent ? <span className="fv-name" style={hueStyle(agent)}>{agent.handle}</span> : null}
         </div>
-        <button className="fv-icon-btn" aria-label="Close thread" onClick={closeThread}><X /></button>
+        <button className="fv-icon-btn" aria-label="Close thread" onClick={() => setDetailOpen(false)}><X /></button>
       </div>
+      {prompt ? (
+        <div className="thread-origin">
+          <span className="fv-label">Original message</span>
+          <p title={prompt}>{prompt}</p>
+        </div>
+      ) : null}
       <div className="thread-meta">
         {live ? (
           <StatusBadge state={run?.status === "queued" ? "queued" : "working"}
@@ -85,7 +108,7 @@ export function ThreadPanel({ runId, ctx, anchorSeq }: { runId: string; ctx: Blo
         )}
         <span className="fv-meta">{threadCounts(updates, tools)}</span>
       </div>
-      <div className="detail-body thread-body" ref={scroller} onScroll={onScroll} role="log" aria-live="polite">
+      <div className="detail-body thread-body" ref={scroller} onScroll={onScroll} role="log" tabIndex={0} aria-label="Thread updates" aria-live="polite">
         <div className="thread-items" ref={content}>
           {thread.items.length === 0 && !partial ? (
             <p className="detail-empty fv-meta">{live ? "Waiting for the first update…" : "This run left nothing in its thread."}</p>
@@ -120,6 +143,14 @@ export function ThreadPanel({ runId, ctx, anchorSeq }: { runId: string; ctx: Blo
           ) : null}
         </div>
       </div>
+      {composer ? (
+        <footer className="thread-footer">
+          <button type="button" className="fv-btn thread-compose" onClick={composer.onFocus}
+            title={`Compose in ${composer.destination}`}>
+            <Pencil /> <span>Compose in <strong>{composer.destination}</strong></span>
+          </button>
+        </footer>
+      ) : null}
     </aside>
   );
 }

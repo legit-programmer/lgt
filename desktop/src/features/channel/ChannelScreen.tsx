@@ -13,7 +13,7 @@ import { StatusBadge } from "../../components/Status";
 import { TopBarSlot } from "../../components/TopBar";
 import { cliLine, hueStyle } from "../../lib/agents";
 import { pickFolder } from "../../lib/folder";
-import { useTouchPanels } from "../../lib/platform";
+import { useCompactLayout } from "../../lib/platform";
 import { windowGlassAvailable } from "../../lib/windowGlass";
 import { displayPath, plural, tokens } from "../../lib/format";
 import { useUi } from "../../store/ui";
@@ -38,12 +38,25 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
   const runs = useWorkspace((s) => s.runs);
   const me = useWorkspace((s) => s.me);
   const detailOpen = useUi((s) => s.detailOpen);
+  const setDetailOpen = useUi((s) => s.setDetailOpen);
   const detailTab = useUi((s) => s.detailTab);
   const threadRunId = useUi((s) => s.threadRunId);
   const artefactsShare = useUi((s) => s.artefactsShare);
+  const compact = useCompactLayout();
   const screen = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLElement>(null);
   const composerArea = useRef<HTMLDivElement>(null);
+  const focusComposerOnClose = useRef(false);
+  const focusComposer = useCallback(() => {
+    composerArea.current?.querySelector("textarea")?.focus({ preventScroll: true });
+  }, []);
+  const composeFromThread = () => {
+    if (compact) {
+      // The composer is inert until the phone's thread sheet closes.
+      focusComposerOnClose.current = true;
+      setDetailOpen(false);
+    } else focusComposer();
+  };
   const [reply, setReply] = useState<ReplyDraft | null>(() => replyDrafts.get(channelId) ?? null);
   const [replyLoading, setReplyLoading] = useState(false);
   const replyRequest = useRef(0);
@@ -108,15 +121,60 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
     onReply,
   }), [channelId, channel?.kind, channel?.archived_at, channel?.cwd, agentsById, members, me?.display_name, runs, onReply]);
 
+  // Preserve the side pane's reading position when a thread temporarily takes
+  // its place. Keep focus out of hidden content and return it to the opener.
+  const lastScroll = useRef(new Map<string, number>());
+  const previousThread = useRef<string | null>(null);
+  const previousOpen = useRef(false);
+  const detailWasFocused = useRef(false);
+  useLayoutEffect(() => {
+    const panel = screen.current?.querySelector<HTMLElement>(".detail");
+    const body = panel?.querySelector<HTMLElement>(".detail-body");
+    const thread = detailTab === "thread" ? threadRunId : null;
+    const remember = () => {
+      if (body) lastScroll.current.set(detailTab, body.scrollTop);
+    };
+    if (body && !thread) {
+      body.scrollTop = lastScroll.current.get(detailTab) ?? 0;
+      body.addEventListener("scroll", remember);
+    }
+    const trackFocus = () => { detailWasFocused.current = true; };
+    panel?.addEventListener("focusin", trackFocus);
+    if (thread && previousThread.current !== thread) {
+      panel?.querySelector<HTMLElement>(".detail-head button")?.focus({ preventScroll: true });
+    } else if (focusComposerOnClose.current && !thread) {
+      focusComposerOnClose.current = false;
+      focusComposer();
+    } else if (previousThread.current && !thread) {
+      const links = pane.current?.querySelectorAll<HTMLElement>("[data-thread-id]") ?? [];
+      const link = Array.from(links).find((el) => el.dataset.threadId === previousThread.current);
+      (compact && panel ? panel.querySelector<HTMLElement>('[aria-selected="true"]') : link)?.focus({ preventScroll: true });
+    } else if (panel && !previousOpen.current && compact && detailOpen && document.activeElement !== document.body) {
+      panel.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
+    } else if (!panel && detailWasFocused.current && document.activeElement === document.body) {
+      document.getElementById("detail-toggle")?.focus({ preventScroll: true });
+    }
+    if (!panel) detailWasFocused.current = false;
+    previousThread.current = thread;
+    previousOpen.current = detailOpen;
+    return () => {
+      body?.removeEventListener("scroll", remember);
+      panel?.removeEventListener("focusin", trackFocus);
+    };
+  }, [detailOpen, detailTab, threadRunId, compact, focusComposer]);
+
   if (!channel) return null;
   const isDm = channel.kind === "dm";
   const artefactsOpen = !channel.archived_at && detailOpen && detailTab === "artefacts";
   const agent = isDm ? members[0] : undefined;
+  const destination = isDm ? agent?.handle ?? channel.name : `#${channel.name}`;
+  const canCompose = !channel.archived_at && (isDm || channel.routing_mode !== "unassigned");
 
+  const showingDetail = detailOpen && (detailTab === "thread" ? !!threadRunId : !channel.archived_at && (!isDm || artefactsOpen));
   return (
     <div ref={screen} className={`channel-screen${artefactsOpen ? " channel-screen--artefacts" : ""}`}
       style={artefactsOpen ? { "--artefacts-share": artefactsShare } as CSSProperties : undefined}>
-      <section ref={pane} className="fv-pane-glass conversation" aria-label={isDm ? `Direct messages with ${agent?.handle}` : `#${channel.name}`}>
+      <section ref={pane} inert={compact && showingDetail} className="fv-pane-glass conversation" aria-label={isDm ? `Direct messages with ${agent?.handle}` : `#${channel.name}`}>
         {channel.archived_at ? <TopBarSlot target="title">
           <h1 className="topbar-heading">{isDm ? channel.name : `#${channel.name}`}</h1>
           <span className="fv-meta">Archived</span>
@@ -140,13 +198,16 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
               replyLoading={replyLoading}
               displayName={ctx.displayName}
               onClearReply={clearReply}
-              placeholder={isDm ? `Message ${agent?.handle ?? channel.name} — / for commands` : `Message #${channel.name} — @ to mention, / for commands`}
+              label={`Message ${destination}`}
             />
           )}
         </div>
       </section>
       {!detailOpen ? null : detailTab === "thread" ? (
-        threadRunId ? <ThreadPanel key={threadRunId} runId={threadRunId} ctx={ctx} anchorSeq={anchorSeq} /> : null
+        threadRunId ? (
+          <ThreadPanel key={threadRunId} runId={threadRunId} ctx={ctx} anchorSeq={anchorSeq}
+            composer={canCompose ? { destination, onFocus: composeFromThread } : undefined} />
+        ) : null
       ) : !channel.archived_at && (!isDm || detailTab === "artefacts") ? (
         <>
           {artefactsOpen ? <PaneDivider container={screen} /> : null}
@@ -177,7 +238,7 @@ function CwdButton({ channel }: { channel: ChannelSummary }) {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <button className="topbar-quiet topbar-quiet--mono header-chip" title={channel.cwd}>
+        <button className="topbar-quiet topbar-quiet--mono header-chip" aria-label={`Working directory: ${channel.cwd}`} title={channel.cwd}>
           {/* A managed folder's path is an internal id; the full path stays in the tooltip and the panel. */}
           <Folder /> <span className="chip-text">{channel.cwd_managed ? "Managed folder" : displayPath(channel.cwd)}</span>
         </button>
@@ -206,7 +267,6 @@ function ChannelHeader({ channel, members }: { channel: ChannelSummary; members:
   const setPaletteOpen = useUi((s) => s.setPaletteOpen);
   const frosted = useUi((s) => s.frosted);
   const toggleFrosted = useUi((s) => s.toggleFrosted);
-  const touchPanels = useTouchPanels();
   const [renaming, setRenaming] = useState(false);
   const [savingHandoff, setSavingHandoff] = useState(false);
   const working = new Set(channel.active_runs.filter((r) => r.status !== "queued").map((r) => r.agent_id)).size;
@@ -253,13 +313,11 @@ function ChannelHeader({ channel, members }: { channel: ChannelSummary; members:
       <CheckpointModeButton key={channel.channel_id} channel={channel} />
       <ArtefactsButton />
       <button className="fv-icon-btn" aria-label="Search" onClick={() => setPaletteOpen(true)}><Search /></button>
-      {/* On touch phones the panel opens by swiping left (lib/gestures.ts). */}
-      {touchPanels ? null : (
-        <button className="fv-icon-btn" aria-label="Agents panel" aria-pressed={detailOpen} onClick={() => setDetailOpen(!detailOpen)}
-          title={`${detailOpen ? "Hide" : "Show"} panel (Ctrl+Alt+B)`} aria-keyshortcuts="Control+Alt+B">
-          <PanelRight />
-        </button>
-      )}
+      <button className="fv-icon-btn" id="detail-toggle" aria-label="Channel details" aria-pressed={detailOpen}
+        onClick={() => setDetailOpen(!detailOpen)}
+        title={`${detailOpen ? "Hide" : "Show"} details (Ctrl+Alt+B)`} aria-keyshortcuts="Control+Alt+B">
+        <PanelRight />
+      </button>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
           <button className="fv-icon-btn" aria-label="Channel actions"><MoreHorizontal /></button>

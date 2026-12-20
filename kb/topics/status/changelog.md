@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-12-19
+updated: 2026-12-20
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,16 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2026-12-20
+
+- Keep Jump to latest visible as the action when new activity arrives, and mark the latest visible agent reply in the local frontend prototype.
+
+- Keep the active conversation visible in folded navigation, wrap long names at compact widths, and keep the phone drawer toggle usable during pane changes in the local prototype.
+
+- Refine the local workspace prototype with a compact agent roster, labeled run thread links and a thread action that focuses the conversation composer without changing its draft.
+
+- Local frontend prototype for visual review only. Group channel and DM navigation, adapt side panes to available width, preserve drafts and scroll across inspector changes, and show recorded thread context. No API or daemon changes.
 
 ## 2026-12-19
 

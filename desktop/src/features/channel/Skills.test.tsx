@@ -35,7 +35,7 @@ afterEach(cleanup);
 function setup(allowMentions = true, existingId?: string) {
   const channelId = existingId ?? `skills-test-${++channelNumber}`;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><Composer channelId={channelId} placeholder="Message" members={[]}
+  render(<QueryClientProvider client={client}><Composer channelId={channelId} label="Message #work" members={[]}
     allowMentions={allowMentions} reply={null} replyLoading={false} displayName="You" onClearReply={vi.fn()} />
   </QueryClientProvider>);
   return channelId;
