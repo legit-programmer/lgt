@@ -4,7 +4,7 @@ title: Mobile client (Android and iOS)
 tags: [desktop, ui, security]
 created: 2026-10-12
 updated: 2026-12-20
-related: [20261012-device-pairing, 20261008-desktop-architecture, 20261008-origins-and-media, 20261008-design-system, 20261008-client-state]
+related: [20261012-device-pairing, 20261008-desktop-architecture, 20261008-origins-and-media, 20261008-design-system, 20261008-client-state, 20261220-releases]
 summary: How the same Tauri app builds for Android and iOS as a paired-only client - compiled-out daemon, pairing boot, QR scanning, phone layout, back button, and mobile file saving.
 ---
 
@@ -49,3 +49,4 @@ A phone never hosts a workspace. The mobile build is the desktop UI talking to a
 - [Origins and media](origins-and-media.md) — webview origins and blob media.
 - [Design system](design-system.md) — tokens used by the phone layout and scanner overlay.
 - [Client state](client-state.md) — the UI store's sidebar and panel state.
+- [Releases](../operations/releases.md) — how the APK is built, versioned and signed.

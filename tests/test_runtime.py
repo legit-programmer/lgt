@@ -129,10 +129,12 @@ def test_real_runtime_starts_without_router_or_checkpoint_cli(tmp_path, monkeypa
         return {"version": "fixture", "capabilities": {"app_server": True}}
 
     monkeypatch.setattr("lgt.runtime.CodexAppServerRunner.probe", probe)
-    monkeypatch.setattr(
-        "lgt.runtime.make_cli_invoker",
-        lambda **kwargs: pytest.fail("deferred checkpoints must not create a model CLI invoker"),
-    )
+    # Channels can switch to automatic summaries later, so the runtime always
+    # builds the invoker; starting up must still not call a model CLI.
+    async def refuse(*args, **kwargs):
+        pytest.fail("starting the runtime must not invoke a model CLI")
+
+    monkeypatch.setattr("lgt.runtime.make_cli_invoker", lambda **kwargs: refuse)
     app = application(config_file(tmp_path))
     with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 42000)) as client:
         assert client.get("/health").json()["application"] == "lgt"

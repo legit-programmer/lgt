@@ -98,7 +98,8 @@ async def test_setup_announcement_update_and_mutations(workspace):
     await eventually(lambda: len(factory.started) == 1)
     runner = factory.started[0]
     directory = artefacts.root(channel)
-    assert directory.is_dir() and str(directory) in runner.turn.prompt
+    # The prompt quotes the directory as a JSON string (backslashes escaped on Windows).
+    assert directory.is_dir() and json.dumps(str(directory)) in runner.turn.prompt
     path = directory / "plan.md"
     path.write_text("# One")
     control = '```lgt-artefact\n' + json.dumps({"name": path.name, "path": str(path)}) + '\n```'

@@ -165,6 +165,7 @@ class ThreadSafeStore(Store):
     """Test store shared with Starlette's test thread."""
 
     def __init__(self, path: Path):
+        self.default_checkpoint_mode = "deferred"
         self.conn = sqlite3.connect(str(path), isolation_level=None, timeout=30, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")

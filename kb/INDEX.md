@@ -73,6 +73,7 @@ Format: `id` — **Title** — `path` — description.
 - `20261008-conventions` — **Conventions** — `topics/operations/conventions.md` — Coding, documentation and commit conventions for both halves of the repo, and what to update when behavior changes.
 - `20261008-running-locally` — **Running locally** — `topics/operations/running-locally.md` — Step-by-step commands to run the backend and the desktop app together for development, including the config the desktop needs and how to point the app at another backend.
 - `20261008-testing` — **Testing** — `topics/operations/testing.md` — How to run the backend and desktop test suites, which test file covers which module, the fakes they use, and how UI changes were verified visually.
+- `20261220-releases` — **Releases** — `topics/operations/releases.md` — How every push to main becomes a GitHub release - version selection, the Windows and Android build jobs, APK signing secrets, and how to build the same artefacts locally.
 
 ### status
 - `20261008-changelog` — **Changelog** — `topics/status/changelog.md` — Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.

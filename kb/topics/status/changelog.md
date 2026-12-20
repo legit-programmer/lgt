@@ -16,6 +16,8 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-12-20
 
+- Publish a GitHub release on every push to main (`.github/workflows/release.yml`): tests, Windows installers, a signed arm64 APK, and an auto-incremented patch version. Fix four backend tests that had drifted from the code (a test store missing `default_checkpoint_mode`, a Windows-only path assertion, a routing prompt that now says "original", and the always-built checkpoint invoker).
+
 - Allow plain HTTP in Android release builds so the phone can pair with a workspace over the local network; the token is unencrypted on that network, so HTTPS remains the recommendation on untrusted networks.
 
 - Fix phone-width layout found in a full 390px and 360px audit: stack the agent form's paired fields, CLI cards and onboarding templates so status chips no longer cover CLI names; wrap the Settings sections so Connection is reachable; scroll wide Markdown tables instead of breaking words mid-letter; give the composer's slash and mention menu a solid fill; use 16px text areas and selects; and clip the app shell so the sliding artefacts sheet can't leave a phone zoomed out.

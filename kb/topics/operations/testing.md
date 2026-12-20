@@ -4,7 +4,7 @@ title: Testing
 tags: [ops, testing]
 created: 2026-10-08
 updated: 2026-12-20
-related: [20261012-mobile-client, 20261008-repo-map, 20261008-running-locally, 20261008-known-issues]
+related: [20261012-mobile-client, 20261008-repo-map, 20261008-running-locally, 20261008-known-issues, 20261220-releases]
 summary: How to run the backend and desktop test suites, which test file covers which module, the fakes they use, and how UI changes were verified visually.
 ---
 
@@ -75,3 +75,4 @@ The startup overlay was also checked in headless Edge at 1440 x 900 (dark) and 1
 - [Running locally](running-locally.md) — starting a backend for manual checks.
 - [Known issues](../status/known-issues.md) — flaky or environment-dependent tests.
 - [Mobile client](../desktop/mobile-client.md) — what the mobile tests and phone-width checks cover.
+- [Releases](releases.md) — the release workflow runs these suites before building.

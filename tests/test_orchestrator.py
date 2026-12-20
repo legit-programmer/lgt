@@ -246,17 +246,18 @@ async def test_reset_during_run_forces_cold_from_reset(workspace):
 @pytest.mark.asyncio
 async def test_edit_seen_message_invalidates_session_and_does_not_rewrite_log(workspace):
     orch, store, factory, channel = workspace
-    original = await orch.send_message(channel.channel_id, "original", ["alpha"])
+    original = await orch.send_message(channel.channel_id, "first draft wording", ["alpha"])
     await eventually(lambda: len(factory.started) == 1)
     factory.started[0].finish()
     await eventually(lambda: store.get_session("alpha", channel.channel_id) is not None)
     await orch.edit_message(channel.channel_id, original.seq, "replacement")
     await orch.send_message(channel.channel_id, "continue", ["alpha"])
     await eventually(lambda: len(factory.started) == 2)
-    assert store.get_event(channel.channel_id, original.seq).payload["text"] == "original"
+    assert store.get_event(channel.channel_id, original.seq).payload["text"] == "first draft wording"
     assert factory.started[1].turn.run.session_mode == "cold"
     assert "replacement" in factory.started[1].turn.prompt
-    assert "original" not in factory.started[1].turn.prompt
+    # The routing instructions themselves say "original task", so match the edited text.
+    assert "first draft wording" not in factory.started[1].turn.prompt
 
 
 @pytest.mark.asyncio
