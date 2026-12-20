@@ -3,7 +3,7 @@ id: 20261012-message-replies
 title: Message replies
 tags: [backend, desktop, api, routing, context, ui]
 created: 2026-10-12
-updated: 2026-10-12
+updated: 2026-12-20
 related: [20261008-context-and-sessions, 20261008-gateway-http, 20261008-timeline-model, 20261008-routing]
 summary: Whole-message and selected-text reply quotes, automatic author routing, snapshots, truncation, and composer drafts.
 ---
@@ -20,9 +20,9 @@ An agent reply targets its author and selects it as primary. Explicit recipients
 
 `context.render_delta` labels and serializes the quote before the actual reply in cold/resumed turns. `render_turn` includes it in channel `assigned_messages`. The quote remains useful when the source is outside the delta, checkpoint tail, or reset boundary.
 
-`blocks.tsx` gives every committed message a Reply action. Its selection action accepts a range only inside one `.fv-message-text` body, excluding tool rows, attachments and nested quote displays. `ChannelScreen` requests the backend preview and guards stale preview responses. `Composer` shows the quote, allows removal/Escape, sends the reference and selected text, and clears on success. In-window drafts retain their reply when switching channels. Partial streaming text is not replyable until committed as a message event.
+`blocks.tsx` gives every committed message a Reply action. Its selection action accepts a range only inside one `.fv-message-text` body, excluding tool rows, attachments and nested quote displays. `ChannelScreen` requests the backend preview and guards stale preview responses. `Composer` shows the quote, allows removal/Escape, and sends the reference and selected text. A successful send clears the submitted draft and quote if their selections still match and removes the submitted attachments. Edits to text and skill selection, newer quotes, and newly added attachments survive the pending send. In-window drafts retain text, skill selection, and replies when switching channels. Partial streaming text is not replyable until committed as a message event.
 
-Tests: `tests/test_orchestrator.py`, `tests/test_gateway.py`, and `desktop/src/features/channel/Reply.test.tsx` cover routing, snapshots, invalid targets, context, truncation, rendered Markdown selection, tool/multiple-message exclusion, and draft retention.
+Tests in `tests/test_orchestrator.py`, `tests/test_gateway.py`, and `desktop/src/features/channel/Reply.test.tsx` cover routing, snapshots, invalid targets, context, truncation, rendered Markdown selection, tool and multiple-message exclusion, and draft retention. `Composer.test.tsx` and `Skills.test.tsx` cover edits during a pending send.
 
 ## Related
 
