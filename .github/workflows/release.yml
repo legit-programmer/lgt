@@ -70,10 +70,10 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
           cache-dependency-path: desktop/pnpm-lock.yaml
-      # The backend suite discovers harnesses for real: Codex agents need a
-      # codex binary on PATH (the fakes stand in for its app server).
-      - name: Codex CLI
-        run: npm install -g @openai/codex@0.177.4
+      # The backend suite discovers harnesses for real: Codex and Gemini agents
+      # need their binaries on PATH, though fakes stand in for the model calls.
+      - name: Harness CLIs
+        run: npm install -g @openai/codex@0.177.4 @google/gemini-cli@0.1.7
       - name: Backend tests
         run: |
           uv sync
