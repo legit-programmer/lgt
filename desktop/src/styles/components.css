@@ -721,7 +721,12 @@ select {
   padding-left: 1.4em;
 }
 
+/* Wide tables scroll sideways instead of squeezing cells until words break
+   mid-letter (the body's overflow-wrap: anywhere would allow it). */
 .fv-msg-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
   margin: var(--space-200) 0;
   font-size: 14px;
@@ -731,6 +736,7 @@ select {
 .fv-msg-body td {
   border: 1px solid var(--stroke-2);
   padding: var(--space-100) var(--space-200);
+  overflow-wrap: normal;
 }
 
 .fv-msg-body blockquote {

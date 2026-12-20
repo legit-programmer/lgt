@@ -3,7 +3,7 @@ id: 20261008-testing
 title: Testing
 tags: [ops, testing]
 created: 2026-10-08
-updated: 2026-10-18
+updated: 2026-12-20
 related: [20261012-mobile-client, 20261008-repo-map, 20261008-running-locally, 20261008-known-issues]
 summary: How to run the backend and desktop test suites, which test file covers which module, the fakes they use, and how UI changes were verified visually.
 ---
@@ -64,6 +64,8 @@ The UI was checked against a live backend with headless Edge:
 These scripts are not in the repo. Recreate them in a scratch folder if needed. Use a scratch `data_dir`, because real runs call models.
 
 The phone layout was checked with headless Chromium (Playwright) at 390 x 844: the drawer, panel sheet, compact headers and CDP-driven swipe gestures against a live backend, and the pairing screen, connection dialog and scanner overlay in a `TAURI_ENV_PLATFORM=android` Vite build.
+
+On 2026-12-20 every screen was audited again at 390 x 844 and 360 x 780 with Playwright (`isMobile`, `hasTouch`) against a scratch backend: the conversation, drawer, detail tabs, menus, composer suggestions, palette, DM, agent form, onboarding, Saved, Finished work, every Settings section and the dialogs. Each scenario also checked `innerWidth` for layout-viewport growth, elements past the right edge, and fields under 16px. Agents were custom harnesses running a local fixture script that prints canned replies, so no model was called.
 
 The startup overlay was also checked in headless Edge at 1440 x 900 (dark) and 1024 x 640 (light), with backend requests held pending. Reduced-motion emulation produced no active overlay animations.
 

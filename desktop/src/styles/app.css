@@ -836,6 +836,10 @@ button.topbar-quiet:hover {
   width: min(440px, calc(100% - 24px));
   max-height: min(360px, 45vh);
   overflow: auto;
+  /* The composer's own backdrop-filter makes it the backdrop root, so this
+     menu's blur sees nothing and the timeline read through it. Use a solid fill. */
+  background: var(--surface-2);
+  backdrop-filter: none;
 }
 
 .composer-suggest-detail,
@@ -1403,6 +1407,17 @@ button.topbar-quiet:hover {
   min-width: 0;
 }
 
+/* The status chip keeps its size; the name and detail truncate instead. */
+.cli-card > .fv-chip {
+  flex: none;
+}
+
+.cli-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cli-name {
   font: 600 14px/1.3 var(--font-mono);
 }
@@ -1827,6 +1842,13 @@ button.fv-attachment {
     overscroll-behavior-x: none;
   }
 
+  /* A panel sliding in from off-screen (the in-flow artefacts sheet) must not
+     count as page width: mobile browsers widen the layout viewport to fit it
+     and leave the whole app zoomed out. */
+  .app-shell {
+    overflow: clip;
+  }
+
   .topbar.has-sidebar .topbar-lead {
     width: auto;
     background: transparent;
@@ -1960,10 +1982,43 @@ button.fv-attachment {
     flex-wrap: wrap;
   }
 
+  /* Paired fields, CLI cards and templates stack: side by side, each half was
+     too narrow for its text, and the CLI status chips covered the CLI names. */
+  .form-row,
+  .cli-grid,
+  .template-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Onboarding CLI rows: name and status on one line, the path below them. */
+  .cli-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--space-100);
+  }
+
+  .cli-row .cli-detail {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    overflow-wrap: anywhere;
+  }
+
+  .avatar-picker {
+    flex-wrap: wrap;
+  }
+
   /* iOS zooms the page into any focused field under 16px. */
   .fv-input,
+  .fv-textarea,
+  .fv-select,
   .composer-input {
     font-size: 16px;
+  }
+}
+
+/* Keyboard shortcut hints mean nothing without a keyboard. */
+@media (hover: none) and (pointer: coarse) {
+  .fv-kbd {
+    display: none;
   }
 }
 

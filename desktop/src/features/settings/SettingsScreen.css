@@ -128,10 +128,16 @@
     padding: var(--space-400);
   }
 
+  /* Wrap rather than scroll: a sideways scroller hid Connection, the section a
+     phone needs most, past the edge with nothing to show it was there. */
   .settings-nav {
     position: static;
     display: flex;
-    overflow-x: auto;
+    flex-wrap: wrap;
+  }
+
+  .settings-nav button {
+    height: 40px;
   }
 }
 
