@@ -368,16 +368,20 @@ class Orchestrator:
         agents = [self.store.get_agent(a) for a in self._agent_ids(channel_id)]
         known = {agent.agent_id: agent.agent_id for agent in agents}
         known.update({agent.handle: agent.agent_id for agent in agents})
+        mentions: list[str] = []
         if explicit is not None:
-            mentions: list[str] = []
             for value in explicit:
                 value = value.removeprefix("@")
                 if value not in known:
                     raise WorkspaceError(f"mentioned agent {value!r} is not a channel member")
                 mentions.append(known[value])
         else:
-            mentions = [known[handle] for handle in re.findall(r"(?<![\w@])@([\w.:-]+)", text)
-                        if handle in known]
+            for handle in re.findall(r"(?<![\w@])@([\w.:-]+)", text):
+                # A colon or period can end either a handle or a phrase.
+                if handle not in known and handle.endswith((":", ".")):
+                    handle = handle[:-1]
+                if handle in known:
+                    mentions.append(known[handle])
         return list(dict.fromkeys(mentions))
 
     def _append(self, channel_id: str, kind: str, author_kind: str, author_id: str,
