@@ -3,8 +3,8 @@ id: 20261008-attachments
 title: Attachments
 tags: [backend, attachments]
 created: 2026-10-08
-updated: 2026-11-07
-related: [20261008-event-store, 20261008-origins-and-media, 20261008-context-and-sessions, 20261008-gateway-http]
+updated: 2026-12-21
+related: [20261008-event-store, 20261008-origins-and-media, 20261008-context-and-sessions, 20261008-gateway-http, 20261021-artefacts]
 summary: Upload storage outside channel directories, size and quota limits, retention of unsent files, binding to exactly one event (a message, or a tool_result for images a tool returned), thumbnails, and how files reach each harness.
 ---
 
@@ -16,6 +16,7 @@ summary: Upload storage outside channel directories, size and quota limits, rete
 
 1. **Upload:** `POST /channels/{id}/attachments?filename=…` sends the raw body, with `Content-Type` as the media type. `Orchestrator.create_attachment` streams it to `data_dir/attachments/<attachment_id>/<safe_filename>` through `attachments.write_stream`, which computes SHA-256 and enforces `attachment_max_bytes` (`413 too_large`, leaving no partial file).
    - The channel quota `attachment_channel_quota_bytes` counts sent and unsent files, including concurrent uploads.
+   - [Attaching a displayed artefact revision](artefacts.md) copies its bytes through the same storage and limits. These drafts use the same send, discard and retention routes as uploaded files.
 2. **Send:** `POST /channels/{id}/messages` with `attachments: [ids]`. Each attachment must belong to the channel and be unsent. The message payload records `{attachment_id, filename, media_type, size_bytes}`, and `bind_attachment` sets `message_seq`. SQL triggers then make it immutable.
 3. **Discard:** `DELETE /attachments/{id}` works only on unsent attachments. Unsent uploads older than `attachment_retention_seconds` are removed at startup and periodically (`_retain_attachments`).
 

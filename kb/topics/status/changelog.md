@@ -22,6 +22,8 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 - Route ordinary agent mentions followed by a colon or period, giving exact handles priority.
 
+- Add **Attach this version** to the artefact viewer. Capture the displayed revision as an unsent channel attachment, preserve the composer's recipient and draft, and ask for a refresh if the source changed before capture.
+
 ## 2026-12-20
 
 - Publish a GitHub release on every push to main (`.github/workflows/release.yml`): tests, Windows installers, a signed arm64 APK, and an auto-incremented patch version. Fix four backend tests that had drifted from the code (a test store missing `default_checkpoint_mode`, a Windows-only path assertion, a routing prompt that now says "original", and the always-built checkpoint invoker).

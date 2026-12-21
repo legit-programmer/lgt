@@ -1,17 +1,26 @@
 """Channel-scoped, filesystem-backed artefacts. No database catalogue."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import stat
 from datetime import datetime, timezone
 from pathlib import Path
 import re
 from typing import Any
 
+from .attachments import AttachmentTooLarge
 from .models import Channel, WorkspaceError
 
 TYPES = {".md": "markdown", ".markdown": "markdown", ".html": "html", ".htm": "html", ".pdf": "pdf"}
+MEDIA_TYPES = {"markdown": "text/markdown", "html": "text/html", "pdf": "application/pdf"}
 MAX_BYTES = 32 * 1024 * 1024
+
+
+class ArtefactChanged(WorkspaceError):
+    def __init__(self) -> None:
+        super().__init__("This artefact changed or moved. Refresh the viewer to see the current version.")
 
 
 def root(channel: Channel, *, setup: bool = False) -> Path:
@@ -49,10 +58,18 @@ def path_for(channel: Channel, name: str, *, existing: bool = True) -> Path:
 
 def describe(channel: Channel, name: str) -> dict[str, Any]:
     path = path_for(channel, name)
-    stat = path.stat()
+    return _metadata(path, name, path.stat())
+
+
+def _stamp(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _metadata(path: Path, name: str, info: os.stat_result) -> dict[str, Any]:
+    stamp = repr((str(path), _stamp(info))).encode()
     return {"name": path.name, "path": name, "kind": TYPES[path.suffix.lower()],
-            "size_bytes": stat.st_size, "revision": f"{stat.st_mtime_ns}-{stat.st_size}",
-            "modified_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(timespec="microseconds")}
+            "size_bytes": info.st_size, "revision": hashlib.sha256(stamp).hexdigest()[:16],
+            "modified_at": datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat(timespec="microseconds")}
 
 
 def listing(channel: Channel) -> list[dict[str, Any]]:
@@ -73,12 +90,39 @@ def listing(channel: Channel) -> list[dict[str, Any]]:
     return result
 
 
-def read(channel: Channel, name: str) -> tuple[dict[str, Any], bytes]:
-    metadata = describe(channel, name)
-    with path_for(channel, name).open("rb") as stream:
-        data = stream.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
+def read(channel: Channel, name: str, *, revision: str | None = None,
+         attachment_limit: int | None = None) -> tuple[dict[str, Any], bytes]:
+    """Read one stable revision and identify the exact bytes returned to the viewer."""
+    limit = MAX_BYTES if attachment_limit is None else min(MAX_BYTES, attachment_limit)
+    try:
+        path = path_for(channel, name)
+        info = path.stat()
+    except (FileNotFoundError, KeyError) as error:
+        if revision is not None:
+            raise ArtefactChanged() from error
+        raise KeyError(name) from error
+    metadata = _metadata(path, name, info)
+    if revision is not None and not revision.startswith(metadata["revision"] + "."):
+        raise ArtefactChanged()
+    try:
+        with path.open("rb") as stream:
+            opened = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened.st_mode) or _stamp(opened) != _stamp(info):
+                raise ArtefactChanged()
+            data = stream.read(limit + 1)
+            if _stamp(os.fstat(stream.fileno())) != _stamp(info):
+                raise ArtefactChanged()
+        if _stamp(path_for(channel, name).stat()) != _stamp(info):
+            raise ArtefactChanged()
+    except (FileNotFoundError, IsADirectoryError, KeyError) as error:
+        raise ArtefactChanged() from error
+    if len(data) > limit:
+        if attachment_limit is not None and limit == attachment_limit:
+            raise AttachmentTooLarge(f"attachment exceeds the {limit}-byte limit")
         raise WorkspaceError("Artefact exceeds the 32 MiB preview limit")
+    metadata["revision"] += "." + hashlib.sha256(data).hexdigest()
+    if revision is not None and metadata["revision"] != revision:
+        raise ArtefactChanged()
     return metadata, data
 
 

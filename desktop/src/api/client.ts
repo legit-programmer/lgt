@@ -1,5 +1,5 @@
 import type {
-  Artefact, Agent, AgentInput, AgentStatus, Attachment, ChannelSummary, Channel, Command, ContextStats,
+  Artefact, ArtefactAttachment, ArtefactSource, Agent, AgentInput, AgentStatus, Attachment, ChannelSummary, Channel, Command, ContextStats,
   ConnectionInfo, Device, DevicePairing, Harness, HarnessModel, HarnessLimits, Member, Profile, QueueItem, Run, RunLog, SearchResults, Template,
   UsageRow, SavedMessage, WorkspaceEvent, ReplyQuote, ReplyRequest, SkillCatalog, SummarizerHarness, WorkspaceSettings, FinishedWork,
 } from "./types";
@@ -191,7 +191,9 @@ export const api = {
   artefacts: (channelId: string) => request<Artefact[]>("GET", `/channels/${channelId}/artefacts`),
   renameArtefact: (channelId: string, path: string, name: string) => request<void>("PATCH", `/channels/${channelId}/artefacts?path=${encodeURIComponent(path)}`, { name }),
   deleteArtefact: (channelId: string, path: string) => request<void>("DELETE", `/channels/${channelId}/artefacts?path=${encodeURIComponent(path)}`),
-  artefactPreview: (channelId: string, path: string) => request<{ url: string }>("POST", `/channels/${channelId}/artefacts/preview?path=${encodeURIComponent(path)}`),
+  artefactPreview: (channelId: string, path: string) => post<{ url: string; revision: string }>(`/channels/${enc(channelId)}/artefacts/preview${query({ path })}`),
+  attachArtefact: (channelId: string, source: ArtefactSource) =>
+    post<ArtefactAttachment>(`/channels/${enc(channelId)}/artefacts/attach`, source),
   artefactContent: async (channelId: string, path: string, signal?: AbortSignal) => {
     const response = await fetchBackendResource(assetUrl(`/channels/${channelId}/artefacts/content?path=${encodeURIComponent(path)}`), { signal });
     if (!response.ok) {

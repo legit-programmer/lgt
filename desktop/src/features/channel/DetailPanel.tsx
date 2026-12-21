@@ -16,7 +16,9 @@ import { clockTime, dayTime, duration, plural, relativeTime, shortPath, tokens }
 import { useUi } from "../../store/ui";
 import { contextKey, reportError, useWorkspace } from "../../store/workspace";
 
-export function DetailPanel({ channel, members }: { channel: ChannelSummary; members: Agent[] }) {
+export function DetailPanel({ channel, members, onArtefactAttached }: {
+  channel: ChannelSummary; members: Agent[]; onArtefactAttached?: () => void;
+}) {
   const tab = useUi((s) => s.detailTab);
   const setTab = useUi((s) => s.setDetailTab);
   const setOpen = useUi((s) => s.setDetailOpen);
@@ -39,7 +41,8 @@ export function DetailPanel({ channel, members }: { channel: ChannelSummary; mem
         </div>
         <button className="fv-icon-btn" aria-label="Close panel" onClick={() => setOpen(false)}><X /></button>
       </div>
-      {tab === "artefacts" ? <ArtefactsTab key={`${channel.channel_id}:${channel.cwd}`} channel={channel} /> : tab === "agents" ? <AgentsTab channel={channel} members={members} /> : <RunTab channel={channel} members={members} />}
+      {tab === "artefacts" ? <ArtefactsTab key={`${channel.channel_id}:${channel.cwd}`} channel={channel} onAttached={onArtefactAttached} />
+        : tab === "agents" ? <AgentsTab channel={channel} members={members} /> : <RunTab channel={channel} members={members} />}
     </aside>
   );
 }

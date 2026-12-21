@@ -1747,22 +1747,43 @@ class Orchestrator:
         """Store an upload for a later message in this channel."""
         async def upload() -> Attachment:
             self._assert_channel(channel_id)
-            self.cleanup_attachments()
-            available = self.settings.attachment_channel_quota_bytes - self.store.attachment_channel_bytes(channel_id)
-            if available <= 0:
-                raise AttachmentTooLarge("channel attachment quota exceeded")
-            attachment_id = new_id()
-            path = self.settings.attachment_dir / attachment_id / safe_filename(filename)
-            size, digest = await write_stream(path, chunks, min(self.settings.attachment_max_bytes, available))
-            attachment = Attachment(attachment_id, channel_id, path.name, normalize_media_type(media_type),
-                                    size, digest, str(path))
-            try:
-                self.store.put_attachment(attachment)
-            except BaseException:
-                remove_files(path)
-                raise
-            return attachment
+            return await self._store_attachment(channel_id, filename, media_type, chunks, self._upload_limit(channel_id))
         return await self._call(channel_id, upload)
+
+    async def attach_artefact(self, channel_id: str, path: str, revision: str) -> tuple[Attachment, dict[str, str]]:
+        async def capture() -> tuple[Attachment, dict[str, str]]:
+            channel = self._assert_channel(channel_id)
+            limit = self._upload_limit(channel_id)
+            metadata, data = await asyncio.to_thread(artefacts.read, channel, path, revision=revision, attachment_limit=limit)
+
+            async def chunks() -> AsyncIterator[bytes]:
+                yield data
+
+            attachment = await self._store_attachment(channel_id, metadata["name"],
+                artefacts.MEDIA_TYPES[metadata["kind"]], chunks(), limit)
+            return attachment, {"path": metadata["path"], "revision": metadata["revision"]}
+        return await self._call(channel_id, capture)
+
+    def _upload_limit(self, channel_id: str) -> int:
+        self.cleanup_attachments()
+        available = self.settings.attachment_channel_quota_bytes - self.store.attachment_channel_bytes(channel_id)
+        if available <= 0:
+            raise AttachmentTooLarge("channel attachment quota exceeded")
+        return min(self.settings.attachment_max_bytes, available)
+
+    async def _store_attachment(self, channel_id: str, filename: str, media_type: str | None,
+                                chunks: AsyncIterator[bytes], limit: int) -> Attachment:
+        attachment_id = new_id()
+        path = self.settings.attachment_dir / attachment_id / safe_filename(filename)
+        size, digest = await write_stream(path, chunks, limit)
+        attachment = Attachment(attachment_id, channel_id, path.name, normalize_media_type(media_type),
+                                size, digest, str(path))
+        try:
+            self.store.put_attachment(attachment)
+        except BaseException:
+            remove_files(path)
+            raise
+        return attachment
 
     def _tool_images(self, channel_id: str, images: list[dict[str, Any]]) -> tuple[list[Attachment], int]:
         """Write a tool result's images as attachments, within the same limits as uploads.
