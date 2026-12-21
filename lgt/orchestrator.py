@@ -97,6 +97,7 @@ class Orchestrator:
         self._run_tasks: dict[str, asyncio.Task] = {}
         self._turns: dict[str, Turn] = {}
         self._runners: dict[str, Runner] = {}
+        self._retirement_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._checkpoint_tasks: dict[str, asyncio.Task] = {}
         self._partials: dict[str, str] = {}
         # Quiet runs keep only the latest possible final reply and tool counts
@@ -289,22 +290,10 @@ class Orchestrator:
             channel = self._assert_channel(channel_id)
             if channel.kind == "dm":
                 raise WorkspaceError("a DM's agent cannot be removed; archive the DM instead")
-            if agent_id not in self._agent_ids(channel_id):
+            event = self._remove_agent_membership(channel_id, agent_id)
+            if event is None:
                 raise KeyError(agent_id)
-            agent = self.store.get_agent(agent_id)
-            pending = [q for q in self.store.queue(channel_id, "awaiting_agent") if q.agent_id == agent_id]
-            with self.store.transaction():
-                self.store.remove_member(channel_id, "agent", agent_id)
-                for queued in pending:
-                    self.store.update_queue(queued.queue_id, state="cancelled")
-                event = self._append(channel_id, "member_removed", "human", self.human_id, {
-                    "agent_id": agent_id, "handle": agent.handle,
-                    "cancelled_seqs": sorted({q.event_seq for q in pending}),
-                })
-            self._publish(event)
-            self._pump(channel_id)
-            active = [r.run_id for r in self.store.list_runs(channel_id, active_only=True)
-                      if r.agent_id == agent_id]
+            active = [r.run_id for r in self.store.list_runs(channel_id, active_only=True, agent_id=agent_id)]
             return event, active
 
         # Membership changes first, inside the mailbox, so a cancelled run's
@@ -312,6 +301,24 @@ class Orchestrator:
         event, active_runs = await self._call(channel_id, remove)
         for run_id in active_runs:
             await self.cancel_run(run_id)
+        return event
+
+    def _remove_agent_membership(self, channel_id: str, agent_id: str) -> Event | None:
+        """Remove a regular-channel membership and its deliveries inside its mailbox."""
+        if agent_id not in self._agent_ids(channel_id):
+            return None
+        agent = self.store.get_agent(agent_id)
+        pending = [q for q in self.store.queue(channel_id, "awaiting_agent") if q.agent_id == agent_id]
+        with self.store.transaction():
+            self.store.remove_member(channel_id, "agent", agent_id)
+            for queued in pending:
+                self.store.update_queue(queued.queue_id, state="cancelled")
+            event = self._append(channel_id, "member_removed", "human", self.human_id, {
+                "agent_id": agent_id, "handle": agent.handle,
+                "cancelled_seqs": sorted({q.event_seq for q in pending}),
+            })
+        self._publish(event)
+        self._pump(channel_id)
         return event
 
     async def set_channel_cwd(self, channel_id: str, cwd: str | None) -> Channel:
@@ -576,24 +583,27 @@ class Orchestrator:
         return payload
 
     async def retire_agent(self, agent_id: str) -> Agent:
-        agent = self.store.get_agent(agent_id)
-        if agent.retired_at:
-            return agent
-        # Mark retirement before stopping and removing its pending work.
-        self.store.retire_agent(agent_id)
-        for channel in self.store.list_channels(self.human_id):
-            if agent_id not in self._agent_ids(channel.channel_id):
-                continue
-            if channel.kind == "dm":
-                await self.patch_channel(channel.channel_id, archived=True)
-            else:
-                await self.remove_member(channel.channel_id, agent_id)
-        for run in self.store.list_runs(active_only=True, agent_id=agent_id):
-            await self.cancel_run(run.run_id)
         retired = self.store.get_agent(agent_id)
-        self.bus.publish({"type": "agent", **asdict(retired)})
-        self._publish_agent_statuses()
-        return retired
+        async with self._retirement_locks[agent_id]:
+            # Mark retirement before cleanup to stop new deliveries. A retry
+            # still has to clean up work left behind by an interrupted request.
+            if not retired.retired_at:
+                retired = self.store.retire_agent(agent_id)
+            for channel in self.store.list_channels(self.human_id):
+                channel_id = channel.channel_id
+                if agent_id not in self._agent_ids(channel_id):
+                    continue
+                if channel.kind == "dm":
+                    if not channel.archived_at:
+                        await self.patch_channel(channel_id, archived=True)
+                else:
+                    await self._call(channel_id, lambda: self._remove_agent_membership(channel_id, agent_id))
+            # A prior request may have removed a membership before stopping its run.
+            for run in self.store.list_runs(active_only=True, agent_id=agent_id):
+                await self.cancel_run(run.run_id)
+            self.bus.publish({"type": "agent", **asdict(retired)})
+            self._publish_agent_statuses()
+            return retired
 
     async def patch_channel(self, channel_id: str, name: str | None = None,
                             archived: bool | None = None, allow_handoff: bool | None = None,
