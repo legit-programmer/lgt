@@ -992,10 +992,31 @@ class Orchestrator:
         def reset() -> Event:
             self._assert_channel(channel_id)
             with self.store.transaction():
+                cancelled = self._cancel_reset_deliveries(channel_id, self._unreserved_deliveries(channel_id))
                 event = self._append(channel_id, "context_reset", "human", self.human_id, {})
+            for notice in cancelled:
+                self._publish(notice)
             self._publish(event)
+            self._publish_queue(channel_id)
             return event
         return await self._call(channel_id, reset)
+
+    def _unreserved_deliveries(self, channel_id: str) -> list[QueueItem]:
+        return [q for state in ("awaiting_route", "awaiting_agent") for q in self.store.queue(channel_id, state)
+                if q.queue_id not in self._steering]
+
+    def _cancel_reset_deliveries(self, channel_id: str, deliveries: list[QueueItem]) -> list[Event]:
+        """Cancel within the caller's transaction, keeping the original messages in scrollback."""
+        recipients: dict[int, list[str | None]] = defaultdict(list)
+        for item in deliveries:
+            self.store.update_queue(item.queue_id, state="cancelled")
+            recipients[item.event_seq].append(item.agent_id)
+        return [
+            self._append(channel_id, "delivery_cancelled", "human", self.human_id, {
+                "target_seq": seq, "agent_ids": agent_ids, "retracted": False, "reason": "context_reset",
+            }, chain_id=self.store.get_event(channel_id, seq).chain_id)
+            for seq, agent_ids in recipients.items()
+        ]
 
     async def cancel_delivery(
         self, channel_id: str, target_seq: int, agent_ids: list[str] | None = None,
@@ -1062,8 +1083,8 @@ class Orchestrator:
         """Deliver a queued message into its busy recipient's running turn.
 
         The harness must accept the input before the delivery counts as made.
-        If the run ends or refuses first, the message stays queued and is sent
-        with the agent's next turn, as if steering had not been asked for.
+        If the run ends or refuses first, the message goes to the next turn
+        unless the channel context was reset in the meantime.
         """
         if self._closing:
             raise WorkspaceError("backend is shutting down")
@@ -1103,6 +1124,8 @@ class Orchestrator:
             if not accepted:
                 self._pump(channel_id)
                 handle = self.store.get_agent(run.agent_id).handle
+                if self.store.latest_context_reset_seq(channel_id, after_seq=target_seq):
+                    raise WorkspaceError(f"{handle}'s run did not take the message. Fresh context ended its delivery.")
                 raise WorkspaceError(f"{handle}'s run ended before it could take the message; "
                                      "it stays queued for the next turn")
             message = self.store.get_event(channel_id, target_seq)
@@ -1212,23 +1235,34 @@ class Orchestrator:
         channel = self.store.get_channel(channel_id)
         if channel.archived_at:
             return
+        pending = self._unreserved_deliveries(channel_id)
+        if not pending:
+            return
+        # Older databases (and refused steers) can still contain deliveries
+        # from before a reset. Cancel them before batching or accepting ownership.
+        reset_seq = self.store.latest_context_reset_seq(channel_id, after_seq=min(q.event_seq for q in pending))
+        if reset_seq:
+            with self.store.transaction():
+                cancelled = self._cancel_reset_deliveries(channel_id, [q for q in pending if q.event_seq < reset_seq])
+            for notice in cancelled:
+                self._publish(notice)
+            pending = [q for q in pending if q.event_seq > reset_seq]
+
         active = self.store.list_runs(channel_id, active_only=True)
         busy = {r.agent_id for r in active}
-        # Old workspaces may have pending model-routing deliveries. Preserve
-        # their messages and make the cancellation visible instead of guessing.
-        for queued in self.store.queue(channel_id, "awaiting_route"):
-            trigger = self.store.get_event(channel_id, queued.event_seq)
-            with self.store.transaction():
-                self.store.update_queue(queued.queue_id, state="cancelled")
-                event = self._append(channel_id, "system", "system", "system", {
-                    "code": "routing_removed", "for_seq": queued.event_seq,
-                    "text": "Pending automatic assignment cancelled. Choose a primary agent and resend the message.",
-                }, chain_id=trigger.chain_id, hop=trigger.hop)
-            self._publish(event)
-
         batches: dict[str, list[QueueItem]] = defaultdict(list)
-        for queued in self.store.queue(channel_id, "awaiting_agent"):
-            if queued.queue_id in self._steering:
+        for queued in pending:
+            # Old workspaces may have pending model-routing deliveries. Preserve
+            # their messages and make the cancellation visible instead of guessing.
+            if queued.state == "awaiting_route":
+                trigger = self.store.get_event(channel_id, queued.event_seq)
+                with self.store.transaction():
+                    self.store.update_queue(queued.queue_id, state="cancelled")
+                    event = self._append(channel_id, "system", "system", "system", {
+                        "code": "routing_removed", "for_seq": queued.event_seq,
+                        "text": "Pending automatic assignment cancelled. Choose a primary agent and resend the message.",
+                    }, chain_id=trigger.chain_id, hop=trigger.hop)
+                self._publish(event)
                 continue
             if (queued.agent_id not in self._agent_ids(channel_id)
                     or self.store.get_agent(queued.agent_id).retired_at):

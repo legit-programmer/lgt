@@ -3,7 +3,7 @@ id: 20261208-message-steering
 title: Message steering
 tags: [backend, runs, harness]
 created: 2026-12-08
-updated: 2026-12-08
+updated: 2026-12-21
 related: [20261008-dispatch-and-queue, 20261008-harness-adapters, 20261008-context-and-sessions, 20261025-focus-mode, 20261008-cancel-retracts-message]
 summary: How a queued message is steered into its busy recipient's running turn — eligibility, the reserve/steer/commit handshake, Codex turn/steer and Claude open stdin, follow-up answers, and how resumed sessions avoid seeing it twice.
 ---
@@ -29,7 +29,7 @@ A queue item is steerable when all of these hold. `queue_items` reports the resu
 
 1. **Reserve** (mailbox): validate, pick the item (`agent_id` is required when several are queued), record it in `_steering`, and render the input with `context.render_steer`: a `<steering>` note plus the message line, its reply quote and attachment lines, with edits made while it was queued. The pump skips reserved items and `cancel_delivery` refuses them.
 2. **Steer**: `await runner.steer(prompt, attachments)`. Exceptions count as refusal.
-3. **Commit** (mailbox): release the reservation. If accepted, mark the item `dispatched` and append `delivery_steered` `{target_seq, agent_id, run_id}`. If refused, pump and raise `WorkspaceError`; the item stays queued for the next turn. No state is applied before the harness answers.
+3. **Commit** (mailbox): release the reservation. If accepted, mark the item `dispatched` and append `delivery_steered` `{target_seq, agent_id, run_id}`. If refused, pump and raise `WorkspaceError`. The item stays queued for the next turn in the same context, or is visibly cancelled if Fresh context intervened.
 
 ## Adapters
 
@@ -54,7 +54,7 @@ The session that received the message has seen it, but its `last_seen_seq` is st
 
 ## Desktop
 
-`HumanMessage` (`features/channel/blocks.tsx`) shows **Steer** beside Cancel for each recipient in `steerableFor` (from `steerable` queue items), naming the agent when the message is queued for several. A failure is reported and the message stays queued. `delivery_steered` renders as a notice.
+`HumanMessage` (`features/channel/blocks.tsx`) shows **Steer** beside Cancel for each recipient in `steerableFor` (from `steerable` queue items), naming the agent when the message is queued for several. A failure is reported. `delivery_steered` and a cancellation due to Fresh context render as notices.
 
 ## Related
 

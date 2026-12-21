@@ -3,7 +3,7 @@ id: 20261008-dispatch-and-queue
 title: Dispatch and queue
 tags: [backend, runs, routing]
 created: 2026-10-08
-updated: 2026-12-14
+updated: 2026-12-21
 related: [20261008-run-lifecycle, 20261008-routing, 20261008-cancel-retracts-message, 20261008-event-store, 20261008-context-and-sessions, 20261208-message-steering]
 summary: How the orchestrator serializes each channel through a mailbox, moves deliveries through queue states, coalesces messages for busy agents, and starts runs.
 ---
@@ -24,7 +24,7 @@ summary: How the orchestrator serializes each channel through a mailbox, moves d
 | `awaiting_agent` | Waiting for a specific agent to be free. |
 | `dispatched` | Delivered into a run. |
 | `dropped` | Legacy terminal state for an undelivered item. |
-| `cancelled` | Cancelled by a user, a member removal, or an archive. |
+| `cancelled` | Cancelled by a user, a context reset, a member removal, or an archive. |
 
 ## The pump (`_pump` → `_pump_queue`)
 
@@ -40,6 +40,12 @@ summary: How the orchestrator serializes each channel through a mailbox, moves d
 3. It appends the `queued` `run_status` event and marks the queue items `dispatched`.
 4. It builds the `Turn`: the rendered prompt plus the attachments of the triggering messages. Channel `assigned_messages` describe the delivered batch, even on resume when another task's earlier delta already included a pending delivery as background. The history cursor and ownership-based batching remain independent.
 5. It starts `_execute` as a task ([run lifecycle](run-lifecycle.md)).
+
+## Fresh context
+
+Fresh context and standalone `/new` cancel pending deliveries from the previous context in the same mailbox transaction that appends `context_reset`. Each affected message gets a `delivery_cancelled` notice with its recipients and `reason: "context_reset"`. Messages stay in scrollback on desktop and mobile. Cancelled deliveries never enter a batch or change ownership. The pump also cleans up stale entries left by older backends.
+
+Already dispatched turns retain their original prompts. A steer already waiting for its harness may complete in that original run with its captured input. If refused, its delivery is cancelled at the reset boundary.
 
 ## Rules worth knowing
 

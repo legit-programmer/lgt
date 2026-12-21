@@ -648,6 +648,12 @@ class Store:
             params.append(limit)
         return [_event(row) for row in self.conn.execute(sql, params)]
 
+    def latest_context_reset_seq(self, channel_id: str, *, after_seq: int) -> int:
+        return self.conn.execute(
+            "SELECT COALESCE(MAX(seq), 0) FROM events WHERE channel_id = ? AND seq > ? AND kind = 'context_reset'",
+            (channel_id, after_seq),
+        ).fetchone()[0]
+
     def scrollback(
         self,
         channel_id: str,

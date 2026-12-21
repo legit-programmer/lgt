@@ -499,10 +499,12 @@ export function Notice({ event, ctx }: { event: WorkspaceEvent; ctx: BlockContex
     case "delivery_cancelled": {
       const ids = (payload.agent_ids as (string | null)[]) ?? [];
       const names = ids.map((id) => (id ? handle(id, "agent") : "routing")).join(", ");
+      const text = payload.reason === "context_reset" ? `Fresh context cancelled delivery to ${names}` :
+        payload.retracted ? "you cancelled a queued message" : `you cancelled delivery to ${names}`;
       return (
         <div className="fv-notice">
           <X />
-          <span>{payload.retracted ? "you cancelled a queued message" : `you cancelled delivery to ${names}`}</span>
+          <span>{text}</span>
         </div>
       );
     }
