@@ -20,6 +20,8 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 - Cancel pending deliveries visibly when Fresh context or `/new` discards their instructions. The original messages stay in scrollback, and cancelled handoffs leave channel ownership intact.
 
+- Route ordinary agent mentions followed by a colon or period, giving exact handles priority.
+
 ## 2026-12-20
 
 - Publish a GitHub release on every push to main (`.github/workflows/release.yml`): tests, Windows installers, a signed arm64 APK, and an auto-incremented patch version. Fix four backend tests that had drifted from the code (a test store missing `default_checkpoint_mode`, a Windows-only path assertion, a routing prompt that now says "original", and the always-built checkpoint invoker).

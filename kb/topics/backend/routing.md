@@ -3,7 +3,7 @@ id: 20261008-routing
 title: Routing
 tags: [backend, routing]
 created: 2026-10-08
-updated: 2026-10-25
+updated: 2026-12-21
 related: [20261008-dispatch-and-queue, 20261008-process-hosting, 20261008-websocket-protocol, 20261012-message-replies, 20261013-skill-invocation]
 summary: Shared channel ownership, required primary selection, inline handoff/delegation mentions, and completion-only dispatch.
 ---
@@ -23,6 +23,7 @@ summary: Shared channel ownership, required primary selection, inline handoff/de
 
 - `channels.primary_agent_id`, `ownership_version`, and `allow_handoff` persist one shared owner for every participant. Completing a task leaves it in place.
 - Explicit user selection updates ownership; multiple mentions remember the last recipient. Mentions always dispatch directly.
+- Ordinary mentions in human and agent messages try the exact handle first, then retry an unmatched token without one trailing colon or period.
 - Replying to an agent automatically selects its author unless explicit recipients/known mentions in the actual reply override it. Quoted text never supplies mentions; unavailable source agents reject the send. See [Message replies](message-replies.md) for snapshots and selected text.
 - Unmentioned messages dispatch directly to a valid primary, writing `method: "primary"` without an LLM router call. Busy-primary follow-ups queue normally.
 - New channels require at least one agent and an explicit primary from those members. `PATCH /channels/{id}` accepts `primary_agent_id` for later selections.
