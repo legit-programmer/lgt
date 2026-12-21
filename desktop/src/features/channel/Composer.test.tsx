@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Composer } from "./Composer";
+import { addArtefactToDraft, Composer } from "./Composer";
 import type { ReplyDraft } from "./ReplyQuote";
 
 const mocks = vi.hoisted(() => ({
   commands: vi.fn(), channelSkills: vi.fn(), sendMessage: vi.fn(),
-  uploadAttachment: vi.fn(), reportError: vi.fn(),
+  uploadAttachment: vi.fn(), attachArtefact: vi.fn(), deleteAttachment: vi.fn(), reportError: vi.fn(),
 }));
 vi.mock("../../api/client", () => ({ api: mocks }));
 vi.mock("../../store/workspace", () => ({ reportError: mocks.reportError }));
@@ -57,6 +57,31 @@ const send = () => screen.getByRole<HTMLButtonElement>("button", { name: "Send" 
 const type = (value: string) => fireEvent.change(textbox(), { target: { value, selectionStart: value.length } });
 
 describe("composer sends", () => {
+  it("keeps a captured artefact and the chosen recipient in the channel draft until Send", async () => {
+    const { channelId, remount } = setup(true);
+    const source = { path: "plans/plan.md", revision: "displayed-version" };
+    type("@beta Please read this plan");
+    mocks.attachArtefact.mockResolvedValue({ attachment_id: "snapshot", filename: "plan.md", size_bytes: 10, source });
+    await act(async () => { await addArtefactToDraft(channelId, source); });
+    remount();
+    expect(textbox().value).toBe("@beta Please read this plan");
+    expect(screen.getByText(source.path)).toBeTruthy();
+    expect(screen.getByText("Revision displayed-version")).toBeTruthy();
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+
+    mocks.deleteAttachment.mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Remove plan.md" }));
+    expect(mocks.deleteAttachment).toHaveBeenCalledWith("snapshot");
+    expect(textbox().value).toBe("@beta Please read this plan");
+    expect(screen.queryByText(source.path)).toBeNull();
+    await act(async () => { await addArtefactToDraft(channelId, source); });
+    await act(async () => { fireEvent.click(send()); });
+    expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith(channelId, {
+      text: "@beta Please read this plan", attachments: ["snapshot"],
+    });
+    expect(screen.queryByText(source.path)).toBeNull();
+  });
+
   it("keeps a newer channel reply and dispatches it exactly once", async () => {
     const first = deferred();
     const second = deferred();

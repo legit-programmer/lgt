@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-12-20
+updated: 2026-12-21
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,16 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2026-12-21
+
+- Complete agent retirement across active and archived channels and resume cleanup when retirement is retried.
+
+- Cancel pending deliveries visibly when Fresh context or `/new` discards their instructions. The original messages stay in scrollback, and cancelled handoffs leave channel ownership intact.
+
+- Route ordinary agent mentions followed by a colon or period, giving exact handles priority.
+
+- Add **Attach this version** to the artefact viewer. Capture the displayed revision as an unsent channel attachment, preserve the composer's recipient and draft, and ask for a refresh if the source changed before capture.
 
 ## 2026-12-20
 

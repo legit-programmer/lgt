@@ -182,10 +182,12 @@ Absent requirements remain unknown; an empty array explicitly declares none. Cla
 | GET | `/attachments/{attachment_id}/meta` | Attachment metadata. |
 | GET | `/attachments/{attachment_id}/thumbnail` | A bounded JPEG thumbnail for supported image uploads. |
 | DELETE | `/attachments/{attachment_id}` | Discard an attachment that was never sent. |
-| POST | `/channels/{channel_id}/new` | Reset context. |
+| POST | `/channels/{channel_id}/new` | Reset context and cancel pending deliveries from the previous context. |
 | POST | `/channels/{channel_id}/archive` | Archive a channel without deleting its directory. |
 
 `/docs` contains generated request schemas. Human messages accept `text`, optional `mentions` and optional `attachments` (attachment IDs). A message needs text, attachments or both. Mentions can contain agent IDs or handles. When the field is omitted, the backend extracts known `@handles` from the text. An explicit list controls dispatch. DMs always dispatch their single agent.
+
+Text mentions match a channel member's exact handle first. If an unmatched token ends in a colon or period, the backend tries the handle without that final character. Explicit `mentions` entries require an exact member ID or handle.
 
 Replies also accept `reply_to_seq` (a positive message sequence in this channel) and optional `reply_selection` (nonempty text selected from the rendered message). Omit `reply_selection` to quote the whole message. The desktop restricts selections to one message's text body; rendered Markdown selections are provided by the client as user input. The backend validates the source, applies current edits, rejects deleted messages, and snapshots text only, excluding tool events, attachments and nested reply metadata. The quote is capped at 4,000 Unicode characters including the final `\ntruncated..` marker when shortened. This is a character budget, roughly 1,000 tokens for English; other languages and code can use more tokens.
 
@@ -197,7 +199,7 @@ Replying to an agent targets its author and selects it as channel primary. Expli
 
 `POST /agents` accepts an optional `agent_id`. Omitting it generates a ULID. The response includes `avatar`, `hue`, and `dm_channel_id`. The avatar defaults to `{"style": "critters", "seed": agent_id}` (DiceBear Critters, CC0). Databases from before this default switch their default `bottts` avatars to `critters` once, on first open. Hue is a fixed index from 0 through 7, assigned in creation order to violet, sky, pink, green, lime, plum, indigo, and sand. Renaming preserves identity and the DM.
 
-`model` must match an advertised harness model ID. `claude_code` is an alias for `claude`. `command` is an argv array for custom agents. `extra_args` accepts only flags that the adapter validates; protocol, model, and tool-policy overrides are rejected. A retirement sets `retired_at`, removes channel memberships, cancels deliveries and runs, and archives the DM. Historical runs and events retain their agent references.
+`model` must match an advertised harness model ID. `claude_code` is an alias for `claude`. `command` is an argv array for custom agents. `extra_args` accepts only flags that the adapter validates; protocol, model, and tool-policy overrides are rejected. A retirement sets `retired_at`, removes memberships from active and archived regular channels, cancels deliveries and runs, and archives the DM. Repeating the request resumes any incomplete cleanup. Historical runs and events retain their agent references.
 
 The harness catalog reports `resume`, `interrupt`, `text_delta`, `allowed_tools`, `image_input`, `usage`, and `rate_limits`. Auth can be `signed_in`, `signed_out`, or `unknown`. Unknown means that discovery has no reliable read-only auth result. Missing CLIs appear with `found: false`.
 
@@ -368,7 +370,9 @@ Direct primary delivery writes `routing_decision` with `method: "primary"`, `rea
 
 **Queued deliveries.** On restart, legacy `awaiting_route` items are cancelled with a visible system notice asking the user to select a primary and resend. The original message remains in history. `cancel_delivery` marks pending queue items `cancelled` and appends `delivery_cancelled` with `target_seq`, `agent_ids` and `retracted`. If no agent has received the local human's message, and none will, the message is also retracted. Retraction appends a `message_edit` with `deleted: true`, which removes the message from every agent's future context.
 
-**Steering.** A queued delivery is `steerable` when the message is the local human's own, is not a skill invocation, and its recipient has a `running` turn on a harness that takes input mid-run (Codex and Claude; the `/harnesses` catalog reports `capabilities.steer`). `POST /channels/{id}/messages/{seq}/steer` sends the message, rendered as a `<steering>` note plus the message line and its native images, into that turn: Codex through app-server `turn/steer` with the active turn's ID as `expectedTurnId`, Claude as another stream-json user message on the CLI's still-open stdin. Only when the harness accepts it is the queue item marked `dispatched` and `delivery_steered` appended with `target_seq`, `agent_id` and `run_id`. If the turn ended or refused the input first, the request fails with `400 invalid_request`, the item stays queued, and it is sent with the agent's next turn. While a steer is in flight the item is neither dispatched by the queue nor cancellable. A resumed session omits messages already steered into it; an edit made after steering forces a cold rebuild.
+**Fresh context.** The Fresh context action and standalone `/new` use the same reset in DMs and channels. The reset appends `context_reset` with an empty payload and cancels earlier pending deliveries in the same transaction, including delegations and handoffs. Each affected message gets a visible `delivery_cancelled` event with `target_seq`, `agent_ids`, `retracted: false` and `reason: "context_reset"`. Messages remain in scrollback. Cancelled handoffs leave channel ownership intact. Dispatched turns keep their captured prompts, and new turns rebuild cold from the reset. A backend reopening an older database also cancels any pending deliveries left behind an existing reset before dispatching new work.
+
+**Steering.** A queued delivery is `steerable` when the message is the local human's own, is not a skill invocation, and its recipient has a `running` turn on a harness that takes input mid-run (Codex and Claude; the `/harnesses` catalog reports `capabilities.steer`). `POST /channels/{id}/messages/{seq}/steer` sends the message, rendered as a `<steering>` note plus the message line and its native images, into that turn: Codex through app-server `turn/steer` with the active turn's ID as `expectedTurnId`, Claude as another stream-json user message on the CLI's still-open stdin. While the steer is in flight, it retains its reservation through a reset. Harness acceptance marks the item `dispatched` and appends `delivery_steered` with `target_seq`, `agent_id` and `run_id`. Refusal returns `400 invalid_request`. A refused item goes to the next turn in the same context, or is cancelled if Fresh context intervened. A resumed session omits messages already steered into it. An edit made after steering forces a cold rebuild.
 
 **Attachments.** Uploads are stored under `data_dir/attachments/<attachment_id>/` with a sanitized filename, size and SHA-256. They are never stored in the channel cwd. An upload that exceeds `attachment_max_bytes` returns `413 too_large` and leaves no file behind. An attachment belongs to one channel and binds to exactly one message. After it is sent, it can't be rebound or deleted, and database triggers enforce this. The message payload records `attachment_id`, `filename`, `media_type` and `size_bytes`. Context rendering lists each file with its current absolute path, so any agent can open it. Codex also passes images as `localImage` inputs. Claude passes images and PDFs as native content blocks through streaming stdin. Custom harnesses receive file paths and metadata in their turn request.
 
@@ -446,11 +450,18 @@ plus `cwd`) and emits a live-only `artefact_open` frame with `channel_id` and
 | Route | Behavior |
 | --- | --- |
 | `GET /channels/{id}/artefacts` | Current recursive list: `name`, relative `path`, `kind`, `size_bytes`, `revision`, `modified_at` (UTC ISO). Sorted newest first |
-| `GET /channels/{id}/artefacts/content?path=…` | Authenticated bytes; HTML served as non-executable plain text |
+| `GET /channels/{id}/artefacts/content?path=…` | Authenticated bytes with a CORS-exposed `X-Artefact-Revision` header. HTML is served as non-executable plain text. |
 | `PATCH /channels/{id}/artefacts?path=…` | Body `{ "name": "new.md" }`; rename within the same folder, preserving extension; never overwrite |
 | `DELETE /channels/{id}/artefacts?path=…` | Delete that file |
-| `POST /channels/{id}/artefacts/preview?path=…` | Authenticated HTML preview creation; returns `{ "url": "…" }` |
+| `POST /channels/{id}/artefacts/preview?path=…` | Authenticated HTML preview creation. Returns `{ "url": "…", "revision": "…" }` for the exact version the ticket can serve. |
 | `GET /artefact-preview/{ticket}` | Single-use HTML capability, expires after 60 seconds; no workspace credentials required |
+| `POST /channels/{id}/artefacts/attach` | Body `{ "path": "reports/plan.md", "revision": "…" }`. Copies the displayed version into an ordinary unsent attachment (201). |
+
+Capture takes the opaque revision from the content header or the HTML ticket response.
+If the source changed or went missing, the API returns `409 artefact_changed` and asks the user to refresh.
+The response is ordinary attachment metadata with `message_seq: null` and `source: {path, revision}` for the draft display.
+The snapshot follows the normal attachment size, channel quota, discard and retention rules.
+Send its ID explicitly through the usual message route. Subsequent filesystem edits, renames and deletions leave the copied bytes intact.
 
 Rename/delete run through the channel mailbox and publish durable
 `artefact_changed` events (`path`, `new_path` or null, `cwd`). No catalogue is stored.

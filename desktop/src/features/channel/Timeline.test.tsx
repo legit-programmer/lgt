@@ -66,3 +66,21 @@ describe("Timeline history skeleton", () => {
     expect(screen.getByText("Scroll up for earlier messages")).toBeTruthy();
   });
 });
+
+it("shows why Fresh context cancelled a delivery and keeps the original message", () => {
+  mocks.timeline = {
+    events: {
+      1: message(1),
+      2: {
+        ...message(2), kind: "delivery_cancelled", chain_id: 1,
+        payload: { target_seq: 1, agent_ids: ["alpha"], retracted: false, reason: "context_reset" },
+      },
+      3: { ...message(3), kind: "context_reset", payload: {} },
+    },
+    oldestSeq: 1, hasOlder: false, loading: false,
+  };
+  render(<Timeline channelId="channel" ctx={ctx} empty={null} />);
+  expect(screen.getByText("message 1")).toBeTruthy();
+  expect(screen.getByText("Fresh context cancelled delivery to agent")).toBeTruthy();
+  expect(screen.getByRole("separator")).toBeTruthy();
+});

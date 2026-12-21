@@ -97,6 +97,7 @@ class Orchestrator:
         self._run_tasks: dict[str, asyncio.Task] = {}
         self._turns: dict[str, Turn] = {}
         self._runners: dict[str, Runner] = {}
+        self._retirement_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._checkpoint_tasks: dict[str, asyncio.Task] = {}
         self._partials: dict[str, str] = {}
         # Quiet runs keep only the latest possible final reply and tool counts
@@ -289,22 +290,10 @@ class Orchestrator:
             channel = self._assert_channel(channel_id)
             if channel.kind == "dm":
                 raise WorkspaceError("a DM's agent cannot be removed; archive the DM instead")
-            if agent_id not in self._agent_ids(channel_id):
+            event = self._remove_agent_membership(channel_id, agent_id)
+            if event is None:
                 raise KeyError(agent_id)
-            agent = self.store.get_agent(agent_id)
-            pending = [q for q in self.store.queue(channel_id, "awaiting_agent") if q.agent_id == agent_id]
-            with self.store.transaction():
-                self.store.remove_member(channel_id, "agent", agent_id)
-                for queued in pending:
-                    self.store.update_queue(queued.queue_id, state="cancelled")
-                event = self._append(channel_id, "member_removed", "human", self.human_id, {
-                    "agent_id": agent_id, "handle": agent.handle,
-                    "cancelled_seqs": sorted({q.event_seq for q in pending}),
-                })
-            self._publish(event)
-            self._pump(channel_id)
-            active = [r.run_id for r in self.store.list_runs(channel_id, active_only=True)
-                      if r.agent_id == agent_id]
+            active = [r.run_id for r in self.store.list_runs(channel_id, active_only=True, agent_id=agent_id)]
             return event, active
 
         # Membership changes first, inside the mailbox, so a cancelled run's
@@ -312,6 +301,24 @@ class Orchestrator:
         event, active_runs = await self._call(channel_id, remove)
         for run_id in active_runs:
             await self.cancel_run(run_id)
+        return event
+
+    def _remove_agent_membership(self, channel_id: str, agent_id: str) -> Event | None:
+        """Remove a regular-channel membership and its deliveries inside its mailbox."""
+        if agent_id not in self._agent_ids(channel_id):
+            return None
+        agent = self.store.get_agent(agent_id)
+        pending = [q for q in self.store.queue(channel_id, "awaiting_agent") if q.agent_id == agent_id]
+        with self.store.transaction():
+            self.store.remove_member(channel_id, "agent", agent_id)
+            for queued in pending:
+                self.store.update_queue(queued.queue_id, state="cancelled")
+            event = self._append(channel_id, "member_removed", "human", self.human_id, {
+                "agent_id": agent_id, "handle": agent.handle,
+                "cancelled_seqs": sorted({q.event_seq for q in pending}),
+            })
+        self._publish(event)
+        self._pump(channel_id)
         return event
 
     async def set_channel_cwd(self, channel_id: str, cwd: str | None) -> Channel:
@@ -368,16 +375,20 @@ class Orchestrator:
         agents = [self.store.get_agent(a) for a in self._agent_ids(channel_id)]
         known = {agent.agent_id: agent.agent_id for agent in agents}
         known.update({agent.handle: agent.agent_id for agent in agents})
+        mentions: list[str] = []
         if explicit is not None:
-            mentions: list[str] = []
             for value in explicit:
                 value = value.removeprefix("@")
                 if value not in known:
                     raise WorkspaceError(f"mentioned agent {value!r} is not a channel member")
                 mentions.append(known[value])
         else:
-            mentions = [known[handle] for handle in re.findall(r"(?<![\w@])@([\w.:-]+)", text)
-                        if handle in known]
+            for handle in re.findall(r"(?<![\w@])@([\w.:-]+)", text):
+                # A colon or period can end either a handle or a phrase.
+                if handle not in known and handle.endswith((":", ".")):
+                    handle = handle[:-1]
+                if handle in known:
+                    mentions.append(known[handle])
         return list(dict.fromkeys(mentions))
 
     def _append(self, channel_id: str, kind: str, author_kind: str, author_id: str,
@@ -576,24 +587,27 @@ class Orchestrator:
         return payload
 
     async def retire_agent(self, agent_id: str) -> Agent:
-        agent = self.store.get_agent(agent_id)
-        if agent.retired_at:
-            return agent
-        # Mark retirement before stopping and removing its pending work.
-        self.store.retire_agent(agent_id)
-        for channel in self.store.list_channels(self.human_id):
-            if agent_id not in self._agent_ids(channel.channel_id):
-                continue
-            if channel.kind == "dm":
-                await self.patch_channel(channel.channel_id, archived=True)
-            else:
-                await self.remove_member(channel.channel_id, agent_id)
-        for run in self.store.list_runs(active_only=True, agent_id=agent_id):
-            await self.cancel_run(run.run_id)
         retired = self.store.get_agent(agent_id)
-        self.bus.publish({"type": "agent", **asdict(retired)})
-        self._publish_agent_statuses()
-        return retired
+        async with self._retirement_locks[agent_id]:
+            # Mark retirement before cleanup to stop new deliveries. A retry
+            # still has to clean up work left behind by an interrupted request.
+            if not retired.retired_at:
+                retired = self.store.retire_agent(agent_id)
+            for channel in self.store.list_channels(self.human_id):
+                channel_id = channel.channel_id
+                if agent_id not in self._agent_ids(channel_id):
+                    continue
+                if channel.kind == "dm":
+                    if not channel.archived_at:
+                        await self.patch_channel(channel_id, archived=True)
+                else:
+                    await self._call(channel_id, lambda: self._remove_agent_membership(channel_id, agent_id))
+            # A prior request may have removed a membership before stopping its run.
+            for run in self.store.list_runs(active_only=True, agent_id=agent_id):
+                await self.cancel_run(run.run_id)
+            self.bus.publish({"type": "agent", **asdict(retired)})
+            self._publish_agent_statuses()
+            return retired
 
     async def patch_channel(self, channel_id: str, name: str | None = None,
                             archived: bool | None = None, allow_handoff: bool | None = None,
@@ -982,10 +996,31 @@ class Orchestrator:
         def reset() -> Event:
             self._assert_channel(channel_id)
             with self.store.transaction():
+                cancelled = self._cancel_reset_deliveries(channel_id, self._unreserved_deliveries(channel_id))
                 event = self._append(channel_id, "context_reset", "human", self.human_id, {})
+            for notice in cancelled:
+                self._publish(notice)
             self._publish(event)
+            self._publish_queue(channel_id)
             return event
         return await self._call(channel_id, reset)
+
+    def _unreserved_deliveries(self, channel_id: str) -> list[QueueItem]:
+        return [q for state in ("awaiting_route", "awaiting_agent") for q in self.store.queue(channel_id, state)
+                if q.queue_id not in self._steering]
+
+    def _cancel_reset_deliveries(self, channel_id: str, deliveries: list[QueueItem]) -> list[Event]:
+        """Cancel within the caller's transaction, keeping the original messages in scrollback."""
+        recipients: dict[int, list[str | None]] = defaultdict(list)
+        for item in deliveries:
+            self.store.update_queue(item.queue_id, state="cancelled")
+            recipients[item.event_seq].append(item.agent_id)
+        return [
+            self._append(channel_id, "delivery_cancelled", "human", self.human_id, {
+                "target_seq": seq, "agent_ids": agent_ids, "retracted": False, "reason": "context_reset",
+            }, chain_id=self.store.get_event(channel_id, seq).chain_id)
+            for seq, agent_ids in recipients.items()
+        ]
 
     async def cancel_delivery(
         self, channel_id: str, target_seq: int, agent_ids: list[str] | None = None,
@@ -1052,8 +1087,8 @@ class Orchestrator:
         """Deliver a queued message into its busy recipient's running turn.
 
         The harness must accept the input before the delivery counts as made.
-        If the run ends or refuses first, the message stays queued and is sent
-        with the agent's next turn, as if steering had not been asked for.
+        If the run ends or refuses first, the message goes to the next turn
+        unless the channel context was reset in the meantime.
         """
         if self._closing:
             raise WorkspaceError("backend is shutting down")
@@ -1093,6 +1128,8 @@ class Orchestrator:
             if not accepted:
                 self._pump(channel_id)
                 handle = self.store.get_agent(run.agent_id).handle
+                if self.store.latest_context_reset_seq(channel_id, after_seq=target_seq):
+                    raise WorkspaceError(f"{handle}'s run did not take the message. Fresh context ended its delivery.")
                 raise WorkspaceError(f"{handle}'s run ended before it could take the message; "
                                      "it stays queued for the next turn")
             message = self.store.get_event(channel_id, target_seq)
@@ -1202,23 +1239,34 @@ class Orchestrator:
         channel = self.store.get_channel(channel_id)
         if channel.archived_at:
             return
+        pending = self._unreserved_deliveries(channel_id)
+        if not pending:
+            return
+        # Older databases (and refused steers) can still contain deliveries
+        # from before a reset. Cancel them before batching or accepting ownership.
+        reset_seq = self.store.latest_context_reset_seq(channel_id, after_seq=min(q.event_seq for q in pending))
+        if reset_seq:
+            with self.store.transaction():
+                cancelled = self._cancel_reset_deliveries(channel_id, [q for q in pending if q.event_seq < reset_seq])
+            for notice in cancelled:
+                self._publish(notice)
+            pending = [q for q in pending if q.event_seq > reset_seq]
+
         active = self.store.list_runs(channel_id, active_only=True)
         busy = {r.agent_id for r in active}
-        # Old workspaces may have pending model-routing deliveries. Preserve
-        # their messages and make the cancellation visible instead of guessing.
-        for queued in self.store.queue(channel_id, "awaiting_route"):
-            trigger = self.store.get_event(channel_id, queued.event_seq)
-            with self.store.transaction():
-                self.store.update_queue(queued.queue_id, state="cancelled")
-                event = self._append(channel_id, "system", "system", "system", {
-                    "code": "routing_removed", "for_seq": queued.event_seq,
-                    "text": "Pending automatic assignment cancelled. Choose a primary agent and resend the message.",
-                }, chain_id=trigger.chain_id, hop=trigger.hop)
-            self._publish(event)
-
         batches: dict[str, list[QueueItem]] = defaultdict(list)
-        for queued in self.store.queue(channel_id, "awaiting_agent"):
-            if queued.queue_id in self._steering:
+        for queued in pending:
+            # Old workspaces may have pending model-routing deliveries. Preserve
+            # their messages and make the cancellation visible instead of guessing.
+            if queued.state == "awaiting_route":
+                trigger = self.store.get_event(channel_id, queued.event_seq)
+                with self.store.transaction():
+                    self.store.update_queue(queued.queue_id, state="cancelled")
+                    event = self._append(channel_id, "system", "system", "system", {
+                        "code": "routing_removed", "for_seq": queued.event_seq,
+                        "text": "Pending automatic assignment cancelled. Choose a primary agent and resend the message.",
+                    }, chain_id=trigger.chain_id, hop=trigger.hop)
+                self._publish(event)
                 continue
             if (queued.agent_id not in self._agent_ids(channel_id)
                     or self.store.get_agent(queued.agent_id).retired_at):
@@ -1699,22 +1747,43 @@ class Orchestrator:
         """Store an upload for a later message in this channel."""
         async def upload() -> Attachment:
             self._assert_channel(channel_id)
-            self.cleanup_attachments()
-            available = self.settings.attachment_channel_quota_bytes - self.store.attachment_channel_bytes(channel_id)
-            if available <= 0:
-                raise AttachmentTooLarge("channel attachment quota exceeded")
-            attachment_id = new_id()
-            path = self.settings.attachment_dir / attachment_id / safe_filename(filename)
-            size, digest = await write_stream(path, chunks, min(self.settings.attachment_max_bytes, available))
-            attachment = Attachment(attachment_id, channel_id, path.name, normalize_media_type(media_type),
-                                    size, digest, str(path))
-            try:
-                self.store.put_attachment(attachment)
-            except BaseException:
-                remove_files(path)
-                raise
-            return attachment
+            return await self._store_attachment(channel_id, filename, media_type, chunks, self._upload_limit(channel_id))
         return await self._call(channel_id, upload)
+
+    async def attach_artefact(self, channel_id: str, path: str, revision: str) -> tuple[Attachment, dict[str, str]]:
+        async def capture() -> tuple[Attachment, dict[str, str]]:
+            channel = self._assert_channel(channel_id)
+            limit = self._upload_limit(channel_id)
+            metadata, data = await asyncio.to_thread(artefacts.read, channel, path, revision=revision, attachment_limit=limit)
+
+            async def chunks() -> AsyncIterator[bytes]:
+                yield data
+
+            attachment = await self._store_attachment(channel_id, metadata["name"],
+                artefacts.MEDIA_TYPES[metadata["kind"]], chunks(), limit)
+            return attachment, {"path": metadata["path"], "revision": metadata["revision"]}
+        return await self._call(channel_id, capture)
+
+    def _upload_limit(self, channel_id: str) -> int:
+        self.cleanup_attachments()
+        available = self.settings.attachment_channel_quota_bytes - self.store.attachment_channel_bytes(channel_id)
+        if available <= 0:
+            raise AttachmentTooLarge("channel attachment quota exceeded")
+        return min(self.settings.attachment_max_bytes, available)
+
+    async def _store_attachment(self, channel_id: str, filename: str, media_type: str | None,
+                                chunks: AsyncIterator[bytes], limit: int) -> Attachment:
+        attachment_id = new_id()
+        path = self.settings.attachment_dir / attachment_id / safe_filename(filename)
+        size, digest = await write_stream(path, chunks, limit)
+        attachment = Attachment(attachment_id, channel_id, path.name, normalize_media_type(media_type),
+                                size, digest, str(path))
+        try:
+            self.store.put_attachment(attachment)
+        except BaseException:
+            remove_files(path)
+            raise
+        return attachment
 
     def _tool_images(self, channel_id: str, images: list[dict[str, Any]]) -> tuple[list[Attachment], int]:
         """Write a tool result's images as attachments, within the same limits as uploads.
