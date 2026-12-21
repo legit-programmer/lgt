@@ -446,11 +446,18 @@ plus `cwd`) and emits a live-only `artefact_open` frame with `channel_id` and
 | Route | Behavior |
 | --- | --- |
 | `GET /channels/{id}/artefacts` | Current recursive list: `name`, relative `path`, `kind`, `size_bytes`, `revision`, `modified_at` (UTC ISO). Sorted newest first |
-| `GET /channels/{id}/artefacts/content?path=…` | Authenticated bytes; HTML served as non-executable plain text |
+| `GET /channels/{id}/artefacts/content?path=…` | Authenticated bytes with a CORS-exposed `X-Artefact-Revision` header. HTML is served as non-executable plain text. |
 | `PATCH /channels/{id}/artefacts?path=…` | Body `{ "name": "new.md" }`; rename within the same folder, preserving extension; never overwrite |
 | `DELETE /channels/{id}/artefacts?path=…` | Delete that file |
-| `POST /channels/{id}/artefacts/preview?path=…` | Authenticated HTML preview creation; returns `{ "url": "…" }` |
+| `POST /channels/{id}/artefacts/preview?path=…` | Authenticated HTML preview creation. Returns `{ "url": "…", "revision": "…" }` for the exact version the ticket can serve. |
 | `GET /artefact-preview/{ticket}` | Single-use HTML capability, expires after 60 seconds; no workspace credentials required |
+| `POST /channels/{id}/artefacts/attach` | Body `{ "path": "reports/plan.md", "revision": "…" }`. Copies the displayed version into an ordinary unsent attachment (201). |
+
+Capture takes the opaque revision from the content header or the HTML ticket response.
+If the source changed or went missing, the API returns `409 artefact_changed` and asks the user to refresh.
+The response is ordinary attachment metadata with `message_seq: null` and `source: {path, revision}` for the draft display.
+The snapshot follows the normal attachment size, channel quota, discard and retention rules.
+Send its ID explicitly through the usual message route. Subsequent filesystem edits, renames and deletions leave the copied bytes intact.
 
 Rename/delete run through the channel mailbox and publish durable
 `artefact_changed` events (`path`, `new_path` or null, `cwd`). No catalogue is stored.

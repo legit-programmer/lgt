@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { api } from "../../api/client";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export default function PdfArtefact({ channelId, path }: { channelId: string; path: string }) {
+export default function PdfArtefact({ data, onRendered }: { data: ArrayBuffer; onRendered: () => void }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1);
@@ -15,23 +14,16 @@ export default function PdfArtefact({ channelId, path }: { channelId: string; pa
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const controller = new AbortController();
-    let task: ReturnType<typeof getDocument> | undefined;
-    void (async () => {
-      try {
-        const data = await (await api.artefactContent(channelId, path, controller.signal)).arrayBuffer();
-        if (controller.signal.aborted) return;
-        const assets = new URL("./pdfjs/", document.baseURI).href;
-        task = getDocument({ data, cMapUrl: `${assets}cmaps/`, cMapPacked: true,
-          standardFontDataUrl: `${assets}standard_fonts/`, wasmUrl: `${assets}wasm/` });
-        const loaded = await task.promise;
-        if (!controller.signal.aborted) setPdf(loaded);
-      } catch (failure) {
-        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure));
-      }
-    })();
-    return () => { controller.abort(); void task?.destroy(); };
-  }, [channelId, path]);
+    let cancelled = false;
+    const assets = new URL("./pdfjs/", document.baseURI).href;
+    // PDF.js transfers its buffer to the worker. Keep the input for effect replays.
+    const task = getDocument({ data: data.slice(0), cMapUrl: `${assets}cmaps/`, cMapPacked: true,
+      standardFontDataUrl: `${assets}standard_fonts/`, wasmUrl: `${assets}wasm/` });
+    void task.promise.then((loaded) => { if (!cancelled) setPdf(loaded); }).catch((failure: unknown) => {
+      if (!cancelled) setError(failure instanceof Error ? failure.message : String(failure));
+    });
+    return () => { cancelled = true; void task.destroy(); };
+  }, [data]);
   useEffect(() => {
     if (!viewport.current) return;
     const observer = new ResizeObserver(([entry]) => setWidth(Math.max(100, entry.contentRect.width - 32)));
@@ -57,12 +49,13 @@ export default function PdfArtefact({ channelId, path }: { channelId: string; pa
         target.style.height = `${view.height / ratio}px`;
         render = documentPage.render({ canvas: target, viewport: view });
         await render.promise;
+        if (!cancelled) onRendered();
       } catch (failure) {
         if (!cancelled) setError(failure instanceof Error ? failure.message : String(failure));
       }
     })();
     return () => { cancelled = true; render?.cancel(); };
-  }, [pdf, page, zoom, width]);
+  }, [pdf, page, zoom, width, onRendered]);
   return <div className="artefact-pdf">
     <div className="artefacts-toolbar">
       <button className="fv-icon-btn" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}><ChevronLeft /></button>

@@ -3,7 +3,7 @@ import { ArrowRight, ArrowUp, AtSign, Ban, Check, FileText, Loader2, Paperclip, 
 import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { create } from "zustand";
 import { api } from "../../api/client";
-import type { Agent, Attachment, Command, SkillEntry } from "../../api/types";
+import type { Agent, ArtefactAttachment, ArtefactSource, Attachment, Command, SkillEntry } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
 import { bytes } from "../../lib/format";
 import { reportError } from "../../store/workspace";
@@ -51,11 +51,13 @@ interface Draft {
 interface ComposerState {
   draft: Draft;
   sending: boolean;
+  capturing: boolean;
+  artefacts: ArtefactAttachment[];
 }
 
 // Keep the persisted draft and send state together across conversation switches.
 const emptyDraft: Draft = { text: "", skill: null, agentId: null };
-const emptyComposer: ComposerState = { draft: emptyDraft, sending: false };
+const emptyComposer: ComposerState = { draft: emptyDraft, sending: false, capturing: false, artefacts: [] };
 const useComposers = create(() => new Map<string, ComposerState>());
 const getComposer = (channelId: string) => useComposers.getState().get(channelId) ?? emptyComposer;
 
@@ -65,10 +67,34 @@ function updateComposer(channelId: string, patch: Partial<ComposerState>) {
   useComposers.setState(next, true);
 }
 
+export function useCaptureState(channelId: string) {
+  return useComposers((composers) => {
+    const { capturing, sending } = composers.get(channelId) ?? emptyComposer;
+    return capturing ? "capturing" : sending ? "sending" : "ready";
+  });
+}
+
+export async function addArtefactToDraft(channelId: string, source: ArtefactSource) {
+  const { capturing, sending } = getComposer(channelId);
+  if (capturing || sending) return false;
+  updateComposer(channelId, { capturing: true });
+  try {
+    const attachment = await api.attachArtefact(channelId, source);
+    updateComposer(channelId, { artefacts: [...getComposer(channelId).artefacts, attachment] });
+    return true;
+  } finally {
+    updateComposer(channelId, { capturing: false });
+  }
+}
+
+function removeArtefacts(channelId: string, ids: Set<string>) {
+  updateComposer(channelId, { artefacts: getComposer(channelId).artefacts.filter((file) => !ids.has(file.attachment_id)) });
+}
+
 let localIds = 0;
 
 export function Composer({ channelId, label, members, allowMentions, disabled, reply, replyLoading, displayName, onClearReply, skillRevision }: ComposerProps) {
-  const { draft, sending } = useComposers((composers) => composers.get(channelId) ?? emptyComposer);
+  const { draft, sending, capturing, artefacts } = useComposers((composers) => composers.get(channelId) ?? emptyComposer);
   const { text, skill: selectedSkill, agentId: selectedAgent } = draft;
   const [files, setFiles] = useState<Pending[]>([]);
   const [caret, setCaret] = useState(0);
@@ -187,15 +213,17 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
   };
 
   const uploading = files.some((f) => !f.attachment && !f.error);
-  const ready = files.filter((f) => f.attachment);
+  const attachmentIds = [...files.flatMap((f) => f.attachment ? [f.attachment.attachment_id] : []),
+    ...artefacts.map((file) => file.attachment_id)];
   const executor = selectedAgent ?? currentSkill?.default_agent_id;
   const skillBlocked = currentSkill && (skills.isLoading || skills.isError ||
     !skills.data?.skills.some((skill) => skill.skill_id === currentSkill.skill_id) ||
     !executor || !currentSkill.eligible_agent_ids.includes(executor));
-  const canSend = !disabled && !sending && !uploading && !replyLoading && !skillBlocked && (text.trim().length > 0 || ready.length > 0);
+  const canSend = !disabled && !sending && !capturing && !uploading && !replyLoading && !skillBlocked
+    && (text.trim().length > 0 || attachmentIds.length > 0);
 
   const send = async () => {
-    if (!canSend || getComposer(channelId).sending) return;
+    if (!canSend || getComposer(channelId).sending || getComposer(channelId).capturing) return;
     let submittedDraft = draft;
     updateComposer(channelId, { sending: true });
     try {
@@ -213,7 +241,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
         }
         if (!skill.default_agent_id) return;
       }
-      const metadata = { attachments: ready.map((f) => f.attachment!.attachment_id),
+      const metadata = { attachments: attachmentIds,
         ...(reply ? { reply_to_seq: reply.reply_to_seq, reply_selection: reply.reply_selection } : {}) };
       if (skill) {
         await api.invokeSkill(channelId, { skill_id: skill.skill_id,
@@ -222,6 +250,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
       const submittedFiles = new Set(files.map((f) => f.localId));
       files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
       setFiles((current) => current.filter((f) => !submittedFiles.has(f.localId)));
+      if (artefacts.length) removeArtefacts(channelId, new Set(attachmentIds));
       // A draft object identifies the edit that was submitted, even across a remount.
       if (getComposer(channelId).draft === submittedDraft) updateComposer(channelId, { draft: emptyDraft });
       if (reply && latestReply.current.reply === reply && !latestReply.current.replyLoading) onClearReply();
@@ -343,7 +372,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
       {choosingAgent && currentSkill ? <SkillDialog skill={currentSkill} channelId={channelId}
         kind={skills.data?.kind ?? (allowMentions ? "channel" : "dm")} onClose={() => setChoosingAgent(false)}
         onRefresh={() => skills.refetch()} onChoose={(agentId) => { editDraft({ agentId }); setChoosingAgent(false); }} /> : null}
-      {files.length ? (
+      {files.length || artefacts.length ? (
         <div className="composer-files">
           {files.map((pending) => (
             <span key={pending.localId} className={`fv-attachment composer-file${pending.error ? " is-error" : ""}`}
@@ -356,6 +385,22 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
               <button className="fv-icon-btn fv-icon-btn--sm" aria-label={`Remove ${pending.file.name}`} onClick={() => removeFile(pending)}>
                 <X />
               </button>
+            </span>
+          ))}
+          {artefacts.map(({ attachment_id, filename, source, size_bytes }) => (
+            <span key={attachment_id} className="fv-attachment composer-artefact">
+              <FileText size={16} />
+              <span className="artefact-version">
+                <span>{source.path}</span>
+                <span className="fv-meta">Revision {source.revision}</span>
+              </span>
+              <span className="fv-meta">{bytes(size_bytes)}</span>
+              <button className="fv-icon-btn remove-artefact" aria-label={`Remove ${filename}`} disabled={sending}
+                onClick={() => {
+                  if (getComposer(channelId).sending) return;
+                  removeArtefacts(channelId, new Set([attachment_id]));
+                  void api.deleteAttachment(attachment_id).catch(() => undefined);
+                }}><X /></button>
             </span>
           ))}
         </div>

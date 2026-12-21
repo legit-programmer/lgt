@@ -349,6 +349,13 @@ export interface Attachment extends AttachmentSummary {
   url: string;
 }
 
+export interface ArtefactSource {
+  path: string;
+  revision: string;
+}
+
+export type ArtefactAttachment = Attachment & { source: ArtefactSource };
+
 export interface SearchResults {
   channels: { channel_id: string; name: string }[];
   agents: { agent_id: string; handle: string; name: string }[];

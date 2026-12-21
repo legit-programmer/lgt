@@ -50,9 +50,9 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
   const focusComposer = useCallback(() => {
     composerArea.current?.querySelector("textarea")?.focus({ preventScroll: true });
   }, []);
-  const composeFromThread = () => {
+  const focusChatComposer = () => {
     if (compact) {
-      // The composer is inert until the phone's thread sheet closes.
+      // The composer is inert until the phone's detail sheet closes.
       focusComposerOnClose.current = true;
       setDetailOpen(false);
     } else focusComposer();
@@ -206,12 +206,12 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
       {!detailOpen ? null : detailTab === "thread" ? (
         threadRunId ? (
           <ThreadPanel key={threadRunId} runId={threadRunId} ctx={ctx} anchorSeq={anchorSeq}
-            composer={canCompose ? { destination, onFocus: composeFromThread } : undefined} />
+            composer={canCompose ? { destination, onFocus: focusChatComposer } : undefined} />
         ) : null
       ) : !channel.archived_at && (!isDm || detailTab === "artefacts") ? (
         <>
           {artefactsOpen ? <PaneDivider container={screen} /> : null}
-          <DetailPanel channel={channel} members={members} />
+          <DetailPanel channel={channel} members={members} onArtefactAttached={canCompose ? focusChatComposer : undefined} />
         </>
       ) : null}
     </div>

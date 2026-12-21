@@ -85,6 +85,11 @@ class ArtefactRename(_StrictModel):
     name: str = Field(min_length=1, max_length=255)
 
 
+class ArtefactAttach(_StrictModel):
+    path: str = Field(min_length=1)
+    revision: str = Field(pattern=r"^[0-9a-f]{16}\.[0-9a-f]{64}$")
+
+
 class ReadBody(_StrictModel):
     seq: int = Field(ge=0)
 
@@ -477,7 +482,7 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     device_auth = DeviceAuth()
     # Single-use, short-lived capabilities for isolated HTML documents only.
     # Never put the workspace bearer credential in an iframe URL.
-    previews: dict[str, tuple[float, str, str, str]] = {}
+    previews: dict[str, tuple[float, str, str, str, str]] = {}
 
     def authenticate(scope: Mapping[str, Any], token: Any) -> tuple[bool, str | None]:
         if (daemon is not None and _scope_is_loopback(scope) and isinstance(token, str)
@@ -547,6 +552,10 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     @app.exception_handler(AttachmentTooLarge)
     async def handle_too_large(_: Request, error: AttachmentTooLarge):
         return _http_error(413, "too_large", str(error))
+
+    @app.exception_handler(artefacts.ArtefactChanged)
+    async def handle_artefact_changed(_: Request, error: artefacts.ArtefactChanged):
+        return _http_error(409, "artefact_changed", str(error))
 
     @app.exception_handler(WorkspaceError)
     async def handle_workspace_error(_: Request, error: WorkspaceError):
@@ -819,7 +828,14 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
         # HTML is never executable at this authenticated origin.
         media = "application/pdf" if metadata["kind"] == "pdf" else "text/plain"
         return Response(data, media_type=media, headers={"Cache-Control": "no-store",
+                        "X-Artefact-Revision": metadata["revision"], "Access-Control-Expose-Headers": "X-Artefact-Revision",
                         "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'"})
+
+    @app.post("/channels/{channel_id}/artefacts/attach", status_code=201)
+    async def attach_artefact(channel_id: str, body: ArtefactAttach):
+        _require_channel(orch, channel_id)
+        attachment, source = await orch.attach_artefact(channel_id, body.path, body.revision)
+        return {**_attachment_payload(attachment), "source": source}
 
     @app.patch("/channels/{channel_id}/artefacts", status_code=204)
     async def rename_artefact(channel_id: str, path: str, body: ArtefactRename):
@@ -834,7 +850,7 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     @app.post("/channels/{channel_id}/artefacts/preview")
     async def create_artefact_preview(channel_id: str, path: str):
         channel = orch.store.get_channel(channel_id)
-        metadata = artefacts.describe(channel, path)
+        metadata, _ = await anyio.to_thread.run_sync(artefacts.read, channel, path)
         if metadata["kind"] != "html":
             raise WorkspaceError("HTML previews require an HTML artefact")
         now = time.monotonic()
@@ -844,19 +860,19 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
         if len(previews) >= 128:
             raise WorkspaceError("Too many pending previews; try again shortly")
         ticket = secrets.token_urlsafe(32)
-        previews[ticket] = (now + 60, channel_id, channel.cwd, path)
-        return {"url": f"/artefact-preview/{ticket}"}
+        previews[ticket] = (now + 60, channel_id, channel.cwd, path, metadata["revision"])
+        return {"url": f"/artefact-preview/{ticket}", "revision": metadata["revision"]}
 
     @app.get("/artefact-preview/{ticket}")
     async def artefact_preview(ticket: str):
         entry = previews.pop(ticket, None)
         if entry is None or entry[0] <= time.monotonic():
             raise HTTPException(404, "Preview expired; reopen the artefact")
-        _, channel_id, cwd, path = entry
+        _, channel_id, cwd, path, revision = entry
         channel = orch.store.get_channel(channel_id)
         if channel.cwd != cwd:
             raise HTTPException(404, "Working directory changed")
-        _, data = await anyio.to_thread.run_sync(artefacts.read, channel, path)
+        _, data = await anyio.to_thread.run_sync(lambda: artefacts.read(channel, path, revision=revision))
         return Response(data, media_type="text/html", headers={
             "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff",

@@ -1,26 +1,29 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, FileCode, FileText, Pencil, RefreshCw, Trash2 } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
-import { api, assetUrl } from "../../api/client";
+import { ArrowLeft, FileCode, FileText, Paperclip, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { api, ApiError, assetUrl } from "../../api/client";
 import type { Artefact, ChannelSummary } from "../../api/types";
 import { Markdown } from "../../components/Markdown";
 import { bytes, relativeTime } from "../../lib/format";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
+import { addArtefactToDraft, useCaptureState } from "./Composer";
 
 const PdfArtefact = lazy(() => import("./PdfArtefact"));
 const noHandles = new Set<string>();
 const noAgents = {};
 type MutationKind = "rename" | "delete";
 
-export function ArtefactsTab({ channel }: { channel: ChannelSummary }) {
+export function ArtefactsTab({ channel, onAttached }: { channel: ChannelSummary; onAttached?: () => void }) {
   const revision = useWorkspace((s) => s.artefactRevision);
   const selection = useUi((s) => s.selectedArtefact);
   const [refresh, setRefresh] = useState(0);
   const [action, setAction] = useState<{ kind: MutationKind; target: Artefact; selection: NonNullable<typeof selection> } | null>(null);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
+  const [captureError, setCaptureError] = useState<{ selection: typeof selection; message: string; stale: boolean } | null>(null);
+  const captureState = useCaptureState(channel.channel_id);
   const now = Date.now();
   const files = useQuery({
     queryKey: ["artefacts", channel.channel_id, channel.cwd, revision],
@@ -32,6 +35,7 @@ export function ArtefactsTab({ channel }: { channel: ChannelSummary }) {
   const targetChanged = action !== null && (selection !== action.selection || selectedPath !== action.target.path
     || (files.isSuccess && selected?.revision !== action.target.revision));
   const confirmation = targetChanged ? null : action;
+  const error = captureError?.selection === selection ? captureError : null;
   useEffect(() => {
     if (targetChanged) setAction(null);
   }, [targetChanged]);
@@ -56,19 +60,40 @@ export function ArtefactsTab({ channel }: { channel: ChannelSummary }) {
     } catch (error) { reportError(error); }
     finally { setSaving(false); }
   };
+  const attach = async (displayedRevision: string) => {
+    if (!selection || !selectedPath || useUi.getState().selectedArtefact !== selection) return;
+    setCaptureError(null);
+    try {
+      if (await addArtefactToDraft(channel.channel_id, { path: selectedPath, revision: displayedRevision })) {
+        const { selectedArtefact, detailOpen, detailTab, view } = useUi.getState();
+        if (selectedArtefact === selection && detailOpen && detailTab === "artefacts"
+            && view.kind === "channel" && view.channelId === channel.channel_id) onAttached?.();
+      }
+    } catch (failure) {
+      const stale = failure instanceof ApiError && failure.code === "artefact_changed";
+      setCaptureError({ selection, stale, message: failure instanceof Error ? failure.message : String(failure) });
+    }
+  };
   return <div className="artefacts">
     <div className="artefacts-toolbar">
       {selectedPath ? <button className="fv-icon-btn" aria-label="All artefacts" onClick={() => useUi.getState().clearArtefact()}><ArrowLeft /></button> : null}
       <span className="artefacts-title" title={selected?.path}>{selected?.name ?? "Channel artefacts"}</span>
-      <button className="fv-icon-btn" aria-label="Refresh artefacts" onClick={() => { setRefresh((n) => n + 1); void files.refetch(); }}><RefreshCw /></button>
+      <button className="fv-icon-btn" aria-label="Refresh artefacts" onClick={() => {
+        setCaptureError(null);
+        setRefresh((n) => n + 1);
+        void files.refetch();
+      }}><RefreshCw /></button>
       {selected && files.isSuccess ? <>
         <button className="fv-icon-btn" aria-label="Rename artefact" disabled={saving} onClick={() => openAction("rename")}><Pencil /></button>
         <button className="fv-icon-btn" aria-label="Delete artefact" disabled={saving} onClick={() => openAction("delete")}><Trash2 /></button>
       </> : null}
     </div>
+    {error ? <p className="artefact-notice" role="alert">{error.message}</p> : null}
     {files.isError ? <p className="artefact-notice" role="alert">{files.error.message}</p>
       : files.isPending ? <p className="artefact-notice" role="status">Loading artefacts…</p>
-      : selected ? <ArtefactView key={`${channel.cwd}:${selected.path}:${selected.revision}:${selection?.generation}:${refresh}`} channelId={channel.channel_id} artefact={selected} />
+      : selected ? <ArtefactView key={`${channel.cwd}:${selected.path}:${selected.revision}:${selection?.generation}:${refresh}`}
+        channelId={channel.channel_id} artefact={selected} onAttach={onAttached ? attach : undefined}
+        attaching={captureState === "capturing"} attachDisabled={captureState !== "ready" || error?.stale === true} />
       : selectedPath ? <p className="artefact-notice" role="status">This artefact is no longer in this channel’s folder. It may have been renamed or moved. Open All artefacts to find available files.</p>
       : <div className="artefact-list">
         {!files.data?.length ? <div className="artefact-empty"><FileText /><h2>No artefacts yet</h2><p>Ask an agent to create a plan, document, PDF or interactive visualisation. Files saved for this channel appear here.</p></div> : null}
@@ -100,18 +125,32 @@ export function ArtefactsTab({ channel }: { channel: ChannelSummary }) {
   </div>;
 }
 
-function ArtefactView({ channelId, artefact }: { channelId: string; artefact: Artefact }) {
-  const [content, setContent] = useState<string | null>(null);
+type Preview = { kind: "markdown" | "html"; content: string; revision: string | null }
+  | { kind: "pdf"; content: ArrayBuffer; revision: string | null };
+
+function ArtefactView({ channelId, artefact, onAttach, attaching, attachDisabled }: {
+  channelId: string; artefact: Artefact; onAttach?: (revision: string) => void; attaching: boolean; attachDisabled: boolean;
+}) {
+  const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [rendered, setRendered] = useState(false);
+  const markRendered = useCallback(() => setRendered(true), []);
   useEffect(() => {
     const controller = new AbortController();
-    if (artefact.kind === "pdf") return () => controller.abort();
     void (async () => {
       try {
-        const value = artefact.kind === "html"
-          ? assetUrl((await api.artefactPreview(channelId, artefact.path)).url)
-          : await (await api.artefactContent(channelId, artefact.path, controller.signal)).text();
-        if (!controller.signal.aborted) setContent(value);
+        const { kind, path } = artefact;
+        let result: Preview;
+        if (kind === "html") {
+          const ticket = await api.artefactPreview(channelId, path);
+          result = { kind, content: assetUrl(ticket.url), revision: ticket.revision };
+        } else {
+          const response = await api.artefactContent(channelId, path, controller.signal);
+          const revision = response.headers.get("X-Artefact-Revision");
+          result = kind === "pdf" ? { kind, content: await response.arrayBuffer(), revision }
+            : { kind, content: await response.text(), revision };
+        }
+        if (!controller.signal.aborted) setPreview(result);
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure));
       }
@@ -119,8 +158,21 @@ function ArtefactView({ channelId, artefact }: { channelId: string; artefact: Ar
     return () => controller.abort();
   }, [channelId, artefact.kind, artefact.path]);
   if (error) return <p className="artefact-notice" role="alert">{error}</p>;
-  if (artefact.kind === "pdf") return <Suspense fallback={<p className="artefact-notice">Loading PDF viewer…</p>}><PdfArtefact channelId={channelId} path={artefact.path} /></Suspense>;
-  if (content === null) return <p className="artefact-notice" role="status">Loading preview…</p>;
-  if (artefact.kind === "html") return <iframe className="artefact-html" title={artefact.name} src={content} sandbox="allow-scripts" referrerPolicy="no-referrer" />;
-  return <article className="artefact-markdown fv-markdown"><Markdown text={content} handles={noHandles} agents={noAgents} /></article>;
+  if (!preview) return <p className="artefact-notice" role="status">Loading preview…</p>;
+  const { revision } = preview;
+  return <>
+    {revision ? <div className="artefact-attach-bar">
+      <div className="artefact-version">
+        <span>{artefact.path}</span>
+        <span className="fv-meta">Revision {revision}</span>
+      </div>
+      {onAttach ? <button className="fv-btn" disabled={attachDisabled || (!rendered && preview.kind !== "markdown")}
+        onClick={() => onAttach(revision)}><Paperclip /> {attaching ? "Attaching…" : "Attach this version"}</button> : null}
+    </div> : null}
+    {preview.kind === "pdf" ? <Suspense fallback={<p className="artefact-notice">Loading PDF viewer…</p>}>
+      <PdfArtefact data={preview.content} onRendered={markRendered} />
+    </Suspense> : preview.kind === "html" ? <iframe className="artefact-html" title={artefact.name} src={preview.content}
+      sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={markRendered} />
+      : <article className="artefact-markdown fv-markdown"><Markdown text={preview.content} handles={noHandles} agents={noAgents} /></article>}
+  </>;
 }

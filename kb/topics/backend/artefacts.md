@@ -3,8 +3,8 @@ id: 20261021-artefacts
 title: Channel artefacts
 tags: [backend, desktop, api, security]
 created: 2026-10-21
-updated: 2026-12-20
-related: [20261008-context-and-sessions, 20261008-gateway-http, 20261008-screens, 20261025-focus-mode]
+updated: 2026-12-21
+related: [20261008-context-and-sessions, 20261008-gateway-http, 20261008-screens, 20261025-focus-mode, 20261008-attachments]
 summary: Filesystem artefacts, agent announcements, isolated previews and channel viewer.
 ---
 
@@ -53,6 +53,18 @@ single-use server preview capability, never srcdoc or the app's own origin.
 fonts and wasm decoders are bundled locally by the Vite `pdfjs-assets` plugin.
 The desktop CSP permits preview frames and the bundled PDF worker; it does not
 permit arbitrary inline scripts in the main app.
+
+**Attach this version** copies the preview's server-issued revision to an unsent
+[attachment](attachments.md) in the current conversation. The viewer and draft
+show the relative path and revision. The composer keeps the user's text, mentions
+and reply, and the user sends or removes the attachment there. If the source has
+changed before capture, the viewer asks for a refresh. Once captured, the copied
+bytes are independent of the artefact folder.
+
+At phone width, the action sits above the preview and the path and revision wrap.
+Successful capture closes the detail sheet and focuses the composer. The action
+and discard button have touch-sized targets and the existing swipe, Android back,
+input sizing and safe-area behavior apply.
 
 ## Focus mode
 
