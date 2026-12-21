@@ -3,7 +3,7 @@ id: 20261008-context-and-sessions
 title: Context and sessions
 tags: [backend, context]
 created: 2026-10-08
-updated: 2026-12-20
+updated: 2026-12-21
 related: [20261008-run-lifecycle, 20261008-mutable-channel-cwd, 20261008-glossary, 20261008-live-state, 20261012-message-replies, 20261025-focus-mode, 20261208-message-steering]
 summary: How a turn's prompt is rendered from the log, when a harness session is resumed versus rebuilt cold, how resets and edits invalidate sessions, and how checkpoints summarize old context.
 ---
@@ -54,6 +54,8 @@ A stored session resumes only if all of these hold:
 - no `context_reset` or focus-setting change happened, and no edit touched a seq the session had already seen, including a message steered into it (an edit made after the steering).
 
 Otherwise `cold_plan` starts from the newest valid checkpoint, or from the event after the last reset. Custom harnesses (protocol v1) always run cold.
+
+Fresh context and `/new` keep earlier messages in scrollback and close out their pending deliveries. Dispatched turns keep the prompts they captured. See [Dispatch and queue](dispatch-and-queue.md#fresh-context) for cancellation and steering behavior at the reset boundary.
 
 ## Checkpoints
 
