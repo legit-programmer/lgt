@@ -107,7 +107,7 @@ class FakeOrchestrator:
         return reply_snapshot(self.store, channel_id, reply_to_seq, reply_selection)
 
     async def send_message(self, channel_id: str, text: str, mentions=None, attachments=None,
-                           reply_to_seq=None, reply_selection=None) -> Event:
+                           reply_to_seq=None, reply_selection=None, *, send_once_to=None) -> Event:
         self._ensure_member(channel_id)
         event = self.store.append_event(
             channel_id,

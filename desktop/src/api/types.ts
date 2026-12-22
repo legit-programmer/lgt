@@ -393,10 +393,18 @@ export interface ReplyRequest {
   reply_selection?: string;
 }
 
+export interface SendMessageRequest extends Partial<ReplyRequest> {
+  text: string;
+  mentions?: string[];
+  send_once_to?: string;
+  attachments?: string[];
+}
+
 export interface MessagePayload {
   artefact?: Artefact & { cwd: string };
   text: string;
   mentions: string[];
+  send_once_to?: string;
   author_handle?: string;
   transfer?: MessageTransfer;
   transfers?: MessageTransfer[];
@@ -466,8 +474,8 @@ export interface RoutingPayload {
   agents: string[];
   /** Present only on historical router events. */
   suggested_agents?: string[];
-  method: "mention" | "router" | "primary" | "skill";
-  reason_code: "mention" | "router" | "primary" | "skill" | "router_failed_random" | "none" | "unassigned";
+  method: "mention" | "router" | "primary" | "skill" | "send_once";
+  reason_code: "mention" | "router" | "primary" | "skill" | "send_once" | "router_failed_random" | "none" | "unassigned";
   reason: string;
   error?: string;
 }
@@ -540,7 +548,7 @@ export type ServerFrame =
   | { type: "error"; error: { code: string; message: string } };
 
 export type ClientCommand =
-  | { type: "send_message"; channel_id: string; text: string; mentions?: string[]; attachments?: string[]; reply_to_seq?: number; reply_selection?: string }
+  | ({ type: "send_message"; channel_id: string } & SendMessageRequest)
   | { type: "edit_message"; channel_id: string; target_seq: number; text?: string; deleted?: boolean }
   | { type: "cancel_run"; run_id: string }
   | { type: "new_context"; channel_id: string }

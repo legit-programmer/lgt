@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from dataclasses import replace
 
 import pytest
@@ -125,6 +126,59 @@ def test_summaries_read_cursor_edits_search_and_reopen(store):
     assert reopened.set_read_cursor("c", "h", 1) == 2
     # Fixture tearDown closes the original connection a second time harmlessly.
     reopened.close()
+
+
+def test_text_only_edit_keeps_deleted_message_out_of_search_and_preview(store, tmp_path):
+    fallback = store.append_event("c", "message", "human", "h", {"text": "First sketch"})
+    message = store.append_event("c", "message", "human", "h", {"text": "Clay bowl"})
+    assert store.search("Clay bowl")["messages"][0]["seq"] == message.seq
+    assert store.channel_summary("c", "h")["preview"]["seq"] == message.seq
+    store.set_message_saved("h", "c", message.seq, True)
+    store.append_event("c", "message_edit", "human", "h",
+                       {"target_seq": message.seq, "deleted": True}, chain_id=message.chain_id)
+    store.append_event("c", "message_edit", "human", "h",
+                       {"target_seq": message.seq, "text": "Ceramic vase"}, chain_id=message.chain_id)
+
+    assert store.search("Clay bowl")["messages"] == []
+    assert store.search("Ceramic vase")["messages"] == []
+    assert store.channel_summary("c", "h")["preview"]["seq"] == fallback.seq
+    assert store.saved_messages("h") == []
+
+    store.close()
+    with closing(Store(tmp_path / "test.db")) as reopened:
+        assert reopened.search("Ceramic vase")["messages"] == []
+        assert reopened.channel_summary("c", "h")["preview"]["seq"] == fallback.seq
+        assert reopened.saved_messages("h") == []
+
+        reopened.append_event("c", "message_edit", "human", "h",
+                              {"target_seq": message.seq, "deleted": False}, chain_id=message.chain_id)
+        results = reopened.search("Ceramic vase")["messages"]
+        assert [(row["seq"], row["text"]) for row in results] == [(message.seq, "Ceramic vase")]
+        preview = reopened.channel_summary("c", "h")["preview"]
+        assert (preview["seq"], preview["text_excerpt"]) == (message.seq, "Ceramic vase")
+        assert reopened.saved_messages("h")[0]["text_excerpt"] == "Ceramic vase"
+
+
+def test_reopen_repairs_legacy_search_rows_for_deleted_messages(store, tmp_path):
+    fallback = store.append_event("c", "message", "human", "h", {"text": "First sketch"})
+    message = store.append_event("c", "message", "human", "h", {"text": "Clay bowl"})
+    store.append_event("c", "message_edit", "human", "h",
+                       {"target_seq": message.seq, "deleted": True}, chain_id=message.chain_id)
+    store.append_event("c", "message_edit", "human", "h",
+                       {"target_seq": message.seq, "text": "Ceramic vase"}, chain_id=message.chain_id)
+    history = store.events("c")
+    # A version 1 database may still have the edited text in its derived index.
+    store.conn.execute("DELETE FROM search_fts WHERE channel_id = ? AND seq = ?", ("c", message.seq))
+    store.conn.execute("INSERT INTO search_fts(kind, channel_id, seq, text) VALUES ('message', ?, ?, ?)",
+                       ("c", message.seq, "Ceramic vase"))
+    store.conn.execute("PRAGMA user_version = 1")
+    store.close()
+
+    with closing(Store(tmp_path / "test.db")) as reopened:
+        assert reopened.events("c") == history
+        assert reopened.search("Ceramic vase")["messages"] == []
+        assert reopened.search("First sketch")["messages"][0]["seq"] == fallback.seq
+        assert reopened.channel_summary("c", "h")["preview"]["seq"] == fallback.seq
 
 
 def test_run_filters_usage_limits_profile_and_attachment_quota(store):

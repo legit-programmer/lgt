@@ -3,7 +3,7 @@ id: 20261208-message-steering
 title: Message steering
 tags: [backend, runs, harness]
 created: 2026-12-08
-updated: 2026-12-21
+updated: 2026-12-22
 related: [20261008-dispatch-and-queue, 20261008-harness-adapters, 20261008-context-and-sessions, 20261025-focus-mode, 20261008-cancel-retracts-message]
 summary: How a queued message is steered into its busy recipient's running turn — eligibility, the reserve/steer/commit handshake, Codex turn/steer and Claude open stdin, follow-up answers, and how resumed sessions avoid seeing it twice.
 ---
@@ -27,9 +27,9 @@ A queue item is steerable when all of these hold. `queue_items` reports the resu
 
 `POST /channels/{id}/messages/{seq}/steer` runs three steps, so the harness round trip never blocks the channel mailbox:
 
-1. **Reserve** (mailbox): validate, pick the item (`agent_id` is required when several are queued), record it in `_steering`, and render the input with `context.render_steer`: a `<steering>` note plus the message line, its reply quote and attachment lines, with edits made while it was queued. The pump skips reserved items and `cancel_delivery` refuses them.
+1. **Reserve** (mailbox). Validate, pick the item (`agent_id` is required when several are queued), and record it in `_steering`. Capture the channel sequence and render the input with `context.render_steer` using edits through that sequence. The prompt includes a `<steering>` note, the message line, its reply quote and attachment lines. The pump skips reserved items and `cancel_delivery` refuses them.
 2. **Steer**: `await runner.steer(prompt, attachments)`. Exceptions count as refusal.
-3. **Commit** (mailbox): release the reservation. If accepted, mark the item `dispatched` and append `delivery_steered` `{target_seq, agent_id, run_id}`. If refused, pump and raise `WorkspaceError`. The item stays queued for the next turn in the same context, or is visibly cancelled if Fresh context intervened.
+3. **Commit** (mailbox). Release the reservation. If accepted, mark the item `dispatched` and append `delivery_steered` with `target_seq`, `agent_id`, `run_id`, and the captured `edits_through_seq`. If refused, pump and raise `WorkspaceError`. The item stays queued for the next turn in the same context, or is visibly cancelled if Fresh context intervened.
 
 ## Adapters
 
@@ -50,7 +50,7 @@ With Focus off, the orchestrator commits the pending or carried answer as a repl
 The session that received the message has seen it, but its `last_seen_seq` is still the run's `delta_end_seq`. So:
 
 - `render_delta` in `resume` mode skips messages listed in this agent's `delivery_steered` events (`context.steered_seqs`). Cold rebuilds render them in log order.
-- `resolve_session` treats an edit made after the steering like an edit to a seen message: the next turn rebuilds cold.
+- `resolve_session` rebuilds cold when an edit falls after the captured cutoff, including an edit submitted while acknowledgement is pending. Receipts without `edits_through_seq` use their event sequence as the cutoff.
 
 ## Desktop
 

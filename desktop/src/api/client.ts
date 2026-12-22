@@ -1,7 +1,7 @@
 import type {
   Artefact, ArtefactAttachment, ArtefactSource, Agent, AgentInput, AgentStatus, Attachment, ChannelSummary, Channel, Command, ContextStats,
   ConnectionInfo, Device, DevicePairing, Harness, HarnessModel, HarnessLimits, Member, Profile, QueueItem, Run, RunLog, SearchResults, Template,
-  UsageRow, SavedMessage, WorkspaceEvent, ReplyQuote, ReplyRequest, SkillCatalog, SummarizerHarness, WorkspaceSettings, FinishedWork,
+  UsageRow, SavedMessage, WorkspaceEvent, ReplyQuote, ReplyRequest, SendMessageRequest, SkillCatalog, SummarizerHarness, WorkspaceSettings, FinishedWork,
 } from "./types";
 import { isMobile } from "../lib/platform";
 
@@ -275,7 +275,7 @@ export const api = {
   unsaveMessage: (channelId: string, seq: number) =>
     del<void>(`/channels/${enc(channelId)}/messages/${seq}/saved`),
 
-  sendMessage: (channelId: string, body: { text: string; mentions?: string[]; attachments?: string[]; reply_to_seq?: number; reply_selection?: string }) =>
+  sendMessage: (channelId: string, body: SendMessageRequest) =>
     post<WorkspaceEvent>(`/channels/${enc(channelId)}/messages`, body),
   previewReply: (channelId: string, body: ReplyRequest) =>
     post<ReplyQuote>(`/channels/${enc(channelId)}/reply-preview`, body),

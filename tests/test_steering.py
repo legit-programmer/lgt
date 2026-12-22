@@ -27,6 +27,8 @@ class SteerableRunner(ControlledRunner):
         if not self.factory.accept:
             return False
         self.steered.append((prompt, attachments))
+        if self.factory.steer_ack is not None:
+            await self.factory.steer_ack.wait()
         return True
 
 
@@ -34,6 +36,7 @@ class SteerableFactory(ControlledFactory):
     def __init__(self):
         super().__init__()
         self.accept = True
+        self.steer_ack: asyncio.Event | None = None
 
     def __call__(self, harness):
         return SteerableRunner(self) if harness == "codex" else ControlledRunner(self)
@@ -71,9 +74,13 @@ async def test_steering_delivers_into_running_turn_and_is_not_resent(workspace):
     [item] = orch.queue_items(cid)
     assert item["steerable"] is True
 
+    edits_through_seq = store.get_channel(cid).next_seq - 1
     event = await orch.steer_delivery(cid, queued.seq)
     assert event.kind == "delivery_steered"
-    assert event.payload == {"target_seq": queued.seq, "agent_id": "alpha", "run_id": runner.turn.run.run_id}
+    assert event.payload == {
+        "target_seq": queued.seq, "agent_id": "alpha", "run_id": runner.turn.run.run_id,
+        "edits_through_seq": edits_through_seq,
+    }
     assert orch.queue_items(cid) == []
     [(prompt, attachments)] = runner.steered
     assert "<steering>" in prompt and "[local] also check the tests" in prompt and attachments == ()
@@ -231,22 +238,51 @@ async def test_steering_and_cancelling_are_exclusive_and_agent_messages_are_not_
     assert factory.started[1].turn.delivery_seqs == (delegated.seq,)
 
 
+@pytest.mark.parametrize("when", ["before", "pending", "after", "reset"])
 @pytest.mark.asyncio
-async def test_edit_after_steering_invalidates_the_session(workspace):
+async def test_steering_edits_respect_the_captured_prompt(workspace, when):
     orch, store, factory, cid = workspace
     runner = await busy(orch, factory, cid)
     queued = await orch.send_message(cid, "use red", ["alpha"])
-    await orch.edit_message(cid, queued.seq, text="use blue")
-    await orch.steer_delivery(cid, queued.seq)
-    assert "use blue" in runner.steered[0][0] and "use red" not in runner.steered[0][0]
-    runner.finish()
-    await eventually(lambda: store.get_session("alpha", cid) is not None)
+    captured_edit = await orch.edit_message(cid, queued.seq, text="use blue")
+    factory.steer_ack = asyncio.Event()
+    task = asyncio.create_task(orch.steer_delivery(cid, queued.seq))
+    try:
+        await eventually(lambda: bool(runner.steered))
+        [(prompt, _)] = runner.steered
+        assert "use blue" in prompt and "use red" not in prompt
+        if when == "reset":
+            reset = await orch.new_context(cid)
+        if when in {"pending", "reset"}:
+            edit = await orch.edit_message(cid, queued.seq, text="use green")
+            assert not task.done()
+    finally:
+        factory.steer_ack.set()
+        acknowledgement = await task
 
-    await orch.edit_message(cid, queued.seq, text="use green")
-    await orch.send_message(cid, "go", ["alpha"])
+    if when == "pending":
+        assert runner.turn.run.delta_end_seq < queued.seq < captured_edit.seq < edit.seq < acknowledgement.seq
+        assert store.get_event(cid, acknowledgement.seq).payload["edits_through_seq"] == captured_edit.seq
+    if when == "after":
+        await orch.edit_message(cid, queued.seq, text="use green")
+    next_message = await orch.send_message(cid, "review the sample", ["alpha"])
+    assert [item["event_seq"] for item in orch.queue_items(cid)] == [next_message.seq]
+    runner.finish()
     await eventually(lambda: len(factory.started) == 2)
-    assert factory.started[1].turn.run.session_mode == "cold"
-    assert "use green" in factory.started[1].turn.prompt
+    following = factory.started[1].turn
+    assert following.delivery_seqs == (next_message.seq,)
+    routing = following.prompt.split("\n</channel_routing>\n", 1)[0]
+    assignments = json.loads(routing.rsplit("\n", 1)[1])["assigned_messages"]
+    assert [item["seq"] for item in assignments] == [next_message.seq]
+    assert "use red" not in following.prompt and "use blue" not in following.prompt
+    if when in {"pending", "after"}:
+        assert "use green" in following.prompt
+    else:
+        assert "use green" not in following.prompt
+    assert following.run.session_mode == ("resume" if when == "before" else "cold")
+    if when == "reset":
+        assert following.run.delta_start_seq == reset.seq + 1
+        assert "first task" not in following.prompt
 
 
 @pytest.mark.asyncio

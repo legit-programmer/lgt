@@ -152,6 +152,18 @@ class ContextTests(unittest.TestCase):
         self.assertEqual((plan.mode, plan.start_seq), ("cold", reset.seq + 1))
         self.assertIsNone(plan.session)
 
+    def test_legacy_steering_receipt_uses_its_event_seq_as_the_edit_cutoff(self) -> None:
+        seen = self.add_human_message("first task")
+        self.store.put_session(self.make_session(last_seen_seq=seen.seq))
+        steered = self.add_human_message("use red")
+        self.add("message_edit", "human", "human-a", {"target_seq": steered.seq, "text": "use blue"})
+        receipt = self.add("delivery_steered", "human", "human-a", {
+            "target_seq": steered.seq, "agent_id": self.agent.agent_id, "run_id": "legacy",
+        })
+        self.assertEqual(self.resolve(receipt.seq).mode, "resume")
+        edit = self.add("message_edit", "human", "human-a", {"target_seq": steered.seq, "text": "use green"})
+        self.assertEqual(self.resolve(edit.seq).mode, "cold")
+
     def test_assignments_before_resume_cursor_respect_reset_edits_and_snapshot_end(self) -> None:
         old = self.add_human_message("before reset")
         self.add("context_reset", "human", "human-a", {})

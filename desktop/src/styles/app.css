@@ -751,14 +751,40 @@ button.topbar-quiet:hover {
   outline-offset: 2px;
 }
 
-.composer-destination {
-  display: block;
-  margin: 0 var(--space-500);
+.composer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-150);
+  padding-inline: var(--space-500) var(--space-200);
   padding-top: var(--space-250);
+}
+
+.composer-destination,
+.composer-recipient > span,
+.composer-recipient-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.composer-destination {
   color: var(--text-2);
+}
+
+.composer-recipient {
+  flex: 0 0 auto;
+  max-width: 68%;
+}
+
+.composer-recipient-menu {
+  min-width: min(220px, var(--radix-dropdown-menu-content-available-width));
+  max-width: min(360px, var(--radix-dropdown-menu-content-available-width));
+  max-height: min(420px, var(--radix-dropdown-menu-content-available-height));
+}
+
+.composer-recipient-error {
+  margin: 0 var(--space-500) var(--space-150);
 }
 
 .composer-input {
@@ -1968,8 +1994,13 @@ button.fv-attachment {
     padding: var(--space-200);
   }
 
-  .composer-destination {
-    margin-inline: var(--space-400);
+  .composer-heading {
+    padding-inline-start: var(--space-400);
+  }
+
+  .composer-recipient,
+  .composer-recipient-menu .fv-menu-item {
+    min-height: 44px;
   }
 
   .composer-input {

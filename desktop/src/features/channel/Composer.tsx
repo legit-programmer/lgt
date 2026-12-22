@@ -1,5 +1,6 @@
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ArrowUp, AtSign, Ban, Check, FileText, Loader2, Paperclip, Slash, X } from "lucide-react";
+import { ArrowRight, ArrowUp, AtSign, Ban, Check, ChevronDown, FileText, Loader2, Paperclip, Slash, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { create } from "zustand";
 import { api } from "../../api/client";
@@ -46,18 +47,20 @@ interface Draft {
   text: string;
   skill: SkillEntry | null;
   agentId: string | null;
+  sendOnceTo: Pick<Agent, "agent_id" | "handle"> | null;
 }
 
 interface ComposerState {
   draft: Draft;
-  sending: boolean;
+  sending: ReadonlySet<number> | null;
   capturing: boolean;
   artefacts: ArtefactAttachment[];
+  files: Pending[];
 }
 
-// Keep the persisted draft and send state together across conversation switches.
-const emptyDraft: Draft = { text: "", skill: null, agentId: null };
-const emptyComposer: ComposerState = { draft: emptyDraft, sending: false, capturing: false, artefacts: [] };
+// Keep draft uploads and send state alive across conversation switches.
+const emptyDraft: Draft = { text: "", skill: null, agentId: null, sendOnceTo: null };
+const emptyComposer: ComposerState = { draft: emptyDraft, sending: null, capturing: false, artefacts: [], files: [] };
 const useComposers = create(() => new Map<string, ComposerState>());
 const getComposer = (channelId: string) => useComposers.getState().get(channelId) ?? emptyComposer;
 
@@ -91,12 +94,19 @@ function removeArtefacts(channelId: string, ids: Set<string>) {
   updateComposer(channelId, { artefacts: getComposer(channelId).artefacts.filter((file) => !ids.has(file.attachment_id)) });
 }
 
+function removeFiles(channelId: string, ids: ReadonlySet<number>) {
+  const { files } = getComposer(channelId);
+  for (const file of files) {
+    if (ids.has(file.localId) && file.preview) URL.revokeObjectURL(file.preview);
+  }
+  updateComposer(channelId, { files: files.filter((file) => !ids.has(file.localId)) });
+}
+
 let localIds = 0;
 
 export function Composer({ channelId, label, members, allowMentions, disabled, reply, replyLoading, displayName, onClearReply, skillRevision }: ComposerProps) {
-  const { draft, sending, capturing, artefacts } = useComposers((composers) => composers.get(channelId) ?? emptyComposer);
-  const { text, skill: selectedSkill, agentId: selectedAgent } = draft;
-  const [files, setFiles] = useState<Pending[]>([]);
+  const { draft, sending, capturing, artefacts, files } = useComposers((composers) => composers.get(channelId) ?? emptyComposer);
+  const { text, skill: selectedSkill, agentId: selectedAgent, sendOnceTo } = draft;
   const [caret, setCaret] = useState(0);
   const [highlight, setHighlight] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -138,10 +148,6 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
     observer.observe(element);
     return () => observer.disconnect();
   }, [text]);
-
-  const filesRef = useRef(files);
-  filesRef.current = files;
-  useEffect(() => () => filesRef.current.forEach((f) => f.preview && URL.revokeObjectURL(f.preview)), []);
 
   const suggestions = useMemo<Suggestion[]>(() => {
     if (dismissed) return [];
@@ -198,18 +204,30 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
       attachment: null,
       error: null,
     }));
-    setFiles((current) => [...current, ...added]);
+    updateComposer(channelId, { files: [...getComposer(channelId).files, ...added] });
     for (const pending of added) {
       api.uploadAttachment(channelId, pending.file)
-        .then((attachment) => setFiles((current) => current.map((f) => (f.localId === pending.localId ? { ...f, attachment } : f))))
-        .catch((error: Error) => setFiles((current) => current.map((f) => (f.localId === pending.localId ? { ...f, error: error.message } : f))));
+        .then((attachment) => {
+          const { files } = getComposer(channelId);
+          if (!files.some((file) => file.localId === pending.localId)) {
+            // The upload was discarded before the server returned its ID.
+            void api.deleteAttachment(attachment.attachment_id).catch(() => undefined);
+            return;
+          }
+          updateComposer(channelId, { files: files.map((file) => file.localId === pending.localId ? { ...file, attachment } : file) });
+        }, (error: Error) => {
+          const { files } = getComposer(channelId);
+          updateComposer(channelId, { files: files.map((file) => file.localId === pending.localId ? { ...file, error: error.message } : file) });
+        });
     }
   };
 
-  const removeFile = (pending: Pending) => {
-    setFiles((current) => current.filter((f) => f.localId !== pending.localId));
-    if (pending.preview) URL.revokeObjectURL(pending.preview);
-    if (pending.attachment) void api.deleteAttachment(pending.attachment.attachment_id).catch(() => undefined);
+  const removeFile = (localId: number) => {
+    const { files, sending } = getComposer(channelId);
+    const file = files.find((file) => file.localId === localId);
+    if (!file || (file.attachment && sending?.has(localId))) return;
+    removeFiles(channelId, new Set([localId]));
+    if (file.attachment) void api.deleteAttachment(file.attachment.attachment_id).catch(() => undefined);
   };
 
   const uploading = files.some((f) => !f.attachment && !f.error);
@@ -219,13 +237,19 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
   const skillBlocked = currentSkill && (skills.isLoading || skills.isError ||
     !skills.data?.skills.some((skill) => skill.skill_id === currentSkill.skill_id) ||
     !executor || !currentSkill.eligible_agent_ids.includes(executor));
+  const eligibleMembers = members.filter((agent) => !agent.retired_at);
+  const recipient = eligibleMembers.find((agent) => agent.agent_id === sendOnceTo?.agent_id);
+  const isCommand = !!currentSkill || text.trimStart().startsWith("/");
+  const recipientError = sendOnceTo && (!recipient ? "This recipient is no longer available. Choose another member or use channel routing."
+    : isCommand ? "Clear the one-time recipient to send a command." : null);
   const canSend = !disabled && !sending && !capturing && !uploading && !replyLoading && !skillBlocked
-    && (text.trim().length > 0 || attachmentIds.length > 0);
+    && !recipientError && (text.trim().length > 0 || attachmentIds.length > 0);
 
   const send = async () => {
     if (!canSend || getComposer(channelId).sending || getComposer(channelId).capturing) return;
     let submittedDraft = draft;
-    updateComposer(channelId, { sending: true });
+    const submittedFiles = new Set(files.map((file) => file.localId));
+    updateComposer(channelId, { sending: submittedFiles });
     try {
       let skill = currentSkill;
       const match = /^\/(\S+)(?:\s([\s\S]*))?$/.exec(text);
@@ -246,13 +270,14 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
       if (skill) {
         await api.invokeSkill(channelId, { skill_id: skill.skill_id,
           agent_id: selectedAgent ?? skill.default_agent_id ?? undefined, arguments: match?.[2] ?? "", ...metadata });
-      } else await api.sendMessage(channelId, { text, ...metadata });
-      const submittedFiles = new Set(files.map((f) => f.localId));
-      files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
-      setFiles((current) => current.filter((f) => !submittedFiles.has(f.localId)));
+      } else await api.sendMessage(channelId, { text, ...metadata,
+        ...(sendOnceTo ? { send_once_to: sendOnceTo.agent_id } : {}) });
+      if (submittedFiles.size) removeFiles(channelId, submittedFiles);
       if (artefacts.length) removeArtefacts(channelId, new Set(attachmentIds));
       // A draft object identifies the edit that was submitted, even across a remount.
-      if (getComposer(channelId).draft === submittedDraft) updateComposer(channelId, { draft: emptyDraft });
+      const latestDraft = getComposer(channelId).draft;
+      if (latestDraft === submittedDraft) updateComposer(channelId, { draft: emptyDraft });
+      else if (sendOnceTo && latestDraft.sendOnceTo === sendOnceTo) editDraft({ sendOnceTo: null });
       if (reply && latestReply.current.reply === reply && !latestReply.current.replyLoading) onClearReply();
     } catch (error) {
       reportError(error);
@@ -261,7 +286,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
         if (getComposer(channelId).draft === submittedDraft) setChoosingAgent(true);
       }
     } finally {
-      updateComposer(channelId, { sending: false });
+      updateComposer(channelId, { sending: null });
       area.current?.focus();
     }
   };
@@ -328,7 +353,40 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
     <div className={`composer${dragging ? " is-dragging" : ""}`}
       onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)} onDrop={onDrop}>
-      <label className="composer-destination fv-label" htmlFor={inputId} title={label}>{label}</label>
+      <div className="composer-heading">
+        <label className="composer-destination fv-label" htmlFor={inputId} title={label}>{label}</label>
+        {allowMentions && (!isCommand || sendOnceTo) && (eligibleMembers.length > 0 || sendOnceTo) ? (
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger asChild>
+              <button type="button" className="fv-btn fv-btn--ghost fv-btn--sm composer-recipient" disabled={disabled || !!sending}>
+                <span>Send once to{sendOnceTo ? ` @${recipient?.handle ?? sendOnceTo.handle}` : ""}</span>
+                <ChevronDown aria-hidden="true" />
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content className="fv-menu fv-glass composer-recipient-menu" side="top" align="end" sideOffset={6}>
+                <DropdownMenu.Label className="fv-menu-label fv-label">Send once to</DropdownMenu.Label>
+                <DropdownMenu.RadioGroup value={sendOnceTo?.agent_id ?? ""} onValueChange={(id) => {
+                  const agent = eligibleMembers.find((member) => member.agent_id === id);
+                  editDraft({ sendOnceTo: agent ? { agent_id: agent.agent_id, handle: agent.handle } : null });
+                }}>
+                  <DropdownMenu.RadioItem className="fv-menu-item" value="">
+                    <span className="composer-recipient-name">Use channel routing</span>
+                    <DropdownMenu.ItemIndicator><Check /></DropdownMenu.ItemIndicator>
+                  </DropdownMenu.RadioItem>
+                  {eligibleMembers.map((agent) => (
+                    <DropdownMenu.RadioItem key={agent.agent_id} className="fv-menu-item" value={agent.agent_id} disabled={isCommand}>
+                      <AgentAvatar agent={agent} /><span className="composer-recipient-name">@{agent.handle}</span>
+                      <DropdownMenu.ItemIndicator><Check /></DropdownMenu.ItemIndicator>
+                    </DropdownMenu.RadioItem>
+                  ))}
+                </DropdownMenu.RadioGroup>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        ) : null}
+      </div>
+      {recipientError ? <p className="fv-error-text composer-recipient-error" role="status">{recipientError}</p> : null}
       {reply || replyLoading ? (
         <div className="composer-reply" aria-busy={replyLoading}>
           {replyLoading ? <span className="fv-meta">Loading reply quote…</span> : reply ? <ReplyQuoteView quote={reply.quote} displayName={displayName} /> : null}
@@ -365,7 +423,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
           : "requires a compatible agent"}</span>
         <button className="fv-btn fv-btn--ghost fv-btn--sm" onClick={() => setChoosingAgent(true)}>Choose agent or backend</button>
         <button className="fv-icon-btn fv-icon-btn--sm" aria-label="Clear skill selection"
-          onClick={() => editDraft(emptyDraft)}><X /></button>
+          onClick={() => editDraft({ text: "", skill: null, agentId: null })}><X /></button>
       </div> : null}
       {currentSkill && skills.data && !skills.data.skills.some((skill) => skill.skill_id === currentSkill.skill_id)
         ? <p className="fv-error-text">This installation is no longer available. Select another skill from /list.</p> : null}
@@ -382,7 +440,8 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
               <span className="fv-meta">
                 {pending.error ? "failed" : pending.attachment ? bytes(pending.file.size) : <Loader2 size={12} className="spin" />}
               </span>
-              <button className="fv-icon-btn fv-icon-btn--sm" aria-label={`Remove ${pending.file.name}`} onClick={() => removeFile(pending)}>
+              <button className="fv-icon-btn fv-icon-btn--sm" aria-label={`Remove ${pending.file.name}`}
+                disabled={!!pending.attachment && sending?.has(pending.localId)} onClick={() => removeFile(pending.localId)}>
                 <X />
               </button>
             </span>
@@ -395,7 +454,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
                 <span className="fv-meta">Revision {source.revision}</span>
               </span>
               <span className="fv-meta">{bytes(size_bytes)}</span>
-              <button className="fv-icon-btn remove-artefact" aria-label={`Remove ${filename}`} disabled={sending}
+              <button className="fv-icon-btn remove-artefact" aria-label={`Remove ${filename}`} disabled={sending !== null}
                 onClick={() => {
                   if (getComposer(channelId).sending) return;
                   removeArtefacts(channelId, new Set([attachment_id]));

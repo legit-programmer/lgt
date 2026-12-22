@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addArtefactToDraft, Composer } from "./Composer";
 import type { ReplyDraft } from "./ReplyQuote";
+import type { Agent } from "../../api/types";
 
 const mocks = vi.hoisted(() => ({
   commands: vi.fn(), channelSkills: vi.fn(), sendMessage: vi.fn(),
@@ -17,6 +18,7 @@ beforeEach(() => {
   mocks.commands.mockResolvedValue([]);
   mocks.channelSkills.mockResolvedValue({ skills: [], errors: [], kind: "channel" });
   mocks.sendMessage.mockResolvedValue({});
+  mocks.deleteAttachment.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
 
@@ -33,18 +35,27 @@ function quote(seq: number, text: string): ReplyDraft {
       selected: true, truncated: false } };
 }
 
-function setup(allowMentions: boolean, initialReply: ReplyDraft | null = null) {
+const reviewer: Agent = {
+  agent_id: "reviewer-id", handle: "reviewer", name: "Reviewer", description: "Reviews drafts", harness: "custom",
+  model: "", system_prompt: "", allowed_tools: [], default_cwd: null, permission_mode: "",
+  created_at: "", updated_at: "", avatar: { style: "critters", seed: "reviewer" }, hue: 0,
+  extra_args: [], command: [], retired_at: null, dm_channel_id: null,
+};
+
+function setup(allowMentions: boolean, initialReply: ReplyDraft | null = null, initialMembers: Agent[] = []) {
   const channelId = `composer-test-${++conversation}`;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClearReply = vi.fn();
+  let members = initialMembers;
   const composer = (reply: ReplyDraft | null) => <QueryClientProvider client={client}>
-    <Composer channelId={channelId} label="Message" members={[]} allowMentions={allowMentions}
+    <Composer channelId={channelId} label="Message" members={members} allowMentions={allowMentions}
       reply={reply} replyLoading={false} displayName="You" onClearReply={onClearReply} />
   </QueryClientProvider>;
   let view = render(composer(initialReply));
   return {
     channelId, onClearReply,
     setReply: (reply: ReplyDraft) => view.rerender(composer(reply)),
+    setMembers: (agents: Agent[]) => { members = agents; view.rerender(composer(initialReply)); },
     remount: () => {
       view.unmount();
       view = render(composer(initialReply));
@@ -55,8 +66,55 @@ function setup(allowMentions: boolean, initialReply: ReplyDraft | null = null) {
 const textbox = () => screen.getByRole<HTMLTextAreaElement>("textbox");
 const send = () => screen.getByRole<HTMLButtonElement>("button", { name: "Send" });
 const type = (value: string) => fireEvent.change(textbox(), { target: { value, selectionStart: value.length } });
+const pasteFile = (name: string) => fireEvent.paste(textbox(), {
+  clipboardData: { files: [new File(["file"], name, { type: "text/plain" })] },
+});
+const recipientPicker = () => screen.getByRole("button", { name: /^Send once to/ });
+
+function chooseRecipient(label: string) {
+  fireEvent.keyDown(recipientPicker(), { key: "ArrowDown" });
+  fireEvent.click(screen.getByRole("menuitemradio", { name: label }));
+}
 
 describe("composer sends", () => {
+  it("keeps the one-time recipient with a failed draft, then clears it from newer text after retry", async () => {
+    const { channelId, remount } = setup(true, null, [reviewer]);
+    const failed = new Error("Could not send");
+    const retry = deferred();
+    mocks.sendMessage.mockRejectedValueOnce(failed).mockReturnValueOnce(retry.promise);
+    type("Review this draft");
+    chooseRecipient("@reviewer");
+    await act(async () => { fireEvent.click(send()); });
+
+    remount();
+    expect(mocks.reportError).toHaveBeenCalledWith(failed);
+    expect(recipientPicker().textContent).toBe("Send once to @reviewer");
+    expect(textbox().value).toBe("Review this draft");
+    fireEvent.click(send());
+    type("Continue the original work");
+    await act(async () => retry.resolve());
+    expect(recipientPicker().textContent).toBe("Send once to");
+    expect(textbox().value).toBe("Continue the original work");
+    await act(async () => { fireEvent.click(send()); });
+    const routed = { text: "Review this draft", attachments: [], send_once_to: "reviewer-id" };
+    expect(mocks.sendMessage.mock.calls).toEqual([[channelId, routed], [channelId, routed],
+      [channelId, { text: "Continue the original work", attachments: [] }]]);
+  });
+
+  it("requires a new choice when a recipient becomes unavailable and keeps the draft", async () => {
+    const { channelId, setMembers } = setup(true, null, [reviewer]);
+    type("Review this draft");
+    chooseRecipient("@reviewer");
+    setMembers([{ ...reviewer, retired_at: "2026-12-22" }]);
+    expect(recipientPicker().textContent).toBe("Send once to @reviewer");
+    expect(screen.getByRole("status").textContent).toContain("no longer available");
+    expect(send().disabled).toBe(true);
+    chooseRecipient("Use channel routing");
+    expect(textbox().value).toBe("Review this draft");
+    await act(async () => { fireEvent.click(send()); });
+    expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith(channelId, { text: "Review this draft", attachments: [] });
+  });
+
   it("keeps a captured artefact and the chosen recipient in the channel draft until Send", async () => {
     const { channelId, remount } = setup(true);
     const source = { path: "plans/plan.md", revision: "displayed-version" };
@@ -69,7 +127,6 @@ describe("composer sends", () => {
     expect(screen.getByText("Revision displayed-version")).toBeTruthy();
     expect(mocks.sendMessage).not.toHaveBeenCalled();
 
-    mocks.deleteAttachment.mockResolvedValue(undefined);
     fireEvent.click(screen.getByRole("button", { name: "Remove plan.md" }));
     expect(mocks.deleteAttachment).toHaveBeenCalledWith("snapshot");
     expect(textbox().value).toBe("@beta Please read this plan");
@@ -146,26 +203,31 @@ describe("composer sends", () => {
     expect(mocks.sendMessage).toHaveBeenCalledOnce();
   });
 
-  it("preserves a new upload while removing the submitted attachment", async () => {
+  it("keeps a newer upload across remounts while clearing the submitted attachment and recipient", async () => {
     const first = deferred();
     const upload = deferred<{ attachment_id: string }>();
     mocks.sendMessage.mockReturnValueOnce(first.promise);
     mocks.uploadAttachment.mockResolvedValueOnce({ attachment_id: "old-file" }).mockReturnValueOnce(upload.promise);
-    const { channelId } = setup(true);
-    const paste = (name: string) => fireEvent.paste(textbox(), {
-      clipboardData: { files: [new File(["file"], name, { type: "text/plain" })] },
-    });
+    const { channelId, remount } = setup(true, null, [reviewer]);
 
     type("Message with an attachment");
-    paste("old.txt");
+    chooseRecipient("@reviewer");
+    pasteFile("old.txt");
     await waitFor(() => expect(send().disabled).toBe(false));
+    remount();
+    expect(screen.getByText("old.txt")).toBeTruthy();
+    expect(recipientPicker().textContent).toBe("Send once to @reviewer");
     fireEvent.click(send());
-    paste("new.txt");
+    pasteFile("new.txt");
+    remount();
+    fireEvent.keyDown(textbox(), { key: "Enter" });
+    expect(mocks.sendMessage).toHaveBeenCalledOnce();
     await act(async () => first.resolve());
     expect(mocks.sendMessage).toHaveBeenLastCalledWith(channelId, {
-      text: "Message with an attachment", attachments: ["old-file"],
+      text: "Message with an attachment", attachments: ["old-file"], send_once_to: "reviewer-id",
     });
     expect(textbox().value).toBe("");
+    expect(recipientPicker().textContent).toBe("Send once to");
     expect(screen.queryByText("old.txt")).toBeNull();
     expect(screen.getByText("new.txt")).toBeTruthy();
     expect(send().disabled).toBe(true);
@@ -175,6 +237,25 @@ describe("composer sends", () => {
     expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
     expect(mocks.sendMessage).toHaveBeenLastCalledWith(channelId, { text: "", attachments: ["new-file"] });
     expect(screen.queryByText("new.txt")).toBeNull();
+    expect(mocks.deleteAttachment).not.toHaveBeenCalled();
+  });
+
+  it("deletes a discarded upload that finishes after a remount", async () => {
+    const upload = deferred<{ attachment_id: string }>();
+    mocks.uploadAttachment.mockReturnValueOnce(upload.promise);
+    const { remount } = setup(false);
+
+    type("Message without the discarded file");
+    pasteFile("discard.txt");
+    remount();
+    expect(send().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Remove discard.txt" }));
+    expect(send().disabled).toBe(false);
+    expect(mocks.deleteAttachment).not.toHaveBeenCalled();
+
+    await act(async () => upload.resolve({ attachment_id: "discarded" }));
+    expect(mocks.deleteAttachment).toHaveBeenCalledExactlyOnceWith("discarded");
+    expect(screen.queryByText("discard.txt")).toBeNull();
   });
 
   it("retains a newer draft when the send fails and dispatches it on the next send", async () => {

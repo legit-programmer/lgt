@@ -3,7 +3,7 @@ id: 20261008-event-store
 title: Event store
 tags: [backend, storage]
 created: 2026-10-08
-updated: 2026-12-14
+updated: 2026-12-22
 related: [20261008-glossary, 20261008-dispatch-and-queue, 20261008-live-state, 20261008-attachments, 20261008-mutable-channel-cwd, 20261025-focus-mode, 20261208-message-steering]
 summary: The SQLite schema, the append-only event log and its event kinds, triggers that enforce invariants, migrations, FTS search, and the summary and usage queries.
 ---
@@ -70,7 +70,9 @@ The original `channels_cwd_immutable` trigger is dropped; see [mutable channel c
 
 ## Migrations
 
-`Store._migrate` adds missing columns with `ALTER TABLE`, normalizes old run errors and durations, assigns hues and avatars to agents that lack them, and builds `search_fts` once. There is no migration version table: every migration step checks whether its change already exists before applying it.
+`Store._migrate` adds missing columns with `ALTER TABLE`, normalizes old run errors and durations, assigns hues and avatars to agents that lack them, and builds `search_fts` when needed. Database version 2 rebuilds existing search indexes once from the immutable log.
+
+Search indexes the latest text of each visible message. The latest edit that explicitly sets `deleted` controls visibility, and `deleted: false` restores the message with its latest text. Sidebar previews use the same index.
 
 Ownership columns migrate additively. Existing channels start without an assigned primary and allow handoffs; their first eligible selection/assignment establishes ownership without editing old events. Legacy runs and deliveries with null task attribution fall back to their recipient as owner. New writes update the projection and append the ownership event in the same mailbox transaction.
 

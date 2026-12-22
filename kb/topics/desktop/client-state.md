@@ -3,7 +3,7 @@ id: 20261008-client-state
 title: Client state and socket
 tags: [desktop, api]
 created: 2026-10-08
-updated: 2026-12-20
+updated: 2026-12-22
 related: [20261008-websocket-protocol, 20261008-timeline-model, 20261008-http-actions-ws-state, 20261008-desktop-architecture]
 summary: The Zustand workspace store (what it holds, how frames are applied, timeline paging), the socket's reconnect and resync logic, and the UI store with hash routing.
 ---
@@ -35,6 +35,8 @@ A `cursor` frame acknowledges the initial head and refreshes any timeline loaded
 
 Each `queue` frame replaces that channel’s pending list, including an empty list. Reconnect snapshots cover every subscribed channel, so stale queued badges and Steer/Cancel actions clear even if the live queue update was missed.
 
+The channel composer's **Send once to** picker uses the current member roster and keeps the choice in the per-channel draft. HTTP success consumes the submitted choice, even if the user has already started typing another message. A failed send keeps the choice and contents for retry. If the selected member disappears from the roster, the composer asks for another member or a return to channel routing. Busy members can be selected and use the normal queue.
+
 `applyFrame` is the single reducer for socket frames, and `store/workspace.test.ts` tests it. A `resync` frame reloads summaries and force-reloads every open timeline.
 
 ## Socket (`desktop/src/store/socket.ts`)
@@ -52,6 +54,12 @@ Each `queue` frame replaces that channel’s pending list, including an empty li
 - The detail panel tab, the run filter and the selected run; the palette and new-channel dialog flags.
 - The theme (`lgt.theme`) and sidebar visibility (`lgt.sidebar`), both stored in `localStorage`. They are per-window display preferences, not workspace state.
 - View history (`history`, `historyIndex`, `back()`, `forward()`) for the top bar's arrows and Alt+←/→. Automatic redirects pass `{ replace: true }`, so Back never lands on an empty view.
+
+## Composer drafts (`desktop/src/features/channel/Composer.tsx`)
+
+Ordinary uploads and their previews live with the in-memory draft for each channel or DM. Uploads can finish while another conversation is open. Returning restores the file chips and any upload error. A successful send clears the submitted files and releases their previews. A failed send keeps the draft for retry. Removing a pending file discards the server attachment if the upload finishes afterward.
+
+On phones, switching through the conversation drawer restores the same draft and file controls in the existing composer layout.
 
 ## Related
 
