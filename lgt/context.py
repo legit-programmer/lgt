@@ -24,8 +24,10 @@ def render_tool_summary(counts: dict[str, int]) -> str:
 
 
 def steered_seqs(events: list[Event], agent_id: str) -> dict[int, int]:
-    """Messages steered into the agent's runs: message seq -> steering event seq."""
-    return {event.payload["target_seq"]: event.seq for event in events
+    """Map steered message seqs to the edit cutoffs captured in their prompts."""
+    # Older receipts only recorded the acknowledgement sequence.
+    return {event.payload["target_seq"]: event.payload.get("edits_through_seq", event.seq)
+            for event in events
             if event.kind == "delivery_steered" and event.payload.get("agent_id") == agent_id}
 
 
@@ -107,12 +109,14 @@ def render_delta(
     return f'<channel name="{name}" new_since="{from_seq - 1}">\n' + "\n".join(lines) + "\n</channel>"
 
 
-def render_steer(store: Store, channel_id: str, seq: int) -> str:
+def render_steer(
+    store: Store, channel_id: str, seq: int, *, edits_through_seq: int | None = None,
+) -> str:
     """Input for a message steered into a running turn, with edits made while it was queued."""
     channel = store.get_channel(channel_id)
     message = store.get_event(channel_id, seq)
     edit: dict = {}
-    for event in store.events(channel_id, from_seq=seq + 1):
+    for event in store.events(channel_id, from_seq=seq + 1, to_seq=edits_through_seq):
         if event.kind == "message_edit" and event.payload["target_seq"] == seq:
             edit.update(event.payload)
     handles = {agent.agent_id: agent.handle for agent in store.list_agents()}
@@ -188,7 +192,7 @@ def resolve_session(
             last_used = datetime.fromisoformat(session.last_used_at)
             valid = (datetime.now(timezone.utc) - last_used).total_seconds() <= ttl_seconds
         if valid:
-            # The session also saw messages steered into it, as of the steering.
+            # A steered prompt only saw edits through its captured cutoff.
             steered = steered_seqs(events, agent.agent_id)
             valid = not any(
                 event.seq > session.last_seen_seq
