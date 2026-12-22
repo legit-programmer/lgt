@@ -3,7 +3,7 @@ id: 20261012-mobile-client
 title: Mobile client (Android and iOS)
 tags: [desktop, ui, security]
 created: 2026-10-12
-updated: 2026-12-20
+updated: 2026-12-22
 related: [20261012-device-pairing, 20261008-desktop-architecture, 20261008-origins-and-media, 20261008-design-system, 20261008-client-state, 20261220-releases]
 summary: How the same Tauri app builds for Android and iOS as a paired-only client - compiled-out daemon, pairing boot, QR scanning, phone layout, back button, and mobile file saving.
 ---
@@ -30,6 +30,7 @@ A phone never hosts a workspace. The mobile build is the desktop UI talking to a
 - **Android back.** `useAndroidBackButton` in `App.tsx` closes the innermost layer: an active scan, an open Radix dialog or menu (by dispatching Escape), the phone drawer or panel. Then it walks view history, and exits from the first view.
 - **Layout.** At 760px or less (`app.css`, "Phone layout"), the sidebar is a drawer over a scrim, the detail panel is a full-width sheet, and the panes lose their margins. The sidebar button stays available above the scrim. While the drawer is open, it and the sidebar button receive focus. Switching between the drawer and details closes the previous overlay. `App.tsx` closes both on every navigation without changing the stored sidebar preference (`ui.setSidebarOpen`). The top bar hides descriptive chips. `.app-shell` uses `100dvh` and safe-area padding (`viewport-fit=cover`). Inputs, text areas and selects are 16px to stop iOS focus zoom, and hover-revealed buttons are always visible on touch screens. The agent form's paired fields, the CLI cards (agent form and Settings → Checkpoints) and the onboarding templates stack into one column; onboarding CLI rows put the path under the name. Settings sections wrap instead of scrolling sideways, so Connection stays reachable. `.app-shell` uses `overflow: clip`, because the in-flow artefacts sheet slides in from off-screen and mobile browsers otherwise widen the layout viewport and leave the app zoomed out. Keyboard hints (`.fv-kbd`) are hidden on coarse-pointer screens.
 - **Shared fixes.** Markdown tables in messages scroll sideways instead of breaking words mid-letter, and the composer's slash and mention menu has a solid fill: the composer's own backdrop filter left its blur with nothing to blur, so the timeline showed through.
+- **One-time recipient.** The regular-channel composer shows the selected **Send once to** recipient above the text area. At phone width the Radix menu opens from the composer with 44px touch targets. It fits the available viewport and follows the existing Escape and Android back handling for menus.
 - **Paths.** `lib/folder.ts` asks for host paths with `components/PathPrompt.tsx`, an app dialog, instead of `window.prompt`, which mobile webviews don't reliably support. Remote desktops and browsers use it too.
 - **Saving attachments.** Mobile webviews ignore `<a download>`. `lib/media.ts` saves through the system picker on Android (`dialog.save` and `fs.writeFile`). On iOS it writes to the app's Documents folder, shown in Files under Lgt, with numbered names for repeats and an info toast. On iOS the plugin's save dialog only exports an empty placeholder.
 

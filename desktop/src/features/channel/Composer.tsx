@@ -1,5 +1,6 @@
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ArrowUp, AtSign, Ban, Check, FileText, Loader2, Paperclip, Slash, X } from "lucide-react";
+import { ArrowRight, ArrowUp, AtSign, Ban, Check, ChevronDown, FileText, Loader2, Paperclip, Slash, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { create } from "zustand";
 import { api } from "../../api/client";
@@ -46,6 +47,7 @@ interface Draft {
   text: string;
   skill: SkillEntry | null;
   agentId: string | null;
+  sendOnceTo: Pick<Agent, "agent_id" | "handle"> | null;
 }
 
 interface ComposerState {
@@ -56,7 +58,7 @@ interface ComposerState {
 }
 
 // Keep the persisted draft and send state together across conversation switches.
-const emptyDraft: Draft = { text: "", skill: null, agentId: null };
+const emptyDraft: Draft = { text: "", skill: null, agentId: null, sendOnceTo: null };
 const emptyComposer: ComposerState = { draft: emptyDraft, sending: false, capturing: false, artefacts: [] };
 const useComposers = create(() => new Map<string, ComposerState>());
 const getComposer = (channelId: string) => useComposers.getState().get(channelId) ?? emptyComposer;
@@ -95,7 +97,7 @@ let localIds = 0;
 
 export function Composer({ channelId, label, members, allowMentions, disabled, reply, replyLoading, displayName, onClearReply, skillRevision }: ComposerProps) {
   const { draft, sending, capturing, artefacts } = useComposers((composers) => composers.get(channelId) ?? emptyComposer);
-  const { text, skill: selectedSkill, agentId: selectedAgent } = draft;
+  const { text, skill: selectedSkill, agentId: selectedAgent, sendOnceTo } = draft;
   const [files, setFiles] = useState<Pending[]>([]);
   const [caret, setCaret] = useState(0);
   const [highlight, setHighlight] = useState(0);
@@ -219,8 +221,13 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
   const skillBlocked = currentSkill && (skills.isLoading || skills.isError ||
     !skills.data?.skills.some((skill) => skill.skill_id === currentSkill.skill_id) ||
     !executor || !currentSkill.eligible_agent_ids.includes(executor));
+  const eligibleMembers = members.filter((agent) => !agent.retired_at);
+  const recipient = eligibleMembers.find((agent) => agent.agent_id === sendOnceTo?.agent_id);
+  const isCommand = !!currentSkill || text.trimStart().startsWith("/");
+  const recipientError = sendOnceTo && (!recipient ? "This recipient is no longer available. Choose another member or use channel routing."
+    : isCommand ? "Clear the one-time recipient to send a command." : null);
   const canSend = !disabled && !sending && !capturing && !uploading && !replyLoading && !skillBlocked
-    && (text.trim().length > 0 || attachmentIds.length > 0);
+    && !recipientError && (text.trim().length > 0 || attachmentIds.length > 0);
 
   const send = async () => {
     if (!canSend || getComposer(channelId).sending || getComposer(channelId).capturing) return;
@@ -246,13 +253,16 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
       if (skill) {
         await api.invokeSkill(channelId, { skill_id: skill.skill_id,
           agent_id: selectedAgent ?? skill.default_agent_id ?? undefined, arguments: match?.[2] ?? "", ...metadata });
-      } else await api.sendMessage(channelId, { text, ...metadata });
+      } else await api.sendMessage(channelId, { text, ...metadata,
+        ...(sendOnceTo ? { send_once_to: sendOnceTo.agent_id } : {}) });
       const submittedFiles = new Set(files.map((f) => f.localId));
       files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
       setFiles((current) => current.filter((f) => !submittedFiles.has(f.localId)));
       if (artefacts.length) removeArtefacts(channelId, new Set(attachmentIds));
       // A draft object identifies the edit that was submitted, even across a remount.
-      if (getComposer(channelId).draft === submittedDraft) updateComposer(channelId, { draft: emptyDraft });
+      const latestDraft = getComposer(channelId).draft;
+      if (latestDraft === submittedDraft) updateComposer(channelId, { draft: emptyDraft });
+      else if (sendOnceTo && latestDraft.sendOnceTo === sendOnceTo) editDraft({ sendOnceTo: null });
       if (reply && latestReply.current.reply === reply && !latestReply.current.replyLoading) onClearReply();
     } catch (error) {
       reportError(error);
@@ -328,7 +338,40 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
     <div className={`composer${dragging ? " is-dragging" : ""}`}
       onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)} onDrop={onDrop}>
-      <label className="composer-destination fv-label" htmlFor={inputId} title={label}>{label}</label>
+      <div className="composer-heading">
+        <label className="composer-destination fv-label" htmlFor={inputId} title={label}>{label}</label>
+        {allowMentions && (!isCommand || sendOnceTo) && (eligibleMembers.length > 0 || sendOnceTo) ? (
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger asChild>
+              <button type="button" className="fv-btn fv-btn--ghost fv-btn--sm composer-recipient" disabled={disabled || !!sending}>
+                <span>Send once to{sendOnceTo ? ` @${recipient?.handle ?? sendOnceTo.handle}` : ""}</span>
+                <ChevronDown aria-hidden="true" />
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content className="fv-menu fv-glass composer-recipient-menu" side="top" align="end" sideOffset={6}>
+                <DropdownMenu.Label className="fv-menu-label fv-label">Send once to</DropdownMenu.Label>
+                <DropdownMenu.RadioGroup value={sendOnceTo?.agent_id ?? ""} onValueChange={(id) => {
+                  const agent = eligibleMembers.find((member) => member.agent_id === id);
+                  editDraft({ sendOnceTo: agent ? { agent_id: agent.agent_id, handle: agent.handle } : null });
+                }}>
+                  <DropdownMenu.RadioItem className="fv-menu-item" value="">
+                    <span className="composer-recipient-name">Use channel routing</span>
+                    <DropdownMenu.ItemIndicator><Check /></DropdownMenu.ItemIndicator>
+                  </DropdownMenu.RadioItem>
+                  {eligibleMembers.map((agent) => (
+                    <DropdownMenu.RadioItem key={agent.agent_id} className="fv-menu-item" value={agent.agent_id} disabled={isCommand}>
+                      <AgentAvatar agent={agent} /><span className="composer-recipient-name">@{agent.handle}</span>
+                      <DropdownMenu.ItemIndicator><Check /></DropdownMenu.ItemIndicator>
+                    </DropdownMenu.RadioItem>
+                  ))}
+                </DropdownMenu.RadioGroup>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        ) : null}
+      </div>
+      {recipientError ? <p className="fv-error-text composer-recipient-error" role="status">{recipientError}</p> : null}
       {reply || replyLoading ? (
         <div className="composer-reply" aria-busy={replyLoading}>
           {replyLoading ? <span className="fv-meta">Loading reply quote…</span> : reply ? <ReplyQuoteView quote={reply.quote} displayName={displayName} /> : null}
@@ -365,7 +408,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
           : "requires a compatible agent"}</span>
         <button className="fv-btn fv-btn--ghost fv-btn--sm" onClick={() => setChoosingAgent(true)}>Choose agent or backend</button>
         <button className="fv-icon-btn fv-icon-btn--sm" aria-label="Clear skill selection"
-          onClick={() => editDraft(emptyDraft)}><X /></button>
+          onClick={() => editDraft({ text: "", skill: null, agentId: null })}><X /></button>
       </div> : null}
       {currentSkill && skills.data && !skills.data.skills.some((skill) => skill.skill_id === currentSkill.skill_id)
         ? <p className="fv-error-text">This installation is no longer available. Select another skill from /list.</p> : null}

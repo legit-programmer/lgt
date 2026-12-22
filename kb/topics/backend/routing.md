@@ -3,7 +3,7 @@ id: 20261008-routing
 title: Routing
 tags: [backend, routing]
 created: 2026-10-08
-updated: 2026-12-21
+updated: 2026-12-22
 related: [20261008-dispatch-and-queue, 20261008-process-hosting, 20261008-websocket-protocol, 20261012-message-replies, 20261013-skill-invocation]
 summary: Shared channel ownership, required primary selection, inline handoff/delegation mentions, and completion-only dispatch.
 ---
@@ -24,6 +24,7 @@ summary: Shared channel ownership, required primary selection, inline handoff/de
 - `channels.primary_agent_id`, `ownership_version`, and `allow_handoff` persist one shared owner for every participant. Completing a task leaves it in place.
 - Explicit user selection updates ownership; multiple mentions remember the last recipient. Mentions always dispatch directly.
 - Ordinary mentions in human and agent messages try the exact handle first, then retry an unmatched token without one trailing colon or period.
+- **Send once to** sends one message to a selected current, non-retired channel member. The mailbox validates the recipient and persists a delivery to that agent, including while busy. The one-time choice overrides mentions and automatic reply routing. It preserves the channel primary and ownership version. Unmentioned follow-ups still go to the primary after reconnect.
 - Replying to an agent automatically selects its author unless explicit recipients/known mentions in the actual reply override it. Quoted text never supplies mentions; unavailable source agents reject the send. See [Message replies](message-replies.md) for snapshots and selected text.
 - Unmentioned messages dispatch directly to a valid primary, writing `method: "primary"` without an LLM router call. Busy-primary follow-ups queue normally.
 - New channels require at least one agent and an explicit primary from those members. `PATCH /channels/{id}` accepts `primary_agent_id` for later selections.
@@ -48,7 +49,7 @@ Ordinary agent mentions and explicit delegation dispatch while preserving owners
 
 ## `routing_decision` payload
 
-Direct dispatch records `method` and `reason_code` as `mention`, `primary`, or `skill`, with `for_seqs`, recipient `agents`, and a human-readable `reason`. Historical router events remain readable in the append-only log. No model router, random fallback, or generated starter suggestions remain.
+Direct dispatch records `method` and `reason_code` as `mention`, `primary`, `skill`, or `send_once`, with `for_seqs`, recipient `agents`, and a human-readable `reason`. A one-time message records its recipient ID as `send_once_to`. Historical router events remain readable in the append-only log. No model router, random fallback, or generated starter suggestions remain.
 
 ## Related
 

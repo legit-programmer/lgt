@@ -384,14 +384,15 @@ export function RoutingNotice({ event, ctx }: { event: WorkspaceEvent<RoutingPay
   const payload = event.payload;
   const targets = payload.agents.map((id) => ctx.agents[id]).filter((agent): agent is Agent => !!agent);
   const historicSuggestions = (payload.suggested_agents ?? []).map((id) => ctx.agents[id]).filter((agent): agent is Agent => !!agent);
-  const reason = payload.reason ? `reason: ${payload.reason}` : null;
+  const once = payload.method === "send_once";
+  const reason = payload.reason && !once ? `reason: ${payload.reason}` : null;
   const error = payload.error ? `error: ${payload.error}` : null;
   return (
     <div className={`fv-notice${targets.length ? "" : " fv-notice--failed"}`}>
       {targets.length ? <ArrowRight /> : <Ban />}
       {targets.length ? (
         <>
-          <span>{payload.method === "router" ? "Previously routed to" : "Delivered to"}</span>
+          <span>{once ? "Sent once to" : payload.method === "router" ? "Previously routed to" : "Delivered to"}</span>
           {targets.map((agent) => <AgentChip key={agent.agent_id} agent={agent} />)}
         </>
       ) : <span className="notice-text">No agent received this message</span>}

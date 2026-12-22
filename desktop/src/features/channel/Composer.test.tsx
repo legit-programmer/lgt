@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addArtefactToDraft, Composer } from "./Composer";
 import type { ReplyDraft } from "./ReplyQuote";
+import type { Agent } from "../../api/types";
 
 const mocks = vi.hoisted(() => ({
   commands: vi.fn(), channelSkills: vi.fn(), sendMessage: vi.fn(),
@@ -33,18 +34,27 @@ function quote(seq: number, text: string): ReplyDraft {
       selected: true, truncated: false } };
 }
 
-function setup(allowMentions: boolean, initialReply: ReplyDraft | null = null) {
+const reviewer: Agent = {
+  agent_id: "reviewer-id", handle: "reviewer", name: "Reviewer", description: "Reviews drafts", harness: "custom",
+  model: "", system_prompt: "", allowed_tools: [], default_cwd: null, permission_mode: "",
+  created_at: "", updated_at: "", avatar: { style: "critters", seed: "reviewer" }, hue: 0,
+  extra_args: [], command: [], retired_at: null, dm_channel_id: null,
+};
+
+function setup(allowMentions: boolean, initialReply: ReplyDraft | null = null, initialMembers: Agent[] = []) {
   const channelId = `composer-test-${++conversation}`;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClearReply = vi.fn();
+  let members = initialMembers;
   const composer = (reply: ReplyDraft | null) => <QueryClientProvider client={client}>
-    <Composer channelId={channelId} label="Message" members={[]} allowMentions={allowMentions}
+    <Composer channelId={channelId} label="Message" members={members} allowMentions={allowMentions}
       reply={reply} replyLoading={false} displayName="You" onClearReply={onClearReply} />
   </QueryClientProvider>;
   let view = render(composer(initialReply));
   return {
     channelId, onClearReply,
     setReply: (reply: ReplyDraft) => view.rerender(composer(reply)),
+    setMembers: (agents: Agent[]) => { members = agents; view.rerender(composer(initialReply)); },
     remount: () => {
       view.unmount();
       view = render(composer(initialReply));
@@ -55,8 +65,52 @@ function setup(allowMentions: boolean, initialReply: ReplyDraft | null = null) {
 const textbox = () => screen.getByRole<HTMLTextAreaElement>("textbox");
 const send = () => screen.getByRole<HTMLButtonElement>("button", { name: "Send" });
 const type = (value: string) => fireEvent.change(textbox(), { target: { value, selectionStart: value.length } });
+const recipientPicker = () => screen.getByRole("button", { name: /^Send once to/ });
+
+function chooseRecipient(label: string) {
+  fireEvent.keyDown(recipientPicker(), { key: "ArrowDown" });
+  fireEvent.click(screen.getByRole("menuitemradio", { name: label }));
+}
 
 describe("composer sends", () => {
+  it("keeps the one-time recipient with a failed draft, then clears it from newer text after retry", async () => {
+    const { channelId, remount } = setup(true, null, [reviewer]);
+    const failed = new Error("Could not send");
+    const retry = deferred();
+    mocks.sendMessage.mockRejectedValueOnce(failed).mockReturnValueOnce(retry.promise);
+    type("Review this draft");
+    chooseRecipient("@reviewer");
+    await act(async () => { fireEvent.click(send()); });
+
+    remount();
+    expect(mocks.reportError).toHaveBeenCalledWith(failed);
+    expect(recipientPicker().textContent).toBe("Send once to @reviewer");
+    expect(textbox().value).toBe("Review this draft");
+    fireEvent.click(send());
+    type("Continue the original work");
+    await act(async () => retry.resolve());
+    expect(recipientPicker().textContent).toBe("Send once to");
+    expect(textbox().value).toBe("Continue the original work");
+    await act(async () => { fireEvent.click(send()); });
+    const routed = { text: "Review this draft", attachments: [], send_once_to: "reviewer-id" };
+    expect(mocks.sendMessage.mock.calls).toEqual([[channelId, routed], [channelId, routed],
+      [channelId, { text: "Continue the original work", attachments: [] }]]);
+  });
+
+  it("requires a new choice when a recipient becomes unavailable and keeps the draft", async () => {
+    const { channelId, setMembers } = setup(true, null, [reviewer]);
+    type("Review this draft");
+    chooseRecipient("@reviewer");
+    setMembers([{ ...reviewer, retired_at: "2026-12-22" }]);
+    expect(recipientPicker().textContent).toBe("Send once to @reviewer");
+    expect(screen.getByRole("status").textContent).toContain("no longer available");
+    expect(send().disabled).toBe(true);
+    chooseRecipient("Use channel routing");
+    expect(textbox().value).toBe("Review this draft");
+    await act(async () => { fireEvent.click(send()); });
+    expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith(channelId, { text: "Review this draft", attachments: [] });
+  });
+
   it("keeps a captured artefact and the chosen recipient in the channel draft until Send", async () => {
     const { channelId, remount } = setup(true);
     const source = { path: "plans/plan.md", revision: "displayed-version" };

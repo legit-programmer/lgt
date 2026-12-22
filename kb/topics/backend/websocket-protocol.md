@@ -3,7 +3,7 @@ id: 20261008-websocket-protocol
 title: WebSocket protocol
 tags: [backend, api]
 created: 2026-10-08
-updated: 2026-12-14
+updated: 2026-12-22
 related: [20261008-live-state, 20261008-client-state, 20261008-gateway-http, 20261008-open-gaps, 20261010-desktop-daemon, 20261012-device-pairing]
 summary: The /ws cursor handshake, replay and snapshot order, every server frame type, client commands, and overflow/resync behavior of the event bus.
 ---
@@ -43,7 +43,7 @@ Device sockets register an `asyncio.Event` with `device_auth.DeviceAuth`. Revoca
 
 These are optional; the desktop app uses HTTP for actions instead.
 
-`send_message`, `edit_message`, `cancel_run`, `new_context` and `cancel_delivery`, each with a `type` field. Errors come back as `error` frames with no correlation id.
+`send_message`, `edit_message`, `cancel_run`, `new_context` and `cancel_delivery`, each with a `type` field. `send_message` accepts the HTTP message fields, including the optional `send_once_to` recipient ID for a regular channel. Errors come back as `error` frames with no correlation id.
 
 ## Overflow
 

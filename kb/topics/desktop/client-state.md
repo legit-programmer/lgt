@@ -3,7 +3,7 @@ id: 20261008-client-state
 title: Client state and socket
 tags: [desktop, api]
 created: 2026-10-08
-updated: 2026-12-20
+updated: 2026-12-22
 related: [20261008-websocket-protocol, 20261008-timeline-model, 20261008-http-actions-ws-state, 20261008-desktop-architecture]
 summary: The Zustand workspace store (what it holds, how frames are applied, timeline paging), the socket's reconnect and resync logic, and the UI store with hash routing.
 ---
@@ -34,6 +34,8 @@ If an older-page request fails, `loadOlder` clears loading on the current timeli
 A `cursor` frame acknowledges the initial head and refreshes any timeline loaded before subscription, closing the startup gap. Replay-overflow `resync` frames also advance the cursor.
 
 Each `queue` frame replaces that channel’s pending list, including an empty list. Reconnect snapshots cover every subscribed channel, so stale queued badges and Steer/Cancel actions clear even if the live queue update was missed.
+
+The channel composer's **Send once to** picker uses the current member roster and keeps the choice in the per-channel draft. HTTP success consumes the submitted choice, even if the user has already started typing another message. A failed send keeps the choice and contents for retry. If the selected member disappears from the roster, the composer asks for another member or a return to channel routing. Busy members can be selected and use the normal queue.
 
 `applyFrame` is the single reducer for socket frames, and `store/workspace.test.ts` tests it. A `resync` frame reloads summaries and force-reloads every open timeline.
 

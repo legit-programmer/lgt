@@ -189,6 +189,8 @@ Absent requirements remain unknown; an empty array explicitly declares none. Cla
 
 Text mentions match a channel member's exact handle first. If an unmatched token ends in a colon or period, the backend tries the handle without that final character. Explicit `mentions` entries require an exact member ID or handle.
 
+For **Send once to** in a regular channel, pass `send_once_to` with one current, non-retired member's agent ID. The selected agent is the sole recipient, including when busy. This overrides inline mentions, the `mentions` field and automatic reply-author routing for that message. The text and any valid reply snapshot and attachments are retained. An invalid target or use in a DM or with a slash command returns `400 invalid_request` before appending the message or binding attachments.
+
 Replies also accept `reply_to_seq` (a positive message sequence in this channel) and optional `reply_selection` (nonempty text selected from the rendered message). Omit `reply_selection` to quote the whole message. The desktop restricts selections to one message's text body; rendered Markdown selections are provided by the client as user input. The backend validates the source, applies current edits, rejects deleted messages, and snapshots text only, excluding tool events, attachments and nested reply metadata. The quote is capped at 4,000 Unicode characters including the final `\ntruncated..` marker when shortened. This is a character budget, roughly 1,000 tokens for English; other languages and code can use more tokens.
 
 `POST /channels/{channel_id}/reply-preview` accepts `{"reply_to_seq": 12, "reply_selection": "optional excerpt"}` and returns the same quote shape that send stores in `payload.reply`: `{"seq": 12, "author_id": "...", "author_kind": "agent", "author_handle": "builder", "text": "...", "truncated": false, "selected": true}`. `payload.text` remains the actual reply. Sending resolves the source again inside the channel mailbox. Later edits/deletions do not rewrite a sent quote. Quotes appear as labeled reference context in cold and resumed prompts, including after resets/checkpoints, and in channel `assigned_messages`.
@@ -225,7 +227,7 @@ Codex runs through `lgt/sdk_host.py`, which refuses app-server lines over `ndjso
 
 Focus-off runs append one `tool_summary` at termination when tools were used: `{"author_handle":"coder","tools":{"bash":1,"read":2},"total":3}`. It has the run ID and agent author. It contains names/counts only, with no arguments, outputs, or expandable tool records. Context rendering uses the same condensed tool line as Focus-on history.
 
-Mention routing writes `method: "mention"`, `reason_code: "mention"`, and `reason: "explicit mentions"`. Direct primary delivery uses `method: "primary"` and `reason_code: "primary"`. Explicit skill invocation uses `method` and `reason_code: "skill"`, preserving primary ownership. New decisions use only `mention`, `primary`, or `skill`. Historical router decisions remain in the append-only log.
+Mention routing writes `method: "mention"`, `reason_code: "mention"`, and `reason: "explicit mentions"`. Direct primary delivery uses `method: "primary"` and `reason_code: "primary"`. Explicit skill invocation uses `method` and `reason_code: "skill"`, preserving primary ownership. A one-time send records the recipient in `payload.send_once_to` and uses `method` and `reason_code: "send_once"`. It leaves the primary and its ownership version in place. Historical router decisions remain in the append-only log.
 
 Context reports `mode`, `start_seq`, `messages_in_context`, `context_tokens`, `model_context_window`, and `checkpoint_seq`. Usage and window fields are null when the harness has not reported them for the current context. A reset invalidates the previous context usage. Multi-agent channels require `agent_id` on this endpoint.
 
@@ -296,6 +298,7 @@ Client commands use a `type` field:
 ```json
 {"type": "send_message", "channel_id": "...", "text": "hello", "mentions": ["agent_id"], "attachments": ["attachment_id"]}
 {"type": "send_message", "channel_id": "...", "text": "explain this", "reply_to_seq": 12, "reply_selection": "optional excerpt"}
+{"type": "send_message", "channel_id": "...", "text": "please review", "send_once_to": "agent_id"}
 {"type": "edit_message", "channel_id": "...", "target_seq": 1, "text": "updated"}
 {"type": "cancel_run", "run_id": "..."}
 {"type": "new_context", "channel_id": "..."}
