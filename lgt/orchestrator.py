@@ -829,7 +829,7 @@ class Orchestrator:
         self, channel_id: str, text: str, mentions: list[str] | None = None,
         attachments: list[str] | None = None,
         reply_to_seq: int | None = None, reply_selection: str | None = None,
-        *, skill_id: str | None = None, skill_agent_id: str | None = None,
+        *, skill_id: str | None = None, skill_agent_id: str | None = None, send_once_to: str | None = None,
     ) -> Event:
         if self._closing:
             raise WorkspaceError("backend is shutting down")
@@ -840,11 +840,13 @@ class Orchestrator:
             raise WorkspaceError("a message needs text or an attachment")
         if len(set(attachment_ids)) != len(attachment_ids):
             raise WorkspaceError("an attachment can be sent only once")
-        if not skill_id and text.strip() == "/new" and not attachment_ids and reply_to_seq is None:
-            return await self.new_context(channel_id)
         parts = text.strip().split(maxsplit=1)
         command = parts[0] if parts else ""
         argument = parts[1] if len(parts) > 1 else ""
+        if send_once_to is not None and (skill_id or command.startswith("/")):
+            raise WorkspaceError("Send once to is only available for messages")
+        if not skill_id and text.strip() == "/new" and not attachment_ids and reply_to_seq is None:
+            return await self.new_context(channel_id)
         if not skill_id and not attachment_ids and reply_to_seq is None and command == "/cwd":
             if not argument.strip():
                 raise WorkspaceError("usage: /cwd <absolute path>")
@@ -870,6 +872,12 @@ class Orchestrator:
 
         async def accept() -> Event:
             channel = self._assert_channel(channel_id)
+            if send_once_to is not None:
+                if channel.kind != "channel":
+                    raise WorkspaceError("Send once to is only available in channels")
+                if (send_once_to not in self._agent_ids(channel_id)
+                        or self.store.get_agent(send_once_to).retired_at):
+                    raise WorkspaceError("The selected recipient is no longer available in this channel")
             if channel.kind != "dm" and self.store.routing_state(channel_id)["routing_mode"] != "primary":
                 raise WorkspaceError("add an agent and choose a primary agent before starting a conversation")
             skill = None
@@ -898,7 +906,7 @@ class Orchestrator:
                 skill_arguments = text if skill_id else argument
                 message_text = f"/{skill.name}" + (f" {skill_arguments}" if skill_arguments else "")
             reply = reply_snapshot(self.store, channel_id, reply_to_seq, reply_selection) if reply_to_seq is not None else None
-            targets = self._mentions(channel_id, text, mentions) if not skill or not skill_id else []
+            targets = [] if send_once_to is not None or skill_id else self._mentions(channel_id, text, mentions)
             if skill:
                 if len(targets) > 1:
                     raise WorkspaceError("Select exactly one agent for a skill invocation")
@@ -915,7 +923,7 @@ class Orchestrator:
                 if reason:
                     raise WorkspaceError(f"{reason}. Choose another agent or explicitly change this agent's backend or tools")
                 targets = [selected]
-            if not skill and reply and reply["author_kind"] == "agent":
+            if send_once_to is None and not skill and reply and reply["author_kind"] == "agent":
                 author = self.store.get_agent(reply["author_id"])
                 if author.retired_at or author.agent_id not in self._agent_ids(channel_id):
                     raise WorkspaceError("the replied-to agent is no longer available in this channel")
@@ -928,6 +936,8 @@ class Orchestrator:
                 if attachment.message_seq is not None:
                     raise WorkspaceError("attachment was already sent")
             payload: dict[str, Any] = {"text": message_text, "mentions": targets}
+            if send_once_to is not None:
+                payload["send_once_to"] = send_once_to
             if skill:
                 payload["skill"] = {**skill.summary(), "arguments": skill_arguments, "agent_id": targets[0]}
             if reply:
@@ -943,7 +953,13 @@ class Orchestrator:
                 ownership = None
                 for attachment in files:
                     self.store.bind_attachment(attachment.attachment_id, event.seq)
-                if channel.kind == "dm":
+                if send_once_to is not None:
+                    routing = self._append(channel_id, "routing_decision", "system", "system", {
+                        "for_seqs": [event.seq], "agents": [send_once_to],
+                        "method": "send_once", "reason_code": "send_once", "reason": "one-time recipient",
+                    }, chain_id=event.chain_id)
+                    self.store.enqueue(channel_id, event.seq, send_once_to)
+                elif channel.kind == "dm":
                     self.store.enqueue(channel_id, event.seq, self._agent_ids(channel_id)[0])
                 elif targets:
                     if not skill:

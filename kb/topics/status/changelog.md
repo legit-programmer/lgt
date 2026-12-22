@@ -19,6 +19,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 - Preserve ordinary draft uploads and previews when switching between channels and direct messages.
 - Keep edits submitted while a steered message is awaiting acknowledgement by rebuilding the next prompt from the corrected history.
 - Keep deleted messages out of search and sidebar previews after text-only edits. Refresh existing search indexes on upgrade and show the latest text after an explicit restore.
+- Add **Send once to** for regular channels on desktop and phone. A selected member gets the message through the normal queue while the channel primary keeps follow-ups.
 
 ## 2026-12-21
 

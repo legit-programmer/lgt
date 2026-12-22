@@ -162,6 +162,7 @@ def _require_content(text: str, attachments: list[str] | None) -> None:
 class SendMessageBody(_StrictModel):
     text: str = ""
     mentions: list[str] | None = None
+    send_once_to: str | None = Field(default=None, min_length=1)
     attachments: list[str] | None = None
     reply_to_seq: int | None = Field(default=None, gt=0)
     reply_selection: str | None = None
@@ -217,21 +218,9 @@ class EditMessageBody(_StrictModel):
         return self
 
 
-class _WSSendMessage(_StrictModel):
+class _WSSendMessage(SendMessageBody):
     type: Literal["send_message"]
     channel_id: str = Field(min_length=1)
-    text: str = ""
-    mentions: list[str] | None = None
-    attachments: list[str] | None = None
-    reply_to_seq: int | None = Field(default=None, gt=0)
-    reply_selection: str | None = None
-
-    @model_validator(mode="after")
-    def require_content(self) -> _WSSendMessage:
-        _require_content(self.text, self.attachments)
-        if self.reply_selection is not None and (self.reply_to_seq is None or not self.reply_selection.strip()):
-            raise ValueError("reply_selection requires reply_to_seq and nonempty text")
-        return self
 
 
 class _WSEditMessage(_StrictModel):
@@ -1070,7 +1059,7 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     async def send_message(channel_id: str, body: SendMessageBody):
         _require_channel(orch, channel_id)
         event = await orch.send_message(channel_id, body.text, body.mentions, body.attachments,
-                                       body.reply_to_seq, body.reply_selection)
+                                       body.reply_to_seq, body.reply_selection, send_once_to=body.send_once_to)
         return _event_payload(event, orch.store)
 
     @app.post("/channels/{channel_id}/reply-preview")
@@ -1330,7 +1319,7 @@ async def _dispatch_ws_command(orch: Any, raw: Any) -> None:
 
     if isinstance(command, _WSSendMessage):
         await orch.send_message(command.channel_id, command.text, command.mentions, command.attachments,
-                                command.reply_to_seq, command.reply_selection)
+                                command.reply_to_seq, command.reply_selection, send_once_to=command.send_once_to)
     elif isinstance(command, _WSEditMessage):
         await orch.edit_message(
             command.channel_id,
