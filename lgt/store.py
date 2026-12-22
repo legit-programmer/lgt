@@ -277,13 +277,13 @@ class Store:
                 count += 1
             # Version 1: the default avatar style moved from bottts to critters. Runs
             # once, so an avatar later set to bottts on purpose is left alone.
-            if self.conn.execute("PRAGMA user_version").fetchone()[0] < 1:
+            version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+            if version < 1:
                 self.conn.execute(
                     """UPDATE agents SET avatar = json_set(avatar, '$.style', ?)
                        WHERE json_extract(avatar, '$.style') = 'bottts'""",
                     (DEFAULT_AVATAR_STYLE,),
                 )
-                self.conn.execute("PRAGMA user_version = 1")
             has_search_index = self.conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'search_fts'"
             ).fetchone() is not None
@@ -291,7 +291,11 @@ class Store:
                 self.conn.execute(
                     "CREATE VIRTUAL TABLE search_fts USING fts5(kind, channel_id UNINDEXED, seq UNINDEXED, text)"
                 )
+            # Version 2 repairs search rows left behind by text-only edits of deleted messages.
+            if not has_search_index or version < 2:
                 self._rebuild_search()
+            if version < 2:
+                self.conn.execute("PRAGMA user_version = 2")
 
     def close(self) -> None:
         self.conn.close()
@@ -604,7 +608,7 @@ class Store:
             target = payload.get("target_seq")
             self.conn.execute("DELETE FROM search_fts WHERE kind = 'message' AND channel_id = ? AND seq = ?",
                               (channel_id, target))
-            if not payload.get("deleted"):
+            if not self._message_deleted(channel_id, target, through_seq=seq):
                 original = self.conn.execute(
                     "SELECT payload FROM events WHERE channel_id = ? AND seq = ? AND kind = 'message'",
                     (channel_id, target),
@@ -1169,15 +1173,17 @@ class Store:
         row = self.conn.execute("SELECT display_name FROM human_profiles WHERE human_id = ?", (human_id,)).fetchone()
         return {"human_id": human_id, "display_name": row["display_name"] if row else "You"}
 
-    def _message_deleted(self, channel_id: str, seq: int) -> bool:
+    def _message_deleted(self, channel_id: str, seq: int, *, through_seq: int | None = None) -> bool:
         # Edits are patches: a text-only edit does not undo a prior deletion.
+        # Search rebuilds replay the log, so use the state at the indexed event.
         row = self.conn.execute(
             """SELECT json_extract(payload, '$.deleted') FROM events
                WHERE channel_id = ? AND kind = 'message_edit'
                  AND json_extract(payload, '$.target_seq') = ?
                  AND json_type(payload, '$.deleted') IS NOT NULL
+                 AND seq <= COALESCE(?, seq)
                ORDER BY seq DESC LIMIT 1""",
-            (channel_id, seq),
+            (channel_id, seq, through_seq),
         ).fetchone()
         return bool(row and row[0])
 
