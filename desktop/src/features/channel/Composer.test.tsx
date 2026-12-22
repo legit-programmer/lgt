@@ -17,6 +17,7 @@ beforeEach(() => {
   mocks.commands.mockResolvedValue([]);
   mocks.channelSkills.mockResolvedValue({ skills: [], errors: [], kind: "channel" });
   mocks.sendMessage.mockResolvedValue({});
+  mocks.deleteAttachment.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
 
@@ -55,6 +56,9 @@ function setup(allowMentions: boolean, initialReply: ReplyDraft | null = null) {
 const textbox = () => screen.getByRole<HTMLTextAreaElement>("textbox");
 const send = () => screen.getByRole<HTMLButtonElement>("button", { name: "Send" });
 const type = (value: string) => fireEvent.change(textbox(), { target: { value, selectionStart: value.length } });
+const pasteFile = (name: string) => fireEvent.paste(textbox(), {
+  clipboardData: { files: [new File(["file"], name, { type: "text/plain" })] },
+});
 
 describe("composer sends", () => {
   it("keeps a captured artefact and the chosen recipient in the channel draft until Send", async () => {
@@ -69,7 +73,6 @@ describe("composer sends", () => {
     expect(screen.getByText("Revision displayed-version")).toBeTruthy();
     expect(mocks.sendMessage).not.toHaveBeenCalled();
 
-    mocks.deleteAttachment.mockResolvedValue(undefined);
     fireEvent.click(screen.getByRole("button", { name: "Remove plan.md" }));
     expect(mocks.deleteAttachment).toHaveBeenCalledWith("snapshot");
     expect(textbox().value).toBe("@beta Please read this plan");
@@ -146,21 +149,23 @@ describe("composer sends", () => {
     expect(mocks.sendMessage).toHaveBeenCalledOnce();
   });
 
-  it("preserves a new upload while removing the submitted attachment", async () => {
+  it("preserves a pending upload across remounts while clearing only the submitted attachment", async () => {
     const first = deferred();
     const upload = deferred<{ attachment_id: string }>();
     mocks.sendMessage.mockReturnValueOnce(first.promise);
     mocks.uploadAttachment.mockResolvedValueOnce({ attachment_id: "old-file" }).mockReturnValueOnce(upload.promise);
-    const { channelId } = setup(true);
-    const paste = (name: string) => fireEvent.paste(textbox(), {
-      clipboardData: { files: [new File(["file"], name, { type: "text/plain" })] },
-    });
+    const { channelId, remount } = setup(true);
 
     type("Message with an attachment");
-    paste("old.txt");
+    pasteFile("old.txt");
     await waitFor(() => expect(send().disabled).toBe(false));
+    remount();
+    expect(screen.getByText("old.txt")).toBeTruthy();
     fireEvent.click(send());
-    paste("new.txt");
+    pasteFile("new.txt");
+    remount();
+    fireEvent.keyDown(textbox(), { key: "Enter" });
+    expect(mocks.sendMessage).toHaveBeenCalledOnce();
     await act(async () => first.resolve());
     expect(mocks.sendMessage).toHaveBeenLastCalledWith(channelId, {
       text: "Message with an attachment", attachments: ["old-file"],
@@ -175,6 +180,25 @@ describe("composer sends", () => {
     expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
     expect(mocks.sendMessage).toHaveBeenLastCalledWith(channelId, { text: "", attachments: ["new-file"] });
     expect(screen.queryByText("new.txt")).toBeNull();
+    expect(mocks.deleteAttachment).not.toHaveBeenCalled();
+  });
+
+  it("deletes a discarded upload that finishes after a remount", async () => {
+    const upload = deferred<{ attachment_id: string }>();
+    mocks.uploadAttachment.mockReturnValueOnce(upload.promise);
+    const { remount } = setup(false);
+
+    type("Message without the discarded file");
+    pasteFile("discard.txt");
+    remount();
+    expect(send().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Remove discard.txt" }));
+    expect(send().disabled).toBe(false);
+    expect(mocks.deleteAttachment).not.toHaveBeenCalled();
+
+    await act(async () => upload.resolve({ attachment_id: "discarded" }));
+    expect(mocks.deleteAttachment).toHaveBeenCalledExactlyOnceWith("discarded");
+    expect(screen.queryByText("discard.txt")).toBeNull();
   });
 
   it("retains a newer draft when the send fails and dispatches it on the next send", async () => {
