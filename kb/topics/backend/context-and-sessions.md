@@ -3,7 +3,7 @@ id: 20261008-context-and-sessions
 title: Context and sessions
 tags: [backend, context]
 created: 2026-10-08
-updated: 2026-12-21
+updated: 2026-12-22
 related: [20261008-run-lifecycle, 20261008-mutable-channel-cwd, 20261008-glossary, 20261008-live-state, 20261012-message-replies, 20261025-focus-mode, 20261208-message-steering]
 summary: How a turn's prompt is rendered from the log, when a harness session is resumed versus rebuilt cold, how resets and edits invalidate sessions, and how checkpoints summarize old context.
 ---
@@ -51,7 +51,7 @@ A stored session resumes only if all of these hold:
 - `last_seen_seq <= end_seq`;
 - the harness artifact still exists (`artifact_exists`, for example Codex's rollout file under `CODEX_HOME/sessions`);
 - the session is within `session_ttl_seconds`, when one is set;
-- no `context_reset` or focus-setting change happened, and no edit touched a seq the session had already seen, including a message steered into it (an edit made after the steering).
+- no `context_reset` or focus-setting change happened, and no edit touched a seq the session had already seen. For a steered message, this includes edits after the prompt was captured even if the harness was still acknowledging it.
 
 Otherwise `cold_plan` starts from the newest valid checkpoint, or from the event after the last reset. Custom harnesses (protocol v1) always run cold.
 

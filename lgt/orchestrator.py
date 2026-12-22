@@ -1094,7 +1094,7 @@ class Orchestrator:
             raise WorkspaceError("backend is shutting down")
 
         def reserve():
-            self._assert_channel(channel_id)
+            channel = self._assert_channel(channel_id)
             message = self.store.get_event(channel_id, target_seq)
             if message.kind != "message":
                 raise WorkspaceError("only messages can be steered")
@@ -1114,9 +1114,11 @@ class Orchestrator:
             self._steering[item.queue_id] = run.run_id
             self._publish_queue(channel_id)
             files = tuple(self.store.message_attachments(channel_id, [target_seq]))
-            return item, run, runner, render_steer(self.store, channel_id, target_seq), files
+            edits_through_seq = channel.next_seq - 1
+            prompt = render_steer(self.store, channel_id, target_seq, edits_through_seq=edits_through_seq)
+            return item, run, runner, prompt, files, edits_through_seq
 
-        item, run, runner, prompt, files = await self._call(channel_id, reserve)
+        item, run, runner, prompt, files, edits_through_seq = await self._call(channel_id, reserve)
         accepted = False
         try:
             accepted = bool(await runner.steer(prompt, files))
@@ -1140,6 +1142,7 @@ class Orchestrator:
                     self.store.update_queue(item.queue_id, state="dispatched")
                 event = self._append(channel_id, "delivery_steered", "human", self.human_id, {
                     "target_seq": target_seq, "agent_id": run.agent_id, "run_id": run.run_id,
+                    "edits_through_seq": edits_through_seq,
                 }, chain_id=message.chain_id)
             self._publish(event)
             self._pump(channel_id)

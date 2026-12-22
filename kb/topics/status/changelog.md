@@ -17,6 +17,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 ## 2026-12-22
 
 - Preserve ordinary draft uploads and previews when switching between channels and direct messages.
+- Keep edits submitted while a steered message is awaiting acknowledgement by rebuilding the next prompt from the corrected history.
 
 ## 2026-12-21
 
