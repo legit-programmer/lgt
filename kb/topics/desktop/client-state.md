@@ -3,7 +3,7 @@ id: 20261008-client-state
 title: Client state and socket
 tags: [desktop, api]
 created: 2026-10-08
-updated: 2026-12-20
+updated: 2026-12-22
 related: [20261008-websocket-protocol, 20261008-timeline-model, 20261008-http-actions-ws-state, 20261008-desktop-architecture]
 summary: The Zustand workspace store (what it holds, how frames are applied, timeline paging), the socket's reconnect and resync logic, and the UI store with hash routing.
 ---
@@ -52,6 +52,12 @@ Each `queue` frame replaces that channel’s pending list, including an empty li
 - The detail panel tab, the run filter and the selected run; the palette and new-channel dialog flags.
 - The theme (`lgt.theme`) and sidebar visibility (`lgt.sidebar`), both stored in `localStorage`. They are per-window display preferences, not workspace state.
 - View history (`history`, `historyIndex`, `back()`, `forward()`) for the top bar's arrows and Alt+←/→. Automatic redirects pass `{ replace: true }`, so Back never lands on an empty view.
+
+## Composer drafts (`desktop/src/features/channel/Composer.tsx`)
+
+Ordinary uploads and their previews live with the in-memory draft for each channel or DM. Uploads can finish while another conversation is open. Returning restores the file chips and any upload error. A successful send clears the submitted files and releases their previews. A failed send keeps the draft for retry. Removing a pending file discards the server attachment if the upload finishes afterward.
+
+On phones, switching through the conversation drawer restores the same draft and file controls in the existing composer layout.
 
 ## Related
 
