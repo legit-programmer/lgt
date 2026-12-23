@@ -1566,7 +1566,10 @@ class Orchestrator:
             # Code examples and typed mention syntax must not fall through to
             # ordinary handle matching. Explicit transfers take precedence.
             prose = re.sub(r"<@[^>]*>", " ", without_code(payload["text"]))
-            ordinary = [] if transfer else self._mentions(run.channel_id, prose, None)
+            ordinary = [] if transfer else [
+                agent_id for agent_id in self._mentions(run.channel_id, prose, None)
+                if agent_id != run.agent_id
+            ]
             payload["mentions"] = list(dict.fromkeys([item["target"] for item in resolved] + ordinary))
             self._partials.pop(run.run_id, None)
         try:
