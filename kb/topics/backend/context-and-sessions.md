@@ -3,7 +3,7 @@ id: 20261008-context-and-sessions
 title: Context and sessions
 tags: [backend, context]
 created: 2026-10-08
-updated: 2026-12-22
+updated: 2026-12-23
 related: [20261008-run-lifecycle, 20261008-mutable-channel-cwd, 20261008-glossary, 20261008-live-state, 20261012-message-replies, 20261025-focus-mode, 20261208-message-steering]
 summary: How a turn's prompt is rendered from the log, when a harness session is resumed versus rebuilt cold, how resets and edits invalidate sessions, and how checkpoints summarize old context.
 ---
@@ -33,6 +33,7 @@ summary: How a turn's prompt is rendered from the log, when a harness session is
 - Attachment paths are resolved at render time, so the log never stores data-directory paths.
 - `render_turn` prepends `<context_checkpoint>` summary text when the plan uses a checkpoint.
 - Channel turns also prepend `<channel_routing>` with current primary, handoff policy, member handles/IDs/descriptions, and `assigned_messages` for the delivered queue batch. Assigned text and quote metadata respect the turn's snapshot end, edits, deletion and context-reset boundaries. On resume, a delivered assignment may precede the history cursor because an earlier turn saw the message as background without being assigned it. Render the batch's assignments independently of that cursor; do not replay the old transcript delta. Cold turns keep their existing reset/checkpoint bounds. DMs omit channel-routing metadata.
+- When a DM has pending requests after the delivered batch, the prompt omits those requests and the consumed history cursor stops before the first one. Cold prompts keep the previous run's visible output in log order. A cold prompt uses a checkpoint only if its covered range fits within the cursor bound. Session validation, edits and steering receipts still use the full dispatch snapshot.
 - Ownership and transfer events render as system history. Ownership notices save the selected handle so later renaming cannot change historical prompts. Transfer envelopes are explicit messages; ordinary agent mentions delegate.
 
 Quiet turns prepend `<response_mode>` with autonomous-work/final-reply instructions for channels and DMs. Only retained final messages and tool summaries enter quiet history; native CLI sessions are not reused. See [Focus mode](focus-mode.md).

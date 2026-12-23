@@ -42,9 +42,9 @@ def _message_lines(store: Store, event: Event, label: str, edit: dict) -> list[s
 def render_delta(
     store: Store, agent_id: str, channel_id: str,
     from_seq: int, to_seq: int, mode: SessionMode,
-    *, edits_through_seq: int | None = None,
+    *, edits_through_seq: int | None = None, deferred_seqs: frozenset[int] = frozenset(),
 ) -> str:
-    """Render the requested log range, optionally applying edits beyond its end."""
+    """Render a log range with current edits, optionally deferring pending DM requests."""
     channel = store.get_channel(channel_id)
     all_events = store.events(channel_id, to_seq=to_seq)
     edit_events = all_events
@@ -58,7 +58,20 @@ def render_delta(
     # A resumed session already holds the messages steered into its runs.
     steered = steered_seqs(all_events, agent_id) if mode == "resume" else {}
 
-    selected = [event for event in all_events if from_seq <= event.seq <= to_seq]
+    first_deferred = min(deferred_seqs, default=to_seq + 1)
+    selected = []
+    for event in all_events:
+        if not from_seq <= event.seq <= to_seq or event.seq in deferred_seqs:
+            continue
+        # Quiet turns rebuild the visible transcript every time. A cold Focus
+        # turn can also read its agent's own history beyond the cursor because
+        # the next resume already omits those messages and tools.
+        if event.seq >= first_deferred and channel.focus_mode and not (
+            mode == "cold" and event.author_kind == "agent" and event.author_id == agent_id
+            and event.kind in {"message", "tool_call", "tool_summary"}
+        ):
+            continue
+        selected.append(event)
     tools: dict[str, Counter[str]] = {}
     for event in selected:
         if event.kind == "tool_call" and not (
@@ -170,20 +183,23 @@ def resolve_session(
     end_seq: int,
     artifact_exists: Callable[[str, str], bool],
     ttl_seconds: float | None,
+    *, history_end_seq: int | None = None,
 ) -> SessionPlan:
     session = store.get_session(agent.agent_id, channel.channel_id)
     events = store.events(channel.channel_id, to_seq=end_seq)
+    if history_end_seq is None:
+        history_end_seq = end_seq
     # Native CLI sessions retain intermediate text and raw tools. A quiet turn
     # must rebuild from the user-visible log rather than inherit that history.
     if not channel.focus_mode:
-        return cold_plan(events)
+        return cold_plan(events, history_end_seq=history_end_seq)
     if session is not None:
         valid = (
             session.last_run_status == "clean"
             and session.harness == agent.harness
             and session.config_fingerprint == agent.fingerprint()
             and session.cwd == channel.cwd
-            and session.last_seen_seq <= end_seq
+            and session.last_seen_seq <= history_end_seq
             and bool(session.harness_session_id)
         )
         if valid:
@@ -208,17 +224,18 @@ def resolve_session(
         if valid:
             return SessionPlan("resume", session.last_seen_seq + 1, session, None)
 
-    return cold_plan(events)
+    return cold_plan(events, history_end_seq=history_end_seq)
 
 
-def cold_plan(events: list[Event]) -> SessionPlan:
-    end_seq = max((e.seq for e in events), default=0)
+def cold_plan(events: list[Event], *, history_end_seq: int | None = None) -> SessionPlan:
+    if history_end_seq is None:
+        history_end_seq = max((e.seq for e in events), default=0)
     reset_seq = max((e.seq for e in events if e.kind == "context_reset"), default=0)
     edits = [(e.seq, e.payload["target_seq"]) for e in events if e.kind == "message_edit"]
     checkpoints = [
         e for e in events
         if e.kind == "context_checkpoint"
-        and reset_seq <= e.payload.get("covers_through_seq", -1) <= end_seq
+        and reset_seq <= e.payload.get("covers_through_seq", -1) <= history_end_seq
         and e.seq > reset_seq
     ]
     plan = SessionPlan("cold", reset_seq + 1, None, None)
@@ -248,10 +265,11 @@ def rendered_size(store: Store, channel_id: str, from_seq: int, to_seq: int) -> 
 
 def render_turn(
     store: Store, agent: Agent, channel: Channel, plan: SessionPlan, end_seq: int,
-    delivery_seqs: tuple[int, ...] = (),
+    delivery_seqs: tuple[int, ...] = (), *, deferred_seqs: frozenset[int] = frozenset(),
 ) -> str:
     delta = render_delta(
         store, agent.agent_id, channel.channel_id, plan.start_seq, end_seq, plan.mode,
+        deferred_seqs=deferred_seqs,
     )
     if plan.summary:
         delta = f"<context_checkpoint>\n{plan.summary}\n</context_checkpoint>\n{delta}"

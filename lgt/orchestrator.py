@@ -496,7 +496,7 @@ class Orchestrator:
                 "model_context_window": latest.model_context_window if latest else None,
                 "checkpoint_seq": checkpoint}
 
-    def _session_plan(self, agent: Agent, channel: Channel, end_seq: int):
+    def _session_plan(self, agent: Agent, channel: Channel, end_seq: int, *, history_end_seq: int | None = None):
         if hasattr(self.harness_registry, "capabilities_for"):
             capabilities = self.harness_registry.capabilities_for(agent)
         else:
@@ -504,10 +504,10 @@ class Orchestrator:
             capabilities = next((item["capabilities"] for item in self.harness_registry.list()
                                  if item["harness"] == canonical_harness(agent.harness)), {})
         if not channel.focus_mode or not capabilities.get("resume", False):
-            return cold_plan(self.store.events(channel.channel_id, to_seq=end_seq))
+            return cold_plan(self.store.events(channel.channel_id, to_seq=end_seq), history_end_seq=history_end_seq)
         return resolve_session(self.store, agent, channel, end_seq,
                                lambda sid, cwd: self.artifact_exists(agent.harness, sid, cwd),
-                               self.settings.session_ttl_seconds)
+                               self.settings.session_ttl_seconds, history_end_seq=history_end_seq)
 
     def _context_frames(self, channel_id: str) -> list[dict[str, Any]]:
         frames = []
@@ -1315,10 +1315,19 @@ class Orchestrator:
     def _dispatch(self, channel_id: str, agent_id: str, batch: list[QueueItem]) -> None:
         agent = self.store.get_agent(agent_id)
         channel = self.store.get_channel(channel_id)
-        end_seq = channel.next_seq - 1
+        snapshot_end_seq = channel.next_seq - 1
         trigger_seq = max(q.event_seq for q in batch)
-        plan = self._session_plan(agent, channel, end_seq)
-        run = Run(new_id(), channel_id, agent_id, trigger_seq, plan.start_seq, end_seq,
+        deferred_seqs = frozenset()
+        if channel.kind == "dm":
+            # DMs deliver instructions in the transcript itself. Leave later
+            # pending requests out of the prompt and the consumed history.
+            deferred_seqs = frozenset(
+                q.event_seq for q in self.store.queue(channel_id, "awaiting_agent")
+                if q.agent_id == agent_id and q.event_seq > trigger_seq
+            )
+        history_end_seq = min(deferred_seqs, default=snapshot_end_seq + 1) - 1
+        plan = self._session_plan(agent, channel, snapshot_end_seq, history_end_seq=history_end_seq)
+        run = Run(new_id(), channel_id, agent_id, trigger_seq, plan.start_seq, history_end_seq,
                   plan.mode, agent.harness, channel.cwd,
                   harness_session_id=plan.session.harness_session_id if plan.session else None,
                   task_owner_id=batch[0].task_owner_id or agent_id,
@@ -1347,8 +1356,9 @@ class Orchestrator:
             self._publish(queued_event)
             files = tuple(self.store.message_attachments(channel_id, sorted({q.event_seq for q in batch})))
             delivery_seqs = tuple(q.event_seq for q in batch)
-            turn = Turn(run, agent, channel, render_turn(self.store, agent, channel, plan, end_seq, delivery_seqs),
-                        plan.session, files, delivery_seqs)
+            prompt = render_turn(self.store, agent, channel, plan, snapshot_end_seq, delivery_seqs,
+                                 deferred_seqs=deferred_seqs)
+            turn = Turn(run, agent, channel, prompt, plan.session, files, delivery_seqs)
             self._turns[run.run_id] = turn
             self._run_tasks[run.run_id] = asyncio.create_task(self._execute(turn))
 
