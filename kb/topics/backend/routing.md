@@ -3,7 +3,7 @@ id: 20261008-routing
 title: Routing
 tags: [backend, routing]
 created: 2026-10-08
-updated: 2026-12-22
+updated: 2026-12-23
 related: [20261008-dispatch-and-queue, 20261008-process-hosting, 20261008-websocket-protocol, 20261012-message-replies, 20261013-skill-invocation]
 summary: Shared channel ownership, required primary selection, inline handoff/delegation mentions, and completion-only dispatch.
 ---
@@ -43,7 +43,7 @@ An agent includes `<@agent_id:handoff>` or `<@agent_id:delegation>` in normal pr
 
 The complete `lgt-transfer` fenced JSON format remains supported, containing `mode` (`handoff` or `delegation`), `target`, and `text`. Custom harnesses can alternatively send a structured `transfer` on `message`. Committed transfers expose a `transfers` array with resolved targets, source and ownership version; single transfers also expose the legacy `transfer` object. Assigned-message context includes the transfer metadata. Human messages cannot issue transfer controls.
 
-Ordinary agent mentions and explicit delegation dispatch while preserving ownership. A handoff request must come from the current primary's current ownership version, with `allow_handoff` enabled and `routing_mode: primary`. It queues as part of the parent task. The receiver's `run_started` accepts the delivery for execution; `_accept_handoffs` then atomically updates ownership and the transferred chain's activity attribution. New selections, disabled policy, and removed receivers prevent a pending ownership transfer. Already delivered work remains delegation if superseded. Cancellation or failure before acceptance does not transfer ownership. Every transfer respects the hop limit.
+Ordinary agent mentions of other members and explicit delegation dispatch while preserving ownership. An agent can write its own handle as plain text in a DM or channel without starting another run. The ordinary mention of itself is omitted from delegation recipients. An explicit self-transfer fails the run. A handoff request must come from the current primary's current ownership version, with `allow_handoff` enabled and `routing_mode: primary`. It queues as part of the parent task. The receiver's `run_started` accepts the delivery for execution; `_accept_handoffs` then atomically updates ownership and the transferred chain's activity attribution. New selections, disabled policy, and removed receivers prevent a pending ownership transfer. Already delivered work remains delegation if superseded. Cancellation or failure before acceptance does not transfer ownership. Every transfer respects the hop limit.
 
 `allow_handoff` defaults to true; users toggle it through channel actions or `PATCH /channels/{id}`. The channel header displays `routing_mode` from the backend. `agent_transfer` logs requested, accepted, and rejected transfers; progress and completion never select owners. See [the exact API contract](../../../docs/backend-reference.md#channel-changes).
 
