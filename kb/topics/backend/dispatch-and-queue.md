@@ -3,7 +3,7 @@ id: 20261008-dispatch-and-queue
 title: Dispatch and queue
 tags: [backend, runs, routing]
 created: 2026-10-08
-updated: 2026-12-21
+updated: 2026-12-23
 related: [20261008-run-lifecycle, 20261008-routing, 20261008-cancel-retracts-message, 20261008-event-store, 20261008-context-and-sessions, 20261208-message-steering]
 summary: How the orchestrator serializes each channel through a mailbox, moves deliveries through queue states, coalesces messages for busy agents, and starts runs.
 ---
@@ -30,7 +30,7 @@ summary: How the orchestrator serializes each channel through a mailbox, moves d
 
 `_pump` runs after every relevant change. It dispatches ready deliveries and publishes queue state:
 
-1. It groups `awaiting_agent` items by idle agent and task owner, skipping items reserved by an in-flight steer (`_steering`) and calls `_dispatch` for the first owner's group. **Coalescing:** queued messages for the same recipient and owner become one turn, with `trigger_seq` set to the newest one. Independent user work stays separate from delegated work for that recipient. Each handoff gets its own turn; surrounding delegation stays queued until its proper turn.
+1. It groups `awaiting_agent` items by idle agent and task owner, skipping items reserved by an in-flight steer (`_steering`) and calls `_dispatch` for the first owner's group. **Coalescing:** queued messages for the same recipient and owner become one turn, with `trigger_seq` set to the newest one. Independent user work stays separate from delegated work for that recipient. Each handoff and each skill invocation gets its own turn.
 2. It publishes a `queue` frame when the pending list changed (`_publish_queue`).
 
 ## Dispatch (`_dispatch`)
@@ -38,7 +38,7 @@ summary: How the orchestrator serializes each channel through a mailbox, moves d
 1. It resolves the session plan, resume or cold ([context](context-and-sessions.md)).
 2. It inserts a `Run` with `status="queued"`. The unique key `(channel_id, trigger_seq, agent_id)` makes dispatch idempotent.
 3. It appends the `queued` `run_status` event and marks the queue items `dispatched`.
-4. It builds the `Turn`: the rendered prompt plus the attachments of the triggering messages. Channel `assigned_messages` describe the delivered batch, even on resume when another task's earlier delta already included a pending delivery as background. The history cursor and ownership-based batching remain independent.
+4. It builds the `Turn` with the rendered prompt and the attachments of the triggering messages. Channel `assigned_messages` describe the delivered batch, even on resume when an earlier delta already included a pending delivery as background. DMs deliver instructions through the transcript and stop its history cursor before the next pending request. The request remains available to cancel or explicitly steer if the running harness supports it.
 5. It starts `_execute` as a task ([run lifecycle](run-lifecycle.md)).
 
 ## Fresh context

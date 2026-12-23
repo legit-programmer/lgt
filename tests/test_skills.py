@@ -5,6 +5,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from openai_codex.generated.v2_all import SkillsListResponse
@@ -20,6 +21,7 @@ from lgt.streaming_adapter import ClaudeRunner
 from tests.support import ControlledFactory, eventually, settings
 from tests.test_codex_adapter import sample_turn
 from tests.test_gateway import ThreadSafeStore, _with_peer
+from tests.test_steering import SteerableFactory
 
 
 @pytest.fixture(autouse=True)
@@ -366,3 +368,179 @@ def test_skill_http_contract_validates_sources_and_targets(tmp_path):
         response = client.post(f"/channels/{cid}/skills/invoke", json={"skill_id": skill.skill_id, "arguments": "test"})
         assert response.status_code == 201 and response.json()["payload"]["skill"]["harness"] == "claude"
     store.close()
+
+
+@pytest.fixture
+async def skill_gateway(tmp_path):
+    registry = make_registry(tmp_path)
+    skill = install(tmp_path / "mock-skills", harness="codex")
+    registry.skill_adapters["codex"] = StaticDiscovery([skill])
+    store = Store(tmp_path / "db.sqlite")
+    factory = SteerableFactory()
+    orch = Orchestrator(store, registry.settings, factory, lambda *_: True,
+                        human_id="local", harness_registry=registry)
+    orch.put_agent(Agent("a", "a", "A", "", "codex", "", ""))
+    app = create_app(orch)
+    try:
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                         base_url="http://127.0.0.1") as client:
+                yield client, orch, factory, skill
+    finally:
+        store.close()
+
+
+async def send_http_message(client, path, message):
+    response = await client.post(f"{path}/messages", json={"text": message})
+    return response.raise_for_status().json()["seq"]
+
+
+@pytest.mark.parametrize("focus", [True, False], ids=["focus-on", "focus-off"])
+@pytest.mark.parametrize("action", ["deliver", "cancel", "steer"])
+async def test_queued_dm_skill_leaves_later_message_for_delivery(skill_gateway, focus, action):
+    client, orch, factory, skill = skill_gateway
+    cid = orch.store.get_agent("a").dm_channel_id
+    path = f"/channels/{cid}"
+    (await client.patch(path, json={"focus_mode": focus})).raise_for_status()
+    await send_http_message(client, path, "Write an outline.")
+    await eventually(lambda: len(factory.started) == 1)
+    # Place ordinary history before the queue boundary in either Focus mode.
+    factory.started[0].emit("message", text="Outline draft is ready.")
+    factory.started[0].emit("turn_completed")
+    await eventually(lambda: any(e.payload.get("text") == "Outline draft is ready."
+                                 for e in orch.store.events(cid)))
+    skill_seq = await send_http_message(client, path, "/review the outline")
+    followup_text = "Prepare a glossary."
+    followup = await send_http_message(client, path, followup_text)
+    before = (await client.get(f"{path}/queue")).raise_for_status().json()
+    assert [(item["event_seq"], item["steerable"]) for item in before] == [(skill_seq, False), (followup, True)]
+
+    factory.started[0].finish("Outline is complete.")
+    await eventually(lambda: len(factory.started) == 2)
+    runner = factory.started[1]
+    turn = runner.turn
+    await eventually(lambda: orch.store.get_run(turn.run.run_id).status == "running")
+    [pending] = (await client.get(f"{path}/queue")).raise_for_status().json()
+    assert pending == before[1]
+    assert turn.delivery_seqs == (skill_seq,) and turn.skills == (skill,)
+    assert "[local] /review the outline" in turn.prompt
+    assert turn.run.session_mode == ("resume" if focus else "cold")
+    if not focus:
+        assert turn.prompt.index("Write an outline.") < turn.prompt.index("Outline draft is ready.")
+        assert turn.prompt.index("Outline draft is ready.") < turn.prompt.index("/review the outline")
+        assert turn.prompt.index("/review the outline") < turn.prompt.index("Outline is complete.")
+
+    if action == "cancel":
+        cancelled = await client.post(f"{path}/messages/{followup}/cancel")
+        assert cancelled.raise_for_status().json()["payload"]["retracted"] is True
+    elif action == "steer":
+        steered = await client.post(f"{path}/messages/{followup}/steer")
+        receipt = steered.raise_for_status().json()
+        assert receipt["payload"]["run_id"] == turn.run.run_id
+        rejected = await client.post(f"{path}/messages/{followup}/steer")
+        assert rejected.status_code == 400
+        [(prompt, attachments)] = runner.steered
+        assert prompt.count(followup_text) == 1 and attachments == ()
+
+    runner.finish("Review complete.")
+    if action != "deliver":
+        await eventually(lambda: not orch.store.list_runs(cid, active_only=True))
+        assert len(factory.started) == 2
+        next_seq = await send_http_message(client, path, "Write a summary.")
+    else:
+        next_seq = followup
+    await eventually(lambda: len(factory.started) == 3)
+    next_turn = factory.started[-1].turn
+    assert next_turn.delivery_seqs == (next_seq,) and not next_turn.skills
+    assert next_turn.run.session_mode == ("resume" if focus else "cold")
+    expected = int(action == "deliver" or (action == "steer" and not focus))
+    # Quiet rebuilds still show accepted steering in its original place in history.
+    assert followup_text not in turn.prompt
+    assert turn.run.delta_end_seq == followup - 1
+    assert next_turn.prompt.count(followup_text) == expected
+    assert (await client.get(f"{path}/queue")).raise_for_status().json() == []
+    if not focus:
+        assert "Outline is complete." in next_turn.prompt and "Review complete." in next_turn.prompt
+    if action == "deliver" and focus:
+        assert next_turn.run.delta_start_seq == followup
+        assert orch.store.get_session("a", cid).last_seen_seq < followup
+
+
+async def test_dm_skill_boundary_preserves_edits_and_earlier_steering(skill_gateway):
+    client, orch, factory, _ = skill_gateway
+    cid = orch.store.get_agent("a").dm_channel_id
+    path = f"/channels/{cid}"
+    (await client.patch(path, json={"focus_mode": True})).raise_for_status()
+    await send_http_message(client, path, "Write an outline.")
+    await eventually(lambda: len(factory.started) == 1)
+    ordinary = await send_http_message(client, path, "Draft an introduction.")
+    steered = await send_http_message(client, path, "Use a plain style.")
+    skill_seq = await send_http_message(client, path, "/review the outline")
+    followup = await send_http_message(client, path, "Prepare a glossary.")
+    receipt = await client.post(f"{path}/messages/{steered}/steer")
+    assert receipt.raise_for_status().json()["seq"] > followup
+    amended = "Draft two introductions."
+    edit = await client.patch(f"{path}/messages/{ordinary}", json={"text": amended})
+    assert edit.raise_for_status().json()["seq"] > followup
+
+    for index in range(3):
+        factory.started[index].finish()
+        await eventually(lambda: len(factory.started) == index + 2)
+    ordinary_turn, skill_turn, followup_turn = (runner.turn for runner in factory.started[1:])
+    assert [turn.delivery_seqs for turn in (ordinary_turn, skill_turn, followup_turn)] == [
+        (ordinary,), (skill_seq,), (followup,),
+    ]
+    assert ordinary_turn.run.session_mode == "resume"
+    assert amended in ordinary_turn.prompt and "Draft an introduction." not in ordinary_turn.prompt
+    assert "Use a plain style." not in ordinary_turn.prompt
+    assert "/review the outline" not in ordinary_turn.prompt and "Prepare a glossary." not in ordinary_turn.prompt
+    assert "/review the outline" in skill_turn.prompt and "Prepare a glossary." not in skill_turn.prompt
+    assert "Prepare a glossary." in followup_turn.prompt
+
+
+async def test_cold_dm_skill_keeps_prior_output_and_skips_checkpoint_covering_pending_work(skill_gateway):
+    client, orch, factory, _ = skill_gateway
+    cid = orch.store.get_agent("a").dm_channel_id
+    path = f"/channels/{cid}"
+    (await client.patch(path, json={"focus_mode": True})).raise_for_status()
+    initial = await send_http_message(client, path, "Write an outline.")
+    await eventually(lambda: len(factory.started) == 1)
+    await send_http_message(client, path, "/review the outline")
+    followup = await send_http_message(client, path, "Prepare a glossary.")
+    edit = await client.patch(f"{path}/messages/{initial}", json={"text": "Write a short outline."})
+    edit_seq = edit.raise_for_status().json()["seq"]
+    # An older checkpoint may already cover the still-queued request.
+    chain_id = orch.store.get_event(cid, initial).chain_id
+    await orch._call(cid, lambda: orch.store.append_event(cid, "context_checkpoint", "system", "summarizer", {
+        "covers_through_seq": followup, "edits_through_seq": edit_seq, "summary": "Prepare a glossary.",
+    }, chain_id=chain_id))
+
+    factory.started[0].finish("Outline is complete.")
+    await eventually(lambda: len(factory.started) == 2)
+    turn = factory.started[1].turn
+    assert turn.run.session_mode == "cold"
+    assert "Prepare a glossary." not in turn.prompt
+    assert "Write a short outline." in turn.prompt and "Outline is complete." in turn.prompt
+
+
+async def test_channel_skill_still_uses_explicit_assignments(skill_gateway, tmp_path):
+    client, orch, factory, skill = skill_gateway
+    cid = orch.create_channel("Review", agent_ids=["a"], primary_agent_id="a", cwd=str(tmp_path)).channel_id
+    path = f"/channels/{cid}"
+    (await client.patch(path, json={"focus_mode": True})).raise_for_status()
+    await send_http_message(client, path, "Write an outline.")
+    await eventually(lambda: len(factory.started) == 1)
+    invocation = await client.post(f"{path}/skills/invoke", json={"skill_id": skill.skill_id, "arguments": "outline"})
+    skill_seq = invocation.raise_for_status().json()["seq"]
+    text = "Prepare a glossary."
+    followup = await send_http_message(client, path, text)
+    for index in range(2):
+        factory.started[index].finish()
+        await eventually(lambda: len(factory.started) == index + 2)
+    skill_turn, ordinary_turn = (runner.turn for runner in factory.started[1:])
+    for turn, seq, assigned_text in [(skill_turn, skill_seq, "/review outline"), (ordinary_turn, followup, text)]:
+        assert turn.run.session_mode == "resume"
+        routing = json.loads(turn.prompt.split("</channel_routing>")[0].splitlines()[-1])
+        [assignment] = routing["assigned_messages"]
+        assert (assignment["seq"], assignment["text"]) == (seq, assigned_text)
+    assert text in skill_turn.prompt.split("</channel_routing>")[1]
