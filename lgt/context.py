@@ -211,7 +211,8 @@ def resolve_session(
     return cold_plan(events)
 
 
-def cold_plan(events: list[Event]) -> SessionPlan:
+def cold_plan(events: list[Event], *, before_seq: int | None = None) -> SessionPlan:
+    """Choose the newest valid checkpoint before the required raw events, if given."""
     end_seq = max((e.seq for e in events), default=0)
     reset_seq = max((e.seq for e in events if e.kind == "context_reset"), default=0)
     edits = [(e.seq, e.payload["target_seq"]) for e in events if e.kind == "message_edit"]
@@ -236,6 +237,8 @@ def cold_plan(events: list[Event]) -> SessionPlan:
             if stale_legacy:
                 continue
             edits_through = checkpoint.seq
+        if before_seq is not None and covers >= before_seq:
+            continue
         if not any(seq > edits_through and target <= covers for seq, target in edits):
             plan = SessionPlan("cold", covers + 1, None, checkpoint.payload["summary"])
     return plan

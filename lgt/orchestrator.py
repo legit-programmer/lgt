@@ -1318,6 +1318,10 @@ class Orchestrator:
         end_seq = channel.next_seq - 1
         trigger_seq = max(q.event_seq for q in batch)
         plan = self._session_plan(agent, channel, end_seq)
+        first_delivery = min(q.event_seq for q in batch)
+        if plan.mode == "cold" and first_delivery < plan.start_seq:
+            # A checkpoint written by an older backend can cover a pending delivery.
+            plan = cold_plan(self.store.events(channel_id, to_seq=end_seq), before_seq=first_delivery)
         run = Run(new_id(), channel_id, agent_id, trigger_seq, plan.start_seq, end_seq,
                   plan.mode, agent.harness, channel.cwd,
                   harness_session_id=plan.session.harness_session_id if plan.session else None,
@@ -1869,6 +1873,13 @@ class Orchestrator:
             else:
                 low = middle + 1
         covers = low - 1
+        # Keep pending deliveries verbatim in the raw tail. Reserved steers
+        # remain awaiting_agent until the harness acknowledges them.
+        first_pending = min(
+            (q.event_seq for q in self.store.queue(cid, "awaiting_agent") if q.event_seq >= plan.start_seq),
+            default=end_seq + 1,
+        )
+        covers = min(covers, first_pending - 1)
         if covers < plan.start_seq:
             return
         prompt = (

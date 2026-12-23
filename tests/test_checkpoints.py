@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
+import httpx
 import pytest
 
 from lgt.context import cold_plan, render_delta, render_turn
+from lgt.gateway import create_app
 from lgt.models import Agent
 from lgt.orchestrator import Orchestrator
 from lgt.store import Store
@@ -69,6 +72,248 @@ async def start_and_finish(orch, factory, channel, text: str, answer: str = "rec
 
 def checkpoint_events(store, channel_id: str):
     return [event for event in store.events(channel_id) if event.kind == "context_checkpoint"]
+
+
+@pytest.fixture
+async def overlapping_channel(tmp_path):
+    store = Store(tmp_path / "overlap.sqlite3", default_checkpoint_mode="cli")
+    factory = ControlledFactory()
+    summarizer = DeferredSummarizer()
+    orch = Orchestrator(store, settings(tmp_path), factory, lambda *_: True,
+                        human_id="local", summarizer=summarizer)
+    for agent_id in ("alpha", "beta"):
+        orch.put_agent(Agent(agent_id, agent_id, agent_id, "", "codex", "", "help"))
+    channel = orch.create_channel("overlap", agent_ids=["alpha", "beta"], primary_agent_id="alpha")
+    await orch.start()
+    try:
+        app = create_app(orch, manage_lifespan=False)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
+            yield orch, factory, summarizer, client, channel.channel_id
+    finally:
+        await orch.close()
+        store.close()
+
+
+async def send_http(client, cid, text, **options):
+    response = await client.post(f"/channels/{cid}/messages", json={"text": text, **options})
+    return response.raise_for_status().json()["seq"]
+
+
+def assigned_messages(turn):
+    routing = turn.prompt.split("\n</channel_routing>", 1)[0]
+    return json.loads(routing.splitlines()[-1])["assigned_messages"]
+
+
+@pytest.mark.parametrize("mode", ["cli", "deferred"])
+async def test_checkpoint_retains_queued_followup_during_overlapping_work(overlapping_channel, mode):
+    orch, factory, summarizer, client, cid = overlapping_channel
+    store = orch.store
+    (await client.patch(f"/channels/{cid}", json={"checkpoint_mode": mode, "focus_mode": False})).raise_for_status()
+    await send_http(client, cid, "Prepare the report")
+    await eventually(lambda: len(factory.started) == 1)
+    alpha = factory.started[0]
+    followup = "Also include a green appendix"
+    pending = await send_http(client, cid, followup)
+    independent = await send_http(client, cid, "Compile the independent notes", send_once_to="beta")
+    await eventually(lambda: len(factory.started) == 2)
+    beta = factory.started[1]
+    assert [item["seq"] for item in assigned_messages(beta.turn)] == [independent]
+    beta.finish("Independent notes. " * 6000)
+    await eventually(lambda: store.get_run(beta.turn.run.run_id).status == "completed")
+
+    if mode == "cli":
+        await eventually(lambda: len(summarizer.calls) == 1)
+        summarizer.resolve(0, "Alpha is preparing the report.")
+        await eventually(lambda: len(checkpoint_events(store, cid)) == 1)
+    else:
+        assert not summarizer.calls
+    queue = (await client.get(f"/channels/{cid}/queue")).raise_for_status().json()
+    assert [item["event_seq"] for item in queue] == [pending]
+
+    alpha.finish("First draft ready")
+    await eventually(lambda: len(factory.started) == 3)
+    next_alpha = factory.started[2]
+    turn = next_alpha.turn
+    assert turn.agent.agent_id == "alpha" and turn.run.session_mode == "cold"
+    assert turn.delivery_seqs == (pending,)
+    assert [item.state for item in store.queue(cid, event_seq=pending)] == ["dispatched"]
+    assert [(item["seq"], item["text"]) for item in assigned_messages(turn)] == [(pending, followup)], (
+        f"delta starts at {turn.run.delta_start_seq}; queued reply {pending}; "
+        f"checkpoint covers {[e.payload['covers_through_seq'] for e in checkpoint_events(store, cid)]}"
+    )
+    assert turn.prompt.split("</channel_routing>", 1)[1].count(f"[local] {followup}") == 1
+
+    next_alpha.finish("Appendix added")
+    if mode == "cli":
+        first, = checkpoint_events(store, cid)
+        assert first.payload["covers_through_seq"] < pending
+        assert followup not in summarizer.calls[0][0]
+        await eventually(lambda: len(summarizer.calls) >= 2)
+        assert followup in summarizer.calls[1][0]
+        summarizer.resolve(1, "Alpha prepared the report and added the appendix.")
+        await eventually(lambda: len(checkpoint_events(store, cid)) == 2)
+        assert checkpoint_events(store, cid)[-1].payload["covers_through_seq"] >= pending
+
+    later = await send_http(client, cid, "Start the next report")
+    await eventually(lambda: len(factory.started) == 4)
+    assert [item["seq"] for item in assigned_messages(factory.started[-1].turn)] == [later]
+
+
+async def test_checkpoint_retains_queued_handoff_until_recipient_starts(overlapping_channel):
+    orch, factory, summarizer, client, cid = overlapping_channel
+    store = orch.store
+    await send_http(client, cid, "Review the budget", send_once_to="beta")
+    await eventually(lambda: len(factory.started) == 1)
+    await send_http(client, cid, "Prepare the report")
+    await eventually(lambda: len(factory.started) == 2)
+    beta, alpha = factory.started
+
+    handoff_text = "<@beta:handoff> Own the report and include the green appendix."
+    alpha.emit("message", text=handoff_text)
+    alpha.emit("turn_completed")
+    await eventually(lambda: len(store.queue(cid, "awaiting_agent")) == 1)
+    [queued] = store.queue(cid, "awaiting_agent")
+    alpha.finish("Report notes. " * 8000)
+    await eventually(lambda: len(summarizer.calls) == 1)
+    summarizer.resolve(0, "The report is in progress.")
+    await eventually(lambda: len(checkpoint_events(store, cid)) == 1)
+    assert checkpoint_events(store, cid)[0].payload["covers_through_seq"] < queued.event_seq
+    assert store.get_channel(cid).primary_agent_id == "alpha"
+
+    beta.finish("Budget reviewed")
+    await eventually(lambda: store.get_channel(cid).primary_agent_id == "beta")
+    receiver = factory.started[-1]
+    assert receiver.turn.delivery_seqs == (queued.event_seq,)
+    [assignment] = assigned_messages(receiver.turn)
+    assert (assignment["seq"], assignment["author_id"], assignment["text"]) == (queued.event_seq, "alpha", handoff_text)
+    assert assignment["transfer"]["mode"] == "handoff"
+    assert receiver.turn.prompt.split("</channel_routing>", 1)[1].count(handoff_text) == 1
+    assert store.get_queue_item(queued.queue_id).state == "dispatched"
+    accepted = [event.payload["message_seq"] for event in store.events(cid)
+                if event.kind == "agent_transfer" and event.payload["status"] == "accepted"]
+    assert accepted == [queued.event_seq]
+
+
+@pytest.mark.parametrize("change", ["reset", "delete"])
+async def test_checkpoint_does_not_revive_reset_or_deleted_assignments(overlapping_channel, change):
+    orch, factory, summarizer, client, cid = overlapping_channel
+    store = orch.store
+    await send_http(client, cid, "Prepare the report")
+    await eventually(lambda: len(factory.started) == 1)
+    old = await send_http(client, cid, "Write an obsolete appendix")
+    await send_http(client, cid, "Compile the independent notes", send_once_to="beta")
+    await eventually(lambda: len(factory.started) == 2)
+    factory.started[1].finish("Independent notes. " * 6000)
+    await eventually(lambda: len(summarizer.calls) == 1)
+
+    if change == "reset":
+        reset = (await client.post(f"/channels/{cid}/new")).raise_for_status().json()["seq"]
+    else:
+        (await client.patch(f"/channels/{cid}/messages/{old}", json={"deleted": True})).raise_for_status()
+    fresh = await send_http(client, cid, "Write the new appendix")
+    summarizer.resolve(0, "Alpha is preparing the report.")
+    await eventually(lambda: cid not in orch._checkpoint_tasks)
+
+    factory.started[0].finish("")
+    await eventually(lambda: len(factory.started) == 3)
+    turn = factory.started[-1].turn
+    assert [item["seq"] for item in assigned_messages(turn)] == [fresh]
+    assert "Write an obsolete appendix" not in turn.prompt
+    [old_delivery] = store.queue(cid, event_seq=old)
+    if change == "reset":
+        assert old_delivery.state == "cancelled"
+        assert turn.run.delta_start_seq == reset + 1
+        assert not checkpoint_events(store, cid)
+    else:
+        assert old_delivery.state == "dispatched"  # Edits hide the text without cancelling delivery.
+        assert checkpoint_events(store, cid)[0].payload["covers_through_seq"] < old
+
+
+@pytest.mark.parametrize("accepted", [True, False], ids=["accepted", "refused"])
+async def test_checkpoint_keeps_reserved_steer_until_acknowledged(overlapping_channel, monkeypatch, accepted):
+    orch, factory, summarizer, client, cid = overlapping_channel
+    store = orch.store
+    await send_http(client, cid, "Prepare the report")
+    await eventually(lambda: len(factory.started) == 1)
+    alpha = factory.started[0]
+    steer_text = "Apply the approved heading"
+    reserved = await send_http(client, cid, steer_text)
+    received = asyncio.Event()
+    release = asyncio.Event()
+
+    async def steer(prompt, _attachments):
+        assert prompt.count(steer_text) == 1
+        received.set()
+        await release.wait()
+        return accepted
+
+    monkeypatch.setattr(alpha, "steer", steer, raising=False)
+    request = asyncio.create_task(client.post(f"/channels/{cid}/messages/{reserved}/steer"))
+    try:
+        await eventually(received.is_set)
+        await send_http(client, cid, "Compile the independent notes", send_once_to="beta")
+        await eventually(lambda: len(factory.started) == 2)
+        factory.started[1].finish("Independent notes. " * 6000)
+        await eventually(lambda: len(summarizer.calls) == 1)
+        assert steer_text not in summarizer.calls[0][0]
+        summarizer.resolve(0, "The report is in progress.")
+        await eventually(lambda: len(checkpoint_events(store, cid)) == 1)
+        [queued] = store.queue(cid, event_seq=reserved)
+        assert queued.state == "awaiting_agent"
+        assert checkpoint_events(store, cid)[0].payload["covers_through_seq"] < reserved
+    finally:
+        release.set()
+        response = await request
+
+    if accepted:
+        assert response.raise_for_status().json()["kind"] == "delivery_steered"
+    else:
+        assert response.status_code == 400
+        assert store.get_queue_item(queued.queue_id).state == "awaiting_agent"
+    alpha.finish("Draft ready")
+    await eventually(lambda: len(summarizer.calls) == 2)
+    assert steer_text in summarizer.calls[1][0]
+    assert store.get_queue_item(queued.queue_id).state == "dispatched"
+    if accepted:
+        assert len(factory.started) == 2
+    else:
+        await eventually(lambda: len(factory.started) == 3)
+        [assignment] = assigned_messages(factory.started[-1].turn)
+        assert (assignment["seq"], assignment["text"]) == (reserved, steer_text)
+        factory.started[-1].finish("")
+    summarizer.resolve(1, "The draft is ready with the approved heading.")
+    await eventually(lambda: len(checkpoint_events(store, cid)) == 2)
+    assert checkpoint_events(store, cid)[-1].payload["covers_through_seq"] >= reserved
+
+    later = await send_http(client, cid, "Start the next report")
+    await eventually(lambda: factory.started[-1].turn.delivery_seqs == (later,))
+    assert [item["seq"] for item in assigned_messages(factory.started[-1].turn)] == [later]
+
+
+async def test_cold_dispatch_recovers_pending_assignment_covered_by_existing_checkpoint(overlapping_channel):
+    orch, factory, _, client, cid = overlapping_channel
+    original = await send_http(client, cid, "Prepare the report")
+    await eventually(lambda: len(factory.started) == 1)
+    queued = await send_http(client, cid, "Use the green appendix")
+
+    def save_old_checkpoints():
+        snapshot_end = orch.store.get_channel(cid).next_seq - 1
+        chain_id = orch.store.get_event(cid, original).chain_id
+        for covers, summary in [(original, "Report requested."), (queued, "Some report details.")]:
+            orch._append(cid, "context_checkpoint", "system", "summarizer", {
+                "covers_through_seq": covers, "edits_through_seq": snapshot_end, "summary": summary,
+            }, chain_id=chain_id)
+
+    await orch._call(cid, save_old_checkpoints)
+    factory.started[0].finish("")
+    await eventually(lambda: len(factory.started) == 2)
+    turn = factory.started[-1].turn
+    assert turn.run.delta_start_seq == original + 1
+    assert "<context_checkpoint>\nReport requested.\n</context_checkpoint>" in turn.prompt
+    assert "Some report details." not in turn.prompt
+    [assignment] = assigned_messages(turn)
+    assert (assignment["seq"], assignment["text"]) == (queued, "Use the green appendix")
+    assert turn.prompt.split("</channel_routing>", 1)[1].count("[local] Use the green appendix") == 1
 
 
 @pytest.mark.asyncio
