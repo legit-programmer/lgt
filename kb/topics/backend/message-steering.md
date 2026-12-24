@@ -3,8 +3,8 @@ id: 20261208-message-steering
 title: Message steering
 tags: [backend, runs, harness]
 created: 2026-12-08
-updated: 2026-12-22
-related: [20261008-dispatch-and-queue, 20261008-harness-adapters, 20261008-context-and-sessions, 20261025-focus-mode, 20261008-cancel-retracts-message]
+updated: 2026-12-24
+related: [20261008-dispatch-and-queue, 20261008-harness-adapters, 20261008-context-and-sessions, 20261025-focus-mode, 20261008-cancel-retracts-message, 20261224-everything]
 summary: How a queued message is steered into its busy recipient's running turn — eligibility, the reserve/steer/commit handshake, Codex turn/steer and Claude open stdin, follow-up answers, and how resumed sessions avoid seeing it twice.
 ---
 
@@ -12,13 +12,13 @@ summary: How a queued message is steered into its busy recipient's running turn 
 
 > Summary: How a queued message is steered into its busy recipient's running turn — eligibility, the reserve/steer/commit handshake, Codex turn/steer and Claude open stdin, follow-up answers, and how resumed sessions avoid seeing it twice.
 
-A message to a busy agent waits in the [queue](dispatch-and-queue.md) as `awaiting_agent`. **Steer** delivers it into the agent's running turn instead of waiting for the next one. The user chooses it per message; nothing steers automatically.
+A message to a busy agent waits in the [queue](dispatch-and-queue.md) as `awaiting_agent`. **Steer** delivers it into the agent's running turn instead of waiting for the next one. The user chooses it per message. Only [Everything](everything.md)'s briefings steer automatically.
 
 ## Eligibility (`Orchestrator._steer_target`)
 
 A queue item is steerable when all of these hold. `queue_items` reports the result as `steerable`, and `_status` republishes the queue when a run starts running.
 
-- the message is the local human's own (delegated agent messages keep their own turns);
+- the message is the local human's own, or a briefing from Everything (delegated agent messages keep their own turns);
 - it is not a skill invocation;
 - the recipient has an active run in the channel whose status is `running`, not being cancelled;
 - the run's runner defines `steer` (`CodexAppServerRunner`, `ClaudeRunner`). Gemini and custom runners don't. The `/harnesses` catalog mirrors this as `capabilities.steer`.
@@ -63,3 +63,4 @@ The session that received the message has seen it, but its `last_seen_seq` is st
 - [Context and sessions](context-and-sessions.md) — resume deltas and session invalidation.
 - [Focus mode](focus-mode.md) — which answers are committed with Focus off.
 - [Cancel retracts message](../decisions/cancel-retracts-message.md) — the other action on a queued message.
+- [Everything](everything.md) — steers its briefings, or stops the run when it can't.

@@ -16,6 +16,8 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-12-24
 
+- Deliver Everything's work to a busy agent at once: steer it into the running turn, or stop that turn when its CLI can't be steered. Other messages still queue.
+
 - Show **Delivered** and **Seen** under messages sent to Everything. Runs now record the messages they picked up (`delivery_seqs`). The typing bubble says what Everything is doing, such as "Working on it" or "Handing it over".
 
 - Add **Everything**, one messaging-style conversation that hands work to connected channels, shows each task's live status, opens its channel in the side panel, and reports back. It can ask questions and propose channels and agents for approval, and answers to `@chief` from any channel or DM. See [Everything](../backend/everything.md).

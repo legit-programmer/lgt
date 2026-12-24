@@ -539,7 +539,7 @@ export function Notice({ event, ctx }: { event: WorkspaceEvent; ctx: BlockContex
       return (
         <div className="fv-notice">
           <CornerDownRight />
-          <span>you steered a message into {handle(String(payload.agent_id), "agent")}'s current turn</span>
+          <span>{payload.author_handle ? `@${String(payload.author_handle)}` : "you"} steered a message into {handle(String(payload.agent_id), "agent")}'s current turn</span>
         </div>
       );
     case "delivery_cancelled": {

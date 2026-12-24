@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .context import SessionPlan, cold_plan, render_delta
-from .models import TERMINAL_STATUSES, Agent, Channel, Event, Turn, WorkspaceError, new_id, utc_now
+from .models import TERMINAL_STATUSES, Agent, Channel, Event, Run, Turn, WorkspaceError, new_id, utc_now
 from .transfers import without_code
 
 if TYPE_CHECKING:
@@ -46,9 +46,18 @@ _ACTION_TYPE = re.compile(r'"type"\s*:\s*"(\w+)"')
 # What the agent is doing while it writes an action block, by the action's type.
 _ACTION_PHASES = {"delegate": "delegating", "follow_up": "delegating", "summarize": "summarizing", "ask": "asking",
                   "propose_channel": "proposing", "propose_agent": "proposing"}
+# How long a run may take to start, or to accept a message once running, before a briefing replaces it.
+START_PATIENCE_SECONDS = 30
+STEER_PATIENCE_SECONDS = 5
+
 _HANDLE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]*")
 _ALIAS = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,31}")
 _NEW_AGENT_FIELDS = ("handle", "name", "description", "harness", "model", "system_prompt")
+
+
+def _is_briefing(event: Event) -> bool:
+    """Whether this is a message Everything wrote to hand over or continue a task."""
+    return event.kind == "message" and event.author_kind == EVERYTHING
 
 
 class ActionError(ValueError):
@@ -109,7 +118,8 @@ def describe_event(event: Event) -> str | None:
     payload = event.payload
     if event.kind == "everything_inbox":
         where = f" in {payload['channel_name']}" if payload.get("channel_name") else ""
-        task = f", task {payload['task_id']}" if payload.get("task_id") else ""
+        ids = payload.get("task_ids") or [payload["task_id"]] if payload.get("task_id") else []
+        task = "".join(f", task {task_id}" for task_id in ids)
         return f"[inbox: {payload['type']} from {payload.get('author', 'lgt')}{where}{task}] {payload['text']}"
     if event.kind == "everything_response":
         return f"[system] {payload['text']}"
@@ -144,6 +154,10 @@ see this conversation: the goal, relevant context, constraints, file or attachme
 result looks like. Keep it as short as that allows.
 - Delegating does not wait. Tell the user in a few words what you passed on and stop. Results arrive later as \
 inbox entries, and only then do you know the outcome. Never claim something is done before it was reported.
+- Work you send never waits behind other work. If the agent is busy in that channel, your message joins the work it \
+is doing now, or, when its CLI cannot take messages during a run, that run is stopped and yours starts instead. Put \
+everything for one agent into one task. A task that was stopped this way is cancelled and says so: if it is still \
+needed, include it in the new prompt or delegate it again after the new work is done.
 - For an inbox entry, decide what is needed. If an agent asks something you can answer, answer with follow_up. \
 If only the user can decide, ask the user. If the work is complete, tell the user the result in a sentence or two. \
 If a result is incomplete or wrong, send a follow_up instead of reporting success.
@@ -187,6 +201,10 @@ class Everything:
         self._published: dict[str, Any] | None = None
         # The text each running reply has streamed so far, to tell what it is doing.
         self._streams: dict[str, str] = {}
+        # Runs stopped to make room for a briefing: run_id -> the new task's title,
+        # and the stopped run that each (channel, agent) still has to be told about.
+        self._replaced: dict[str, str] = {}
+        self._interrupted: dict[tuple[str, str], str] = {}
 
     # -- Configuration -----------------------------------------------------
 
@@ -357,15 +375,29 @@ class Everything:
 
     def _working(self, task: dict[str, Any]) -> list[dict[str, Any]]:
         """Agents busy on a task now, with what each is doing."""
-        if task["chain_id"] is None:
-            return []
         def activity(run_id: str) -> str | None:
             current = self.orch._activities.get(run_id)
             # "Working" says no more than the status does.
             return current["summary"] if current and current["kind"] != "working" else None
         return [{"agent_id": run.agent_id, "run_id": run.run_id, "status": run.status, "activity": activity(run.run_id)}
-                for run in self.store.chain_runs(task["channel_id"], task["chain_id"])
-                if run.status not in TERMINAL_STATUSES]
+                for run in self._runs(task) if run.status not in TERMINAL_STATUSES]
+
+    @staticmethod
+    def _chains(task: dict[str, Any]) -> list[int]:
+        """The event chains a task's work happens in: its own, and that of a run it was steered into."""
+        return [chain for chain in (task["chain_id"], task["carrier_chain_id"]) if chain is not None]
+
+    def _runs(self, task: dict[str, Any]) -> list[Run]:
+        return [run for chain in self._chains(task) for run in self.store.chain_runs(task["channel_id"], chain)]
+
+    def _last_message(self, task: dict[str, Any]) -> Event | None:
+        messages = [self.store.last_chain_message(task["channel_id"], chain) for chain in self._chains(task)]
+        return max((item for item in messages if item), key=lambda item: item.seq, default=None)
+
+    def _chain_tasks(self, channel_id: str, chain_id: int) -> list[dict[str, Any]]:
+        """The tasks a chain's work belongs to: every open one, or else the latest."""
+        tasks = self.store.everything_tasks(channel_id=channel_id, chain_id=chain_id)
+        return [task for task in tasks if task["status"] == "running"] or tasks[:1]
 
     def publish(self) -> None:
         if self._published is None and self.channel() is None:
@@ -394,9 +426,8 @@ class Everything:
         """Resume deliveries and summaries interrupted by a shutdown."""
         if self.channel() is None:
             return
-        for task in reversed(self.store.everything_tasks(open_only=True)):
-            if task["status"] == "pending":
-                self._spawn(self._deliver(task["task_id"]))
+        self._deliver_all([task["task_id"] for task in reversed(self.store.everything_tasks(open_only=True))
+                           if task["status"] == "pending"])
         for channel_id, row in self.store.everything_connections().items():
             if row["summary_status"] in {"pending", "running"}:
                 self.request_summary(channel_id)
@@ -549,19 +580,19 @@ class Everything:
 
     def record_report(self, event: Event) -> None:
         """Mark the message as the task's report, inside the caller's transaction."""
-        for task in self.store.everything_tasks(channel_id=event.channel_id, chain_id=event.chain_id, limit=1):
+        for task in self._chain_tasks(event.channel_id, event.chain_id):
             self.store.update_everything_task(task["task_id"], reported_seq=event.seq)
 
     def forward_report(self, event: Event) -> None:
         """Pass an agent's message on. It is not posted anywhere the user reads."""
-        task = next(iter(self.store.everything_tasks(channel_id=event.channel_id, chain_id=event.chain_id,
-                                                     limit=1)), None)
+        tasks = self._chain_tasks(event.channel_id, event.chain_id)
         self._spawn(self._inbox({
             "type": "report", "author": event.payload.get("author_handle", event.author_id),
             **self._where(event.channel_id), "seq": event.seq,
-            **({"task_id": task["task_id"], "title": task["title"]} if task else {}),
+            **({"task_id": tasks[0]["task_id"], "title": "; ".join(task["title"] for task in tasks)} if tasks else {}),
+            **({"task_ids": [task["task_id"] for task in tasks]} if len(tasks) > 1 else {}),
             "text": _clip(event.payload["text"], INBOX_TEXT_CHARS),
-        }, hop=(task["depth"] if task else 0) + 1))
+        }, hop=max((task["depth"] for task in tasks), default=0) + 1))
 
     async def forward_mention(self, event: Event) -> None:
         """Pass on the user's own mention from another conversation."""
@@ -631,12 +662,19 @@ class Everything:
             await self._inbox({"task_id": task["task_id"], "title": task["title"],
                                **self._where(task["channel_id"]), **inbox}, hop=task["depth"] + 1)
 
-    async def _deliver(self, task_id: str) -> None:
-        """Post a pending task's prompt to its agent in the target channel."""
-        task = self.store.get_everything_task(task_id)
-        channel_id = task["channel_id"]
+    def _deliver_all(self, task_ids: list[str]) -> None:
+        """Deliver pending tasks. Those for one channel go together, so none of them interrupts another."""
+        channels: dict[str, list[str]] = {}
+        for task_id in task_ids:
+            channels.setdefault(self.store.get_everything_task(task_id)["channel_id"], []).append(task_id)
+        for channel_id, group in channels.items():
+            self._spawn(self._deliver(channel_id, group))
 
-        def post() -> dict[str, Any]:
+    async def _deliver(self, channel_id: str, task_ids: list[str]) -> None:
+        """Post pending tasks' prompts to their agents in the target channel."""
+
+        def post(task_id: str) -> dict[str, Any]:
+            task = self.store.get_everything_task(task_id)
             channel = self.orch._assert_channel(channel_id)
             members = [item for item in self.orch._agent_ids(channel_id)
                        if not self.store.get_agent(item).retired_at]
@@ -655,36 +693,107 @@ class Everything:
                 }, chain_id=event.chain_id)
                 self.store.enqueue(channel_id, event.seq, agent_id, task_owner_id=agent_id)
                 updated = self.store.update_everything_task(task_id, status="running", error=None, agent_id=agent_id,
-                                                            chain_id=event.chain_id, message_seq=event.seq)
+                                                            chain_id=event.chain_id, carrier_chain_id=None,
+                                                            message_seq=event.seq)
             self.orch._publish(event)
             self.orch._publish(routing)
-            self.orch._pump(channel_id)
             return updated
 
-        try:
-            updated = await self.orch._call(channel_id, post)
-        except (WorkspaceError, KeyError) as error:
-            failed = self.store.update_everything_task(task_id, status="failed", error=str(error))
-            await self._task_changed(failed, {"type": "task_failed", "text": f"The task was not delivered: {error}"})
-            return
-        await self._task_changed(updated)
+        def post_all() -> tuple[list[dict[str, Any]], list[tuple[dict[str, Any], str]]]:
+            posted, failed = [], []
+            for task_id in task_ids:
+                try:
+                    posted.append(post(task_id))
+                except (WorkspaceError, KeyError) as error:
+                    failed.append((self.store.update_everything_task(task_id, status="failed", error=str(error)),
+                                   f"The task was not delivered: {error}"))
+            if posted:
+                self.orch._pump(channel_id)
+            return posted, failed
+
+        posted, failed = await self.orch._call(channel_id, post_all)
+        waiting: dict[str, list[dict[str, Any]]] = {}
+        for task in posted:
+            waiting.setdefault(task["agent_id"], []).append(task)
+        for agent_id, tasks in waiting.items():
+            self._spawn(self._expedite(channel_id, agent_id, tasks))
+        for task in posted:
+            await self._task_changed(task)
+        for task, error in failed:
+            await self._task_changed(task, {"type": "task_failed", "text": error})
+
+    async def _expedite(self, channel_id: str, agent_id: str, tasks: list[dict[str, Any]]) -> None:
+        """Get briefings to a busy agent now: into its running turn, or by stopping that turn."""
+        orch, clock = self.orch, asyncio.get_running_loop().time
+        run_id, since, running = None, 0.0, False
+        while not orch._closing:
+            waiting = [task for task in tasks if any(
+                item.agent_id == agent_id and item.state == "awaiting_agent"
+                for item in self.store.queue(channel_id, event_seq=task["message_seq"]))]
+            run = next((run for run in self.store.list_runs(channel_id, active_only=True)
+                        if run.agent_id == agent_id), None)
+            # Without a run, the channel's own pump delivers whatever still can be.
+            if not waiting or run is None:
+                return
+            if (run.run_id, run.status == "running") != (run_id, running):
+                run_id, running, since = run.run_id, run.status == "running", clock()
+            steerable = callable(getattr(orch._runners.get(run_id), "steer", None))
+            if running and steerable:
+                try:
+                    await orch.steer_delivery(channel_id, waiting[0]["message_seq"], agent_id)
+                    continue
+                except (WorkspaceError, KeyError):
+                    pass  # It is just starting to listen, or about to end on its own. Try again for a moment.
+            patience = START_PATIENCE_SECONDS if not running else STEER_PATIENCE_SECONDS if steerable else 0
+            # A run waiting for a free slot has done nothing yet, and stopping it would not free one.
+            if run.status != "queued" and run_id not in orch._cancelled and clock() - since >= patience:
+                await self._replace(channel_id, run, waiting[-1]["title"])
+            await asyncio.sleep(0.1)
+
+    async def _replace(self, channel_id: str, run: Run, title: str) -> None:
+        """Stop a run so the briefings waiting for its agent start now."""
+        def announce() -> bool:
+            if self.store.get_run(run.run_id).status in TERMINAL_STATUSES:
+                return False
+            trigger = self.store.get_event(channel_id, run.trigger_seq)
+            self._replaced[run.run_id] = title
+            self._interrupted[channel_id, run.agent_id] = run.run_id
+            self.orch._publish(self.orch._append(channel_id, "system", "system", "system", {
+                "code": "run_replaced", "run_id": run.run_id,
+                "text": f"@{self.alias()} stopped {self.store.get_agent(run.agent_id).handle}'s turn to start \"{title}\".",
+            }, chain_id=trigger.chain_id, hop=trigger.hop))
+            return True
+
+        if await self.orch._call(channel_id, announce):
+            await self.orch.cancel_run(run.run_id)
+
+    def carry(self, channel_id: str, events: list[Event], chain_id: int) -> None:
+        """Track briefings delivered into another chain's run. Runs inside the caller's transaction."""
+        for event in events:
+            if _is_briefing(event) and event.chain_id != chain_id:
+                self.store.update_everything_task(event.payload["everything_task"]["task_id"],
+                                                  carrier_chain_id=chain_id)
 
     def settle(self, channel_id: str) -> None:
         """Close tasks whose chain has no run or delivery left. Runs in the channel's mailbox."""
         if self.orch._closing:
             return
         for task in self.store.everything_tasks(channel_id=channel_id, open_only=True):
-            if task["status"] != "running" or self.store.chain_is_active(channel_id, task["chain_id"]):
+            if task["status"] != "running" or any(self.store.chain_is_active(channel_id, chain)
+                                                   for chain in self._chains(task)):
                 continue
-            runs = [run for run in self.store.chain_runs(channel_id, task["chain_id"])
-                    if run.trigger_seq >= task["message_seq"]]
+            # A run that was already going when the briefing was steered into it counts too.
+            briefed = self.store.get_event(channel_id, task["message_seq"]).ts
+            runs = [run for run in self._runs(task) if (run.ended_at or "") >= briefed]
             last = max(runs, key=lambda run: (run.ended_at or "", run.trigger_seq), default=None)
             status = {"completed": "finished", "failed": "failed"}.get(last.status if last else "", "cancelled")
             error = last.error if last else None
             detail = error.get("message") if isinstance(error, dict) else error
+            title = self._replaced.get(last.run_id) if last and status == "cancelled" else None
+            replaced = f"Stopped to start \"{title}\"" if title else None
             updated = self.store.update_everything_task(task["task_id"], status=status,
-                                                        error=detail if status == "failed" else None)
-            message = self.store.last_chain_message(channel_id, task["chain_id"])
+                                                        error=detail if status == "failed" else replaced)
+            message = self._last_message(task)
             said = message if message and message.seq > task["message_seq"] else None
             inbox = None
             if status == "failed":
@@ -699,12 +808,23 @@ class Everything:
             self._spawn(self._task_changed(updated, inbox))
 
     def isolate(self, channel_id: str, events: list[Event]) -> int:
-        """How many leading deliveries share one task (or none), so chains never mix in a run."""
+        """How many leading deliveries may share a run.
+
+        Work inside a task keeps to its own chain. A briefing may join what
+        waits before it, so it never queues; ``carry`` then tracks its task.
+        """
         def task_chain(event: Event) -> int | None:
             return event.chain_id if self.store.everything_tasks(
                 channel_id=channel_id, chain_id=event.chain_id, limit=1) else None
-        first = task_chain(events[0])
-        return next((index for index, event in enumerate(events) if task_chain(event) != first), len(events))
+        chains = [task_chain(event) for event in events]
+        same = next((index for index, chain in enumerate(chains) if chain != chains[0]), len(events))
+        joined = 0
+        for index, event in enumerate(events):
+            if _is_briefing(event):
+                joined = index + 1
+            elif chains[index] is not None:
+                break
+        return max(same, joined)
 
     # -- The agent's replies -----------------------------------------------
 
@@ -742,8 +862,7 @@ class Everything:
         for item in (event, *notices):
             orch._publish(item)
         self.publish()
-        for task_id in pending:
-            self._spawn(self._deliver(task_id))
+        self._deliver_all(pending)
         if prepared.summaries:
             self._spawn(self._summaries_for_agent(prepared.summaries, hop + 1))
         if prepared.errors:
@@ -1006,7 +1125,7 @@ class Everything:
                         "depth": 0})
                     logged = self._log_task(task)
                 self.orch._publish(logged)
-                self._spawn(self._deliver(task["task_id"]))
+                self._deliver_all([task["task_id"]])
             self.publish()
             return event
 
@@ -1068,8 +1187,7 @@ class Everything:
     def _prompt_tasks(self) -> list[dict[str, Any]]:
         tasks = []
         for task in reversed(self.store.everything_tasks(limit=PROMPT_TASKS)):
-            said = (self.store.last_chain_message(task["channel_id"], task["chain_id"])
-                    if task["chain_id"] is not None else None)
+            said = self._last_message(task)
             doing = [f"{self.store.get_agent(item['agent_id']).handle}: {item['activity'] or item['status']}"
                      for item in self._working(task)]
             tasks.append({"task_id": task["task_id"], "title": task["title"],
@@ -1079,15 +1197,24 @@ class Everything:
                           **({"latest_message": _clip(said.payload["text"], 400)} if said else {})})
         return tasks
 
-    def member_note(self, channel_id: str, chain_id: int) -> str:
-        """What agents in other conversations need to know about Everything."""
+    def member_note(self, channel_id: str, chain_id: int, agent_id: str | None = None) -> str:
+        """What agents in other conversations need to know about Everything.
+
+        ``agent_id`` is given when a new turn starts for that agent.
+        """
         if self.channel() is None:
             return ""
         alias = html.escape(self.alias())
-        task = next(iter(self.store.everything_tasks(channel_id=channel_id, chain_id=chain_id, limit=1)), None)
-        if task is not None:
+        tasks = self._chain_tasks(channel_id, chain_id)
+        if tasks:
+            stopped = self._interrupted.pop((channel_id, agent_id), None) if agent_id else None
+            interruption = (
+                f"@{alias} stopped your previous turn here to start this work. That turn may have left changes half "
+                "done, so check the current state first. Do not continue it unless this message asks for it.\n"
+                if stopped and self.store.get_run(stopped).status == "cancelled" else "")
+            title = "; ".join(task["title"] for task in reversed(tasks))
             return (
-                f"<everything_task title={json.dumps(task['title'], ensure_ascii=False)}>\n"
+                f"<everything_task title={json.dumps(title, ensure_ascii=False)}>\n{interruption}"
                 f"This work was delegated by @{alias}, who coordinates channels for the user and is not a member here. "
                 f"The agent @{alias} addressed owns the task and reports for it. When it is complete, blocked, or "
                 f"needs a decision, that agent writes one message containing @{alias} with the outcome, validation, "

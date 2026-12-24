@@ -269,6 +269,8 @@ CREATE TABLE IF NOT EXISTS everything_tasks (
     status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'finished', 'failed', 'cancelled')),
     error TEXT,
     chain_id INTEGER,
+    -- The chain of the run that took the latest briefing, when that run was started by other work.
+    carrier_chain_id INTEGER,
     message_seq INTEGER,
     reported_seq INTEGER NOT NULL DEFAULT 0,
     depth INTEGER NOT NULL DEFAULT 0,

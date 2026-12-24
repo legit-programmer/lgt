@@ -58,7 +58,7 @@ Already dispatched turns retain their original prompts. A steer already waiting 
 
 ## Everything's deliveries
 
-Delegated work and ordinary messages never share a run: `Everything.isolate` cuts a batch where the task chain changes. Everything's own runs skip the global run semaphore. When a run ends, `Everything.settle` updates its task.
+Everything's briefings don't wait for a busy agent: they are steered into its run or replace it. `Everything.isolate` cuts a batch where the task chain changes, except that a briefing may join the messages waiting before it. Everything's own runs skip the global run semaphore. When a run ends, `Everything.settle` updates its task.
 
 ## Related
 

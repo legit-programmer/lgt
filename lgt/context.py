@@ -128,10 +128,13 @@ def render_steer(
     handles = {agent.agent_id: agent.handle for agent in store.list_agents()}
     label = message.payload.get("author_handle", handles.get(message.author_id, message.author_id))
     name = html.escape(channel.name, quote=True)
+    note = ("The user sent this message while you were working. It is part of your "
+            "current task: take it into account, adjust what you are doing if it asks you to, "
+            "and continue.") if message.author_kind == "human" else (
+        f"@{html.escape(label)} sent this message while you were working. Handle it in this turn: adjust what "
+        "you are doing if it changes that work, otherwise finish both.")
     return (
-        "<steering>\nThe user sent this message while you were working. It is part of your "
-        "current task: take it into account, adjust what you are doing if it asks you to, "
-        "and continue.\n</steering>\n"
+        f"<steering>\n{note}\n</steering>\n"
         f'<channel name="{name}" new_since="{seq - 1}">\n'
         + "\n".join(_message_lines(store, message, label, edit)) + "\n</channel>"
     )

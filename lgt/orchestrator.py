@@ -1171,6 +1171,8 @@ class Orchestrator:
             files = tuple(self.store.message_attachments(channel_id, [target_seq]))
             edits_through_seq = channel.next_seq - 1
             prompt = render_steer(self.store, channel_id, target_seq, edits_through_seq=edits_through_seq)
+            if message.author_kind == "everything":
+                prompt = self.everything.member_note(channel_id, message.chain_id) + prompt
             return item, run, runner, prompt, files, edits_through_seq
 
         item, run, runner, prompt, files, edits_through_seq = await self._call(channel_id, reserve)
@@ -1195,9 +1197,11 @@ class Orchestrator:
             with self.store.transaction():
                 if current is not None and current.state in PENDING_QUEUE_STATES:
                     self.store.update_queue(item.queue_id, state="dispatched")
-                event = self._append(channel_id, "delivery_steered", "human", self.human_id, {
+                self.everything.carry(channel_id, [message], self.store.get_event(channel_id, run.trigger_seq).chain_id)
+                event = self._append(channel_id, "delivery_steered", message.author_kind, message.author_id, {
                     "target_seq": target_seq, "agent_id": run.agent_id, "run_id": run.run_id,
                     "edits_through_seq": edits_through_seq,
+                    **({"author_handle": message.payload["author_handle"]} if message.author_kind != "human" else {}),
                 }, chain_id=message.chain_id)
             self._publish(event)
             self._pump(channel_id)
@@ -1208,7 +1212,8 @@ class Orchestrator:
     def _steer_target(self, channel_id: str, item: QueueItem) -> tuple[Run | None, Runner | None, str | None]:
         """The running turn a queued item could be steered into, or why it cannot."""
         message = self.store.get_event(channel_id, item.event_seq)
-        if message.author_kind != "human" or message.author_id != self.human_id:
+        # Everything's briefings are steered too: they never wait behind other work.
+        if message.author_kind != "everything" and (message.author_kind != "human" or message.author_id != self.human_id):
             return None, None, "only your own messages can be steered"
         if message.payload.get("skill"):
             return None, None, "a skill invocation needs a turn of its own"
@@ -1350,7 +1355,7 @@ class Orchestrator:
                 self.store.get_event(channel_id, q.event_seq).payload.get("skill")), None)
             if skill_index is not None:
                 batch = batch[:skill_index] if skill_index else batch[:1]
-            # A delegated task is tracked by its chain, so its work never shares a run.
+            # A delegated task is tracked by its chain, so most of its work never shares a run.
             batch = batch[:self.everything.isolate(channel_id, [
                 self.store.get_event(channel_id, q.event_seq) for q in batch])]
             self._dispatch(channel_id, agent_id, batch)
@@ -1385,6 +1390,8 @@ class Orchestrator:
                      "delivery_seqs": sorted({q.event_seq for q in batch})},
                     run_id=run.run_id, chain_id=trigger.chain_id, hop=trigger.hop,
                 )
+                self.everything.carry(channel_id, [self.store.get_event(channel_id, q.event_seq) for q in batch],
+                                      trigger.chain_id)
             for queued in batch:
                 self.store.update_queue(queued.queue_id, state="dispatched")
         if created:
@@ -1394,7 +1401,7 @@ class Orchestrator:
             if channel.everything:
                 prompt = self.everything.render_turn(channel, plan, end_seq, delivery_seqs)
             else:
-                prompt = (self.everything.member_note(channel_id, trigger.chain_id)
+                prompt = (self.everything.member_note(channel_id, trigger.chain_id, agent_id)
                           + render_turn(self.store, agent, channel, plan, end_seq, delivery_seqs))
             turn = Turn(run, agent, channel, prompt, plan.session, files, delivery_seqs,
                         chat_only=channel.everything)

@@ -227,6 +227,6 @@ export function taskView(task: EverythingTaskPayload, live: EverythingLiveTask |
     case "failed":
       return { state: "failed", label: "Failed", detail: task.error, agentIds: fallback };
     case "cancelled":
-      return { state: "idle", label: "Stopped", detail: null, agentIds: fallback };
+      return { state: "idle", label: "Stopped", detail: task.error, agentIds: fallback };
   }
 }

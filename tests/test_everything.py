@@ -11,6 +11,7 @@ from lgt.orchestrator import Orchestrator
 from lgt.store import Store
 from lgt.streaming_adapter import ClaudeRunner
 from tests.support import ControlledFactory, eventually, settings
+from tests.test_steering import SteerableFactory
 
 
 class Registry:
@@ -233,19 +234,117 @@ async def test_cancelled_task_is_recorded_without_waking_everything(ws):
     assert not ws.events(ws.home, "everything_inbox") and len(ws.runs(ws.home)) == 1
 
 
-async def test_delegated_work_does_not_share_a_run_with_the_users_message(ws):
+def delegate(ws, title, prompt="Do it", **extra):
+    return {"type": "delegate", "channel": ws.roblox, "title": title, "prompt": prompt, **extra}
+
+
+def steerable(ws):
+    ws.factory = ws.orch.runner_factory = SteerableFactory()
+    return ws.factory
+
+
+async def running(ws, channel_id, count=1):
+    run = await ws.next_run(channel_id, count)
+    await eventually(lambda: ws.store.get_run(run.turn.run.run_id).status == "running")
+    return run
+
+
+def task(ws, title):
+    return next(item for item in ws.store.everything_tasks() if item["title"] == title)
+
+
+async def test_work_for_a_busy_agent_is_steered_into_its_turn(ws):
+    steerable(ws)
     await ws.setup(ws.roblox)
     await ws.orch.send_message(ws.roblox, "first")
-    busy = await ws.next_run(ws.roblox, 1)
+    busy = await running(ws, ws.roblox)
     await ws.orch.send_message(ws.roblox, "mine")
-    (await ws.ask("Go")).finish(act("Ok", {"type": "delegate", "channel": ws.roblox, "title": "Go", "prompt": "theirs"}))
-    await eventually(lambda: len(ws.store.queue(ws.roblox, "awaiting_agent")) == 2)
-    busy.finish()
-    mine = await ws.next_run(ws.roblox, 2)
-    assert len(mine.turn.delivery_seqs) == 1
-    mine.finish()
-    theirs = await ws.next_run(ws.roblox, 3)
-    assert ws.store.get_event(ws.roblox, theirs.turn.run.trigger_seq).payload["text"] == "theirs"
+    (await ws.ask("Go")).finish(act("Ok", delegate(ws, "Go", "theirs")))
+    await eventually(lambda: ws.events(ws.roblox, "delivery_steered"))
+    prompt = busy.steered[0][0]
+    assert "theirs" in prompt and "@chief sent this message" in prompt and '<everything_task title="Go">' in prompt
+    steered, = ws.events(ws.roblox, "delivery_steered")
+    assert (steered.author_kind, steered.payload["author_handle"]) == ("everything", "chief")
+    # The user's own message still waits, and the task lives as long as the turn that took it.
+    assert [q.event_seq for q in ws.store.queue(ws.roblox, "awaiting_agent")] == [ws.events(ws.roblox, "message")[1].seq]
+    assert len(ws.runs(ws.roblox)) == 1 and task(ws, "Go")["status"] == "running"
+    assert [a["agent_id"] for a in ws.orch.everything.state()["tasks"][0]["agents"]] == ["coder"]
+    busy.finish("@chief Both done.")
+    await eventually(lambda: task(ws, "Go")["status"] == "finished")
+    chief = await ws.next_run(ws.home, 2)
+    inbox, = ws.events(ws.home, "everything_inbox")
+    assert (inbox.payload["type"], inbox.payload["task_id"]) == ("report", task(ws, "Go")["task_id"])
+    # A follow-up after that starts normally, on the task's own chain.
+    chief.finish(act("One more.", {"type": "follow_up", "task": task(ws, "Go")["task_id"], "prompt": "Also this"}))
+    await eventually(lambda: task(ws, "Go")["status"] == "running" and task(ws, "Go")["carrier_chain_id"] is None)
+
+
+async def test_a_turn_that_cannot_be_steered_is_stopped_for_new_work(ws):
+    await ws.setup(ws.roblox)
+    await ws.orch.send_message(ws.roblox, "first")
+    busy = await running(ws, ws.roblox)
+    await ws.orch.send_message(ws.roblox, "mine")
+    (await ws.ask("Go")).finish(act("Ok", delegate(ws, "Go", "theirs")))
+    fresh = await ws.next_run(ws.roblox, 2)
+    assert busy.cancelled and ws.store.get_run(busy.turn.run.run_id).status == "cancelled"
+    # What the user had queued goes along instead of holding the new work back.
+    assert [ws.store.get_event(ws.roblox, seq).payload["text"] for seq in fresh.turn.delivery_seqs] == ["mine", "theirs"]
+    assert "stopped your previous turn" in fresh.turn.prompt
+    assert "stopped coder's turn" in ws.events(ws.roblox, "system")[-1].payload["text"]
+    fresh.finish("@chief Done.")
+    await eventually(lambda: task(ws, "Go")["status"] == "finished")
+    assert not ws.orch.everything._interrupted
+
+
+async def test_a_task_stopped_for_another_says_why_without_waking_everything(ws):
+    await ws.setup(ws.roblox)
+    (await ws.ask("Go")).finish(act("Ok", delegate(ws, "Old")))
+    await running(ws, ws.roblox)
+    (await ws.ask("Now this", 2)).finish(act("Ok", delegate(ws, "New")))
+    await ws.next_run(ws.roblox, 2)
+    await eventually(lambda: task(ws, "Old")["status"] == "cancelled")
+    assert task(ws, "Old")["error"] == 'Stopped to start "New"' and task(ws, "New")["status"] == "running"
+    assert not ws.events(ws.home, "everything_inbox")
+
+
+async def test_tasks_for_one_agent_in_one_message_share_a_turn(ws):
+    await ws.setup(ws.roblox)
+    (await ws.ask("Go")).finish(act("Ok", delegate(ws, "One"), delegate(ws, "Two"), delegate(ws, "Three", agent="tester")))
+    await ws.next_run(ws.roblox, 2)
+    coder, tester = sorted(ws.runs(ws.roblox), key=lambda run: run.turn.agent.agent_id)
+    assert len(coder.turn.delivery_seqs) == 2 and "One; Two" in coder.turn.prompt
+    coder.finish("@chief Both done.")
+    await eventually(lambda: task(ws, "One")["status"] == task(ws, "Two")["status"] == "finished")
+    assert task(ws, "Three")["status"] == "running" and not tester.cancelled
+    await ws.next_run(ws.home, 2)
+    inbox, = ws.events(ws.home, "everything_inbox")
+    assert set(inbox.payload["task_ids"]) == {task(ws, "One")["task_id"], task(ws, "Two")["task_id"]}
+
+
+async def test_a_turn_that_refuses_steering_gets_a_moment_to_end(ws, monkeypatch):
+    steerable(ws).accept = False
+    await ws.setup(ws.roblox)
+    await ws.orch.send_message(ws.roblox, "first")
+    ending = await running(ws, ws.roblox)
+    (await ws.ask("Go")).finish(act("Ok", delegate(ws, "Go")))
+    await eventually(lambda: ws.store.queue(ws.roblox, "awaiting_agent"))
+    await asyncio.sleep(0.25)
+    ending.finish("My answer")
+    stuck = await running(ws, ws.roblox, 2)
+    assert not ending.cancelled and ws.store.get_run(ending.turn.run.run_id).status == "completed"
+    monkeypatch.setattr("lgt.everything.STEER_PATIENCE_SECONDS", 0.2)
+    (await ws.ask("And this", 2)).finish(act("Ok", delegate(ws, "Next")))
+    await ws.next_run(ws.roblox, 3)
+    assert stuck.cancelled
+
+
+def test_older_task_tables_gain_the_carrier_column(tmp_path):
+    store = Store(tmp_path / "db.sqlite")
+    store.conn.execute("ALTER TABLE everything_tasks DROP COLUMN carrier_chain_id")
+    store.close()
+    store = Store(tmp_path / "db.sqlite")
+    assert store.everything_tasks(channel_id="none", chain_id=1) == []
+    store.close()
 
 
 @pytest.mark.parametrize("text", ["@chief what's left?", "Ask @Chief: what's left?"])

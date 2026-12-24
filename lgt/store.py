@@ -237,6 +237,7 @@ class Store:
                 "everything": "INTEGER NOT NULL DEFAULT 0 CHECK (everything IN (0, 1))",
             },
             "dispatch_queue": {"task_owner_id": "TEXT REFERENCES agents(agent_id)"},
+            "everything_tasks": {"carrier_chain_id": "INTEGER"},
         }
         with self.transaction():
             for table, columns in additions.items():
@@ -1300,10 +1301,12 @@ class Store:
                          open_only: bool = False, limit: int | None = None) -> list[dict[str, Any]]:
         """Delegated tasks, newest first."""
         clauses, params = [], []
-        for column, value in (("channel_id", channel_id), ("chain_id", chain_id)):
-            if value is not None:
-                clauses.append(f"{column} = ?")
-                params.append(value)
+        if channel_id is not None:
+            clauses.append("channel_id = ?")
+            params.append(channel_id)
+        if chain_id is not None:
+            clauses.append("(chain_id = ? OR carrier_chain_id = ?)")
+            params += [chain_id, chain_id]
         if open_only:
             clauses.append("status IN ('pending', 'running')")
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
@@ -1316,7 +1319,8 @@ class Store:
 
     def update_everything_task(self, task_id: str, **fields: Any) -> dict[str, Any]:
         self._update_everything("everything_tasks", "task_id", task_id, {**fields, "updated_at": utc_now()},
-                                frozenset({"agent_id", "prompt", "status", "error", "chain_id", "message_seq",
+                                frozenset({"agent_id", "prompt", "status", "error", "chain_id", "carrier_chain_id",
+                                           "message_seq",
                                            "reported_seq", "depth", "updated_at"}))
         return self.get_everything_task(task_id)
 

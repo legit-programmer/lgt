@@ -470,6 +470,10 @@ The top-level `activity` is what Everything is doing on its current reply, or nu
 
 The `queued` run-status event of every run, in any channel, lists the event seqs it picked up in `delivery_seqs`. In Everything, a message is delivered while it is queued or its run is starting, and seen once that run reports `running` (or `completed`). A run that fails before then never saw it.
 
+### Busy agents
+
+Work from Everything never waits behind other work in its channel. If the agent has a run there, the briefing is steered into it: a `delivery_steered` event with `author_kind: "everything"` and `author_handle`. If the harness can't be steered, or keeps refusing for 5 seconds, that run is cancelled, whoever started it, and a new one starts. The channel gets a `system` event with `code: "run_replaced"` and the stopped `run_id`; a task stopped this way is `cancelled`, with the reason in `error`. Messages the person queued for that agent join the new run. A `report` covering several tasks lists them in `task_ids`.
+
 ### Alias
 
 The person can write `@<alias>` in any channel or DM. That message reaches Everything, which replies in its own channel. Its `routing_decision` has `method` and `reason_code` set to `everything` and an empty `agents` list, unless another agent is mentioned too. Agents reach Everything only from connected channels or while working on a task it gave them.
