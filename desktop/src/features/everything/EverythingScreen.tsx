@@ -47,7 +47,6 @@ function Conversation({ channelId, anchorSeq, state }: EverythingScreenProps & {
   }, [sideChannel]);
 
   if (!channel) return null;
-  const typing = channel.active_runs.length > 0;
   return (
     <div className={`channel-screen everything-screen${sideChannel ? " has-side-channel" : ""}`}>
       <section ref={pane} inert={compact && detailOpen} className="fv-pane-glass conversation" aria-label="Everything">
@@ -61,7 +60,7 @@ function Conversation({ channelId, anchorSeq, state }: EverythingScreenProps & {
             </div>
           )}
           render={(events) => (
-            <ChatView events={events} ctx={ctx} typing={typing} alias={state.alias} agentId={state.agent_id} onOpenChannel={openChannel} />
+            <ChatView events={events} ctx={ctx} activity={state.activity} hasChannels={state.channels.length > 0} alias={state.alias} agentId={state.agent_id} onOpenChannel={openChannel} />
           )} />
         <div ref={composerArea} className="conversation-composer">
           <Composer channelId={channelId} members={[]} allowMentions={false} simple reply={reply} replyLoading={replyLoading}

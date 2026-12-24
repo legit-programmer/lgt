@@ -41,6 +41,11 @@ PROMPT_TASKS = 20
 CONCURRENT_SUMMARIES = 2
 
 _BLOCK = re.compile(r"^```lgt-everything[ \t]*\r?\n(.*?)\r?\n```[ \t]*$", re.DOTALL | re.MULTILINE)
+_OPEN_BLOCK = re.compile(r"^```lgt-everything", re.MULTILINE)
+_ACTION_TYPE = re.compile(r'"type"\s*:\s*"(\w+)"')
+# What the agent is doing while it writes an action block, by the action's type.
+_ACTION_PHASES = {"delegate": "delegating", "follow_up": "delegating", "summarize": "summarizing", "ask": "asking",
+                  "propose_channel": "proposing", "propose_agent": "proposing"}
 _HANDLE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]*")
 _ALIAS = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,31}")
 _NEW_AGENT_FIELDS = ("handle", "name", "description", "harness", "model", "system_prompt")
@@ -180,6 +185,8 @@ class Everything:
         self._summarizing: dict[str, asyncio.Task] = {}
         self._summary_slots = asyncio.Semaphore(CONCURRENT_SUMMARIES)
         self._published: dict[str, Any] | None = None
+        # The text each running reply has streamed so far, to tell what it is doing.
+        self._streams: dict[str, str] = {}
 
     # -- Configuration -----------------------------------------------------
 
@@ -308,9 +315,11 @@ class Everything:
     def state(self) -> dict[str, Any]:
         channel = self.channel()
         if channel is None:
-            return {"channel_id": None, "alias": DEFAULT_ALIAS, "agent_id": None, "channels": [], "tasks": []}
+            return {"channel_id": None, "alias": DEFAULT_ALIAS, "agent_id": None, "activity": None,
+                    "channels": [], "tasks": []}
         return {
             "channel_id": channel.channel_id, "alias": self.alias(), "agent_id": self._agent_id(channel),
+            "activity": self._activity(channel.channel_id),
             "channels": [{key: row[key] for key in ("channel_id", "purpose", "summary", "summary_status",
                                                     "summary_error", "summary_updated_at")}
                          for row in self.store.everything_connections().values()],
@@ -318,6 +327,33 @@ class Everything:
                        "agents": self._working(task)}
                       for task in reversed(self.store.everything_tasks(open_only=True))],
         }
+
+    def _activity(self, channel_id: str) -> dict[str, Any] | None:
+        """What Everything is doing on its current reply; None until its agent has started."""
+        run = next((run for run in self.store.list_runs(channel_id, active_only=True) if run.status == "running"), None)
+        if run is None:
+            return None
+        text = self._streams.get(run.run_id, "")
+        if text:
+            block = _OPEN_BLOCK.search(text)
+            types = _ACTION_TYPE.findall(text, block.start()) if block else []
+            phase = next((_ACTION_PHASES[kind] for kind in reversed(types) if kind in _ACTION_PHASES), "writing")
+            return {"phase": phase, "channel_name": None}
+        trigger = self.store.get_event(channel_id, run.trigger_seq)
+        kind = trigger.payload["type"] if trigger.kind == "everything_inbox" else None
+        phase = "thinking" if kind in {None, "mention"} else "retrying" if kind == "action_error" else "reading"
+        return {"phase": phase, "channel_name": trigger.payload.get("channel_name") if phase == "reading" else None}
+
+    def stream(self, run_id: str, text: str) -> None:
+        """Follow a reply as it is written, without showing its text."""
+        before = self._streams.get(run_id, "")
+        self._streams[run_id] = before + text
+        # Only the first text and action blocks change the activity.
+        if not before or _OPEN_BLOCK.search(self._streams[run_id]):
+            self.publish()
+
+    def stream_ended(self, run_id: str) -> None:
+        self._streams.pop(run_id, None)
 
     def _working(self, task: dict[str, Any]) -> list[dict[str, Any]]:
         """Agents busy on a task now, with what each is doing."""

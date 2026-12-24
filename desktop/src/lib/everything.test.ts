@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EverythingLiveTask, EverythingTaskPayload, WorkspaceEvent } from "../api/types";
-import { buildChat, responseKey, taskView, type BubbleItem } from "./everything";
+import { activityLines, buildChat, responseKey, taskView, type BubbleItem } from "./everything";
 import { buildTimeline } from "./timeline";
 
 function ev(seq: number, kind: string, payload: object, extra: Partial<WorkspaceEvent> = {}, minute = seq): WorkspaceEvent {
@@ -19,6 +19,12 @@ const live = (extra: Partial<EverythingLiveTask> = {}): EverythingLiveTask => ({
   task_id: "t1", channel_id: "c1", status: "running", agents: [], ...extra,
 });
 const bubbles = (events: WorkspaceEvent[]) => buildChat(events).items.filter((item): item is BubbleItem => item.type === "bubble");
+
+it("says what Everything is doing, and only mentions channels it has", () => {
+  expect(activityLines({ phase: "thinking", channel_name: null }, true)).toEqual(["Working on it", "Looking through your channels", "Still on it"]);
+  expect(activityLines({ phase: "thinking", channel_name: null }, false)).toEqual(["Working on it", "Still on it"]);
+  expect(activityLines({ phase: "reading", channel_name: "#backend" }, true)[0]).toBe("Reading the update from #backend");
+});
 
 describe("buildChat", () => {
   it("keeps working notes out of the conversation and attaches the latest task state to its message", () => {
@@ -41,6 +47,22 @@ describe("buildChat", () => {
       ev(4, "message", { text: "Asked again", ...named }, agent), ev(5, "everything_task", task({ status: "finished" })),
     ]);
     expect([...chat.tasks]).toEqual([[2, [task({ status: "finished" })]], [4, [task({ status: "finished" })]]]);
+  });
+
+  it("shows Delivered until the agent starts on a message, then Seen", () => {
+    const run = (seq: number, status: string, extra = {}) => ev(seq, "run_status", { run_id: "r1", status, ...extra });
+    const wait = [{ queue_id: 1, event_seq: 5, agent_id: "a1", state: "awaiting_agent" as const, created_at: "", steerable: false }];
+    const receipts = (events: WorkspaceEvent[], queue: typeof wait = []) => buildChat(events, queue).items
+      .flatMap((item) => (item.type === "bubble" && item.side === "me" ? [item.receipt?.state ?? null] : []));
+    const log = [ev(1, "message", { text: "a" }, human), ev(2, "message", { text: "b" }, human), run(3, "queued", { delivery_seqs: [1, 2] })];
+    expect(receipts(log)).toEqual([null, "delivered"]);
+    log.push(run(4, "running"), ev(5, "message", { text: "c" }, human));
+    expect(receipts(log, wait)).toEqual([null, "seen", "delivered"]);
+    const [, b] = bubbles([...log, run(6, "completed")]);
+    expect(b.receipt).toEqual({ state: "seen", ts: log[3].ts });
+    // Never claimed for a message whose run failed before it started, or without a record.
+    expect(receipts([log[0], log[1], log[2], run(4, "failed")])).toEqual([null, "delivered"]);
+    expect(receipts([log[0]])).toEqual([null]);
   });
 
   it("joins bubbles from one side until a pause, a card or the other side", () => {

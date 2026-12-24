@@ -3,8 +3,8 @@ id: 20261008-run-lifecycle
 title: Run lifecycle
 tags: [backend, runs]
 created: 2026-10-08
-updated: 2026-12-14
-related: [20261008-dispatch-and-queue, 20261008-harness-adapters, 20261008-context-and-sessions, 20261008-live-state, 20261025-focus-mode, 20261208-message-steering]
+updated: 2026-12-24
+related: [20261008-dispatch-and-queue, 20261008-harness-adapters, 20261008-context-and-sessions, 20261008-live-state, 20261025-focus-mode, 20261208-message-steering, 20261224-everything]
 summary: Run statuses and the events they emit, how runner output becomes log events, cancellation, failure normalization, and orphan recovery after a crash.
 ---
 
@@ -47,7 +47,7 @@ Terminal `run_status` events written by `Orchestrator._finish` always include `f
 
 `_append_output` tracks the last committed message seq and phase per run. `_finish` clears that tracking after selecting the final reply.
 
-The queued status event also records `inbox_trigger_seq`, the latest ordinary human delivery in the dispatch batch (null for agent-only or skill work). This supports the opt-in Finished work inbox without treating agent-generated follow-ups as human-started merely because they share the original chain. Steering does not reclassify a running turn.
+The queued status event also records `inbox_trigger_seq`, the latest ordinary human delivery in the dispatch batch (null for agent-only or skill work). This supports the opt-in Finished work inbox without treating agent-generated follow-ups as human-started merely because they share the original chain. Steering does not reclassify a running turn. `delivery_seqs` lists every event the run picked up; [Everything](everything.md) derives its Seen receipts from it.
 
 ## Errors (`lgt/run_errors.py`)
 
@@ -76,3 +76,4 @@ Removing a member, archiving a channel, retiring an agent and shutdown all go th
 - [Harness adapters](harness-adapters.md) — the producers of `NormalizedEvent`.
 - [Context and sessions](context-and-sessions.md) — what clean or dirty sessions mean.
 - [Live state](live-state.md) — the `agent_status` and `usage` frames runs drive.
+- [Everything](everything.md) — reads `delivery_seqs` for Seen receipts.

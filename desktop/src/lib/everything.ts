@@ -1,5 +1,5 @@
 import type {
-  AttachmentSummary, EverythingActions, EverythingLiveTask, EverythingResponsePayload, EverythingTaskPayload,
+  AttachmentSummary, EverythingActions, EverythingActivity, EverythingLiveTask, EverythingResponsePayload, EverythingTaskPayload,
   MessagePayload, QueueItem, RunStatusPayload, WorkspaceEvent,
 } from "../api/types";
 
@@ -9,6 +9,9 @@ import type {
  * never become items; tasks and answers attach to the bubble they belong to.
  * Pure, so it is unit tested.
  */
+
+/** Seen means the agent's run has started on the message, not just that it was handed over. */
+export type Receipt = { state: "delivered" } | { state: "seen"; ts: string };
 
 export interface BubbleItem {
   type: "bubble";
@@ -20,6 +23,8 @@ export interface BubbleItem {
   edited: boolean;
   attachments: AttachmentSummary[];
   queued: boolean;
+  /** Shown under the person's latest message in each state; null where it isn't shown or known. */
+  receipt: Receipt | null;
   /** Where the person wrote this, when they mentioned Everything in another conversation. */
   via: { channelId: string; name: string; seq: number } | null;
   actions: EverythingActions | null;
@@ -64,6 +69,11 @@ export function buildChat(events: WorkspaceEvent[], queue: QueueItem[] = []): Ch
   const latest = new Map<string, EverythingTaskPayload>();
   const responses = new Map<string, EverythingResponsePayload>();
   const answers = new Map<number, string>();
+  const receipts = new Map<number, Receipt>([...queued].map((seq) => [seq, { state: "delivered" }]));
+  const pickedUp = new Map<string, number[]>();
+  const seen = (seq: number, ts: string) => {
+    if (receipts.get(seq)?.state !== "seen") receipts.set(seq, { state: "seen", ts });
+  };
   for (const event of events) {
     if (event.kind === "message_edit") {
       const edit = event.payload as { target_seq: number; text?: string; deleted?: boolean };
@@ -74,6 +84,16 @@ export function buildChat(events: WorkspaceEvent[], queue: QueueItem[] = []): Ch
     } else if (event.kind === "everything_response") {
       const response = event.payload as unknown as EverythingResponsePayload;
       responses.set(responseKey(response.target_seq, response.proposal_id), response);
+    } else if (event.kind === "run_status") {
+      const run = event.payload as unknown as RunStatusPayload;
+      if (run.delivery_seqs) {
+        pickedUp.set(run.run_id, run.delivery_seqs);
+        for (const seq of run.delivery_seqs) receipts.set(seq, { state: "delivered" });
+      } else if (run.status === "running" || run.status === "completed") {
+        for (const seq of pickedUp.get(run.run_id) ?? []) seen(seq, event.ts);
+      }
+    } else if (event.kind === "delivery_steered") {
+      seen((event.payload as { target_seq: number }).target_seq, event.ts);
     } else if (event.kind === "message") {
       const payload = event.payload as unknown as MessagePayload;
       if (payload.answers_seq !== undefined) answers.set(payload.answers_seq, payload.text);
@@ -94,7 +114,7 @@ export function buildChat(events: WorkspaceEvent[], queue: QueueItem[] = []): Ch
     items.push({
       type: "bubble", key: `msg:${event.seq}`, seq: event.seq, side, event: event as unknown as WorkspaceEvent<MessagePayload>,
       text: edit?.text ?? payload.text, edited: edit?.text !== undefined, attachments: payload.attachments ?? [],
-      queued: queued.has(event.seq), via: null, actions: null, first: true, last: true, ...rest,
+      queued: queued.has(event.seq), receipt: side === "me" ? receipts.get(event.seq) ?? null : null, via: null, actions: null, first: true, last: true, ...rest,
     });
   };
 
@@ -144,7 +164,40 @@ export function buildChat(events: WorkspaceEvent[], queue: QueueItem[] = []): Ch
     previous.last = false;
     item.first = false;
   }
+  // One receipt per state is enough, as in messaging apps. Waiting messages keep theirs, next to Cancel.
+  const shown = new Set<Receipt["state"]>();
+  for (const item of [...items].reverse()) {
+    if (item.type !== "bubble" || !item.receipt) continue;
+    const { state } = item.receipt;
+    if (!item.queued && (shown.has(state) || (state === "delivered" && shown.has("seen")))) item.receipt = null;
+    shown.add(state);
+  }
   return { items, tasks, responses, answers };
+}
+
+/** How long each line of a phase stays before the next one, in milliseconds. */
+export const ACTIVITY_STEP_MS = 4000;
+
+/** What to say beside the typing dots. Later lines only show that a long step is still going. */
+export function activityLines({ phase, channel_name: channel }: EverythingActivity, hasChannels: boolean): string[] {
+  switch (phase) {
+    case "thinking":
+      return ["Working on it", ...(hasChannels ? ["Looking through your channels"] : []), "Still on it"];
+    case "reading":
+      return [channel ? `Reading the update from ${channel}` : "Reading the update", "Still on it"];
+    case "retrying":
+      return ["Trying another way", "Still on it"];
+    case "writing":
+      return ["Writing"];
+    case "delegating":
+      return ["Handing it over"];
+    case "summarizing":
+      return ["Asking for a fresh summary"];
+    case "asking":
+      return ["Writing you a question"];
+    case "proposing":
+      return ["Putting a proposal together"];
+  }
 }
 
 export interface TaskView {

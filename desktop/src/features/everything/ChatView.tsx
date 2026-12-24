@@ -1,11 +1,11 @@
-import { Clock, CornerUpLeft, Pencil, RotateCcw, Square, TriangleAlert } from "lucide-react";
-import { useMemo, useState, type MouseEvent } from "react";
+import { Check, CheckCheck, CornerUpLeft, Pencil, RotateCcw, Square, TriangleAlert } from "lucide-react";
+import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { api } from "../../api/client";
-import type { WorkspaceEvent } from "../../api/types";
+import type { EverythingActivity, WorkspaceEvent } from "../../api/types";
 import { Collapsible } from "../../components/Collapsible";
 import { Markdown } from "../../components/Markdown";
 import { WorkingDots } from "../../components/Status";
-import { buildChat, responseKey, type BubbleItem, type Chat } from "../../lib/everything";
+import { ACTIVITY_STEP_MS, activityLines, buildChat, responseKey, type BubbleItem, type Chat } from "../../lib/everything";
 import { clockTime, dayTime } from "../../lib/format";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
@@ -21,14 +21,15 @@ const EMPTY_QUEUE: never[] = [];
 interface ChatViewProps {
   events: WorkspaceEvent[];
   ctx: BlockContext;
-  typing: boolean;
+  activity: EverythingActivity | null;
+  hasChannels: boolean;
   alias: string;
   agentId: string | null;
   onOpenChannel: (channelId: string, anchorSeq?: number) => void;
 }
 
 /** The conversation as text messages: the person on the right, Everything on the left. */
-export function ChatView({ events, ctx, typing, alias, agentId, onOpenChannel }: ChatViewProps) {
+export function ChatView({ events, ctx, activity, hasChannels, alias, agentId, onOpenChannel }: ChatViewProps) {
   const queue = useWorkspace((s) => s.queues[ctx.channelId] ?? EMPTY_QUEUE);
   const chat = useMemo(() => buildChat(events, queue), [events, queue]);
   const navigate = useUi((s) => s.navigate);
@@ -57,12 +58,30 @@ export function ChatView({ events, ctx, typing, alias, agentId, onOpenChannel }:
             return <Bubble key={item.key} item={item} chat={chat} ctx={ctx} onOpenChannel={onOpenChannel} />;
         }
       })}
-      {typing ? (
-        <div className="chat-row chat-row--them is-first is-last" role="status" aria-label={`${alias} is typing`}>
-          <div className="chat-bubble chat-typing"><WorkingDots /></div>
-        </div>
+      {activity ? (
+        <Typing key={`${activity.phase}:${activity.channel_name}`} lines={activityLines(activity, hasChannels)} alias={alias} />
       ) : null}
     </>
+  );
+}
+
+/** The typing bubble. Its text moves on while one step takes long, and stops at the last line. */
+export function Typing({ lines, alias }: { lines: string[]; alias: string }) {
+  const [step, setStep] = useState(0);
+  const last = lines.length - 1;
+  useEffect(() => {
+    if (step >= last) return;
+    const timer = setTimeout(() => setStep(step + 1), ACTIVITY_STEP_MS);
+    return () => clearTimeout(timer);
+  }, [step, last]);
+  return (
+    <div className="chat-row chat-row--them is-first is-last" role="status">
+      <div className="chat-bubble chat-typing">
+        <WorkingDots />
+        <span className="fv-sr-only">{alias}: </span>
+        <span key={step} className="chat-typing-text">{lines[Math.min(step, last)]}…</span>
+      </div>
+    </div>
   );
 }
 
@@ -135,10 +154,12 @@ function Bubble({ item, chat, ctx, onOpenChannel }: {
         <ProposalCard key={proposal.proposal_id} seq={item.seq} proposal={proposal} agents={ctx.agents}
           response={chat.responses.get(responseKey(item.seq, proposal.proposal_id))} onOpenChannel={onOpenChannel} />
       ))}
-      {item.queued ? (
-        <div className="chat-queued">
-          <span className="fv-status fv-status--queued fv-status--plain"><Clock /> Waiting its turn</span>
-          <button className="fv-btn fv-btn--ghost fv-btn--sm" onClick={cancel} disabled={cancelling}>Cancel</button>
+      {item.receipt ? (
+        <div className="chat-receipt">
+          {item.queued ? <button className="fv-btn fv-btn--ghost fv-btn--sm" onClick={cancel} disabled={cancelling}>Cancel</button> : null}
+          {item.receipt.state === "seen"
+            ? <span><CheckCheck aria-hidden /> Seen {clockTime(item.receipt.ts)}</span>
+            : <span><Check aria-hidden /> Delivered</span>}
         </div>
       ) : null}
     </article>

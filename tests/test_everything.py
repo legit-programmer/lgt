@@ -151,6 +151,40 @@ async def test_delegates_without_waiting_and_hears_back(ws):
     assert [e.payload["status"] for e in ws.events(ws.home, "everything_task")] == ["pending", "running", "finished"]
 
 
+async def test_runs_record_which_messages_they_picked_up(ws):
+    await ws.setup()
+    first = await ws.ask("hey")
+    await ws.orch.send_message(ws.home, "also this")
+    await ws.orch.send_message(ws.home, "and this")
+    seqs = [e.seq for e in ws.events(ws.home, "message")]
+    picked = lambda: [e.payload["delivery_seqs"] for e in ws.events(ws.home, "run_status") if e.payload["status"] == "queued"]
+    assert picked() == [seqs[:1]]
+    first.finish("Hi!")
+    (await ws.next_run(ws.home, 2)).finish("Got both.")
+    assert picked() == [seqs[:1], seqs[1:]]
+
+
+async def test_state_says_what_everything_is_doing(ws):
+    await ws.setup(ws.roblox)
+    activity = lambda: ws.orch.everything.state()["activity"]
+    assert activity() is None
+    chief = await ws.ask("Fix the jump bug")
+    await eventually(lambda: activity() == {"phase": "thinking", "channel_name": None})
+    chief.emit("text_delta", text="Passing it on.\n``")
+    await eventually(lambda: activity()["phase"] == "writing")
+    chief.emit("text_delta", text='`lgt-everything\n{"actions": [{"type": "dele')
+    chief.emit("text_delta", text='gate", "prompt": "x"')
+    await eventually(lambda: activity()["phase"] == "delegating")
+    chief.finish(act("Passing it on.", {"type": "delegate", "channel": ws.roblox, "title": "Fix jump", "prompt": "Fix it."}))
+    await eventually(lambda: activity() is None)
+    (await ws.next_run(ws.roblox, 1)).finish("@chief Fixed.")
+    second = await ws.next_run(ws.home, 2)
+    await eventually(lambda: activity() == {"phase": "reading", "channel_name": "#roblox"})
+    assert ws.orch.everything._published["activity"] == activity()
+    second.finish("Done.")
+    await eventually(lambda: ws.orch.everything._published["activity"] is None and not ws.orch.everything._streams)
+
+
 async def test_work_that_ends_without_a_report_is_still_reported(ws):
     await ws.setup(ws.roblox)
     (await ws.ask("Fix it")).finish(act("Ok", {"type": "delegate", "channel": "roblox", "title": "Fix",

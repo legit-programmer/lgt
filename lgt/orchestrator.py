@@ -1381,7 +1381,8 @@ class Orchestrator:
                 ]
                 queued_event = self._append(
                     channel_id, "run_status", "system", "system",
-                    {**self._run_payload(run), "inbox_trigger_seq": max(human_seqs, default=None)},
+                    {**self._run_payload(run), "inbox_trigger_seq": max(human_seqs, default=None),
+                     "delivery_seqs": sorted({q.event_seq for q in batch})},
                     run_id=run.run_id, chain_id=trigger.chain_id, hop=trigger.hop,
                 )
             for queued in batch:
@@ -1509,6 +1510,8 @@ class Orchestrator:
         if not turn.channel.focus_mode:
             self._set_activity(run.run_id, "working", "Working")
             if output.kind == "text_delta":
+                if turn.channel.everything:
+                    self.everything.stream(run.run_id, data["text"])
                 return
             if output.kind == "tool_call":
                 self._tool_counts[run.run_id][str(data.get("tool", data.get("name", "tool")))] += 1
@@ -1776,6 +1779,7 @@ class Orchestrator:
                     self.store.put_session(replace(session, last_run_status="dirty"))
         self._partials.pop(run.run_id, None)
         self._activities.pop(run.run_id, None)
+        self.everything.stream_ended(run.run_id)
         self._publish(event)
         self._publish_context(run.channel_id)
         self._pump(run.channel_id)

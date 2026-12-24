@@ -447,11 +447,14 @@ State, also sent as the `everything` WebSocket frame in the snapshot and after e
 
 ```json
 {"channel_id":"…","alias":"chief","agent_id":"…",
+ "activity":{"phase":"reading","channel_name":"#backend"},
  "channels":[{"channel_id":"…","purpose":null,"summary":"…","summary_status":"ready","summary_error":null,"summary_updated_at":"…"}],
  "tasks":[{"task_id":"…","channel_id":"…","status":"running","agents":[{"agent_id":"…","run_id":"…","status":"running","activity":"Reading login.ts"}]}]}
 ```
 
-`summary_status` is `pending`, `running`, `ready` or `failed`. `tasks` lists open tasks only. `activity` is null when there is nothing more specific than the status.
+`summary_status` is `pending`, `running`, `ready` or `failed`. `tasks` lists open tasks only. A task agent's `activity` is null when there is nothing more specific than the status.
+
+The top-level `activity` is what Everything is doing on its current reply, or null when it isn't replying or its agent is still starting. `phase` is `thinking` (the person's message), `reading` (an update; `channel_name` when it came from one conversation), `retrying` (a rejected action), `writing`, or, while it writes an action, `delegating`, `summarizing`, `asking` or `proposing`. The reply's text isn't sent before it is complete.
 
 ### Messages and events
 
@@ -462,6 +465,10 @@ State, also sent as the `everything` WebSocket frame in the snapshot and after e
 - `everything_response`: a decision: `target_seq`, `proposal_id`, `decision` (`approved` or `declined`), `text`, and the created `channel_id` and `agent_ids`.
 - `everything_inbox`: something the agent was told: `type` (`report`, `mention`, `task_finished`, `task_failed`, `summary`, `action_error`), `text`, and where it came from. A `mention` is the person's own message from another conversation.
 - In the target channel the briefing is a `message` with `author_kind: "everything"`, `author_handle` set to the alias, and `payload.everything_task` (`task_id`, `title`).
+
+### Seen
+
+The `queued` run-status event of every run, in any channel, lists the event seqs it picked up in `delivery_seqs`. In Everything, a message is delivered while it is queued or its run is starting, and seen once that run reports `running` (or `completed`). A run that fails before then never saw it.
 
 ### Alias
 

@@ -91,7 +91,22 @@
 }
 
 .chat-typing {
-  padding: var(--space-300) var(--space-400);
+  display: flex;
+  align-items: center;
+  gap: var(--space-200);
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-typing-text {
+    animation: chat-typing-in 200ms ease-out;
+  }
+}
+
+@keyframes chat-typing-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .chat-actions {
@@ -128,10 +143,24 @@
   color: var(--text-1);
 }
 
-.chat-queued {
+.chat-receipt {
   display: flex;
   align-items: center;
   gap: var(--space-200);
+  padding-inline: var(--space-150);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.chat-receipt span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-100);
+}
+
+.chat-receipt svg {
+  width: 14px;
+  height: 14px;
 }
 
 .chat-failed {

@@ -6,6 +6,7 @@ import type { Agent, ChannelSummary, EverythingProposal, EverythingState } from 
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { Sidebar } from "../sidebar/Sidebar";
+import { Typing } from "./ChatView";
 import { EverythingPanel } from "./EverythingPanel";
 import { EverythingSetup } from "./EverythingSetup";
 import { ProposalCard } from "./ProposalCard";
@@ -25,7 +26,7 @@ const agent = (id: string, handle: string) => ({ agent_id: id, handle, name: han
 const channel = (id: string, name: string, extra: Partial<ChannelSummary> = {}) => ({ channel_id: id, kind: "channel", name, archived_at: null,
   members: [], active_runs: [], unread_count: 0, preview: null, last_activity_at: "2026-12-24T10:00:00Z", created_at: "2026-12-24T10:00:00Z",
   ...extra }) as unknown as ChannelSummary;
-const state = (extra: Partial<EverythingState> = {}): EverythingState => ({ channel_id: "home", alias: "chief", agent_id: "a1", tasks: [],
+const state = (extra: Partial<EverythingState> = {}): EverythingState => ({ channel_id: "home", alias: "chief", agent_id: "a1", activity: null, tasks: [],
   channels: [{ channel_id: "c1", purpose: null, summary: "Auth work", summary_status: "ready", summary_error: null, summary_updated_at: "2026-12-24T10:00:00Z" }], ...extra });
 const agents = { a1: agent("a1", "otto"), a2: agent("a2", "mara") };
 const proposal: EverythingProposal = {
@@ -45,6 +46,18 @@ beforeEach(() => {
   useUi.setState({ view: { kind: "home" }, detailOpen: false, detailTab: "agents", sideChannel: null });
 });
 afterEach(cleanup);
+
+it("moves the typing text on while a step takes long, then stays on the last line", () => {
+  vi.useFakeTimers();
+  try {
+    render(<Typing lines={["Working on it", "Still on it"]} alias="chief" />);
+    expect(screen.getByRole("status").textContent).toContain("Working on it…");
+    for (let i = 0; i < 3; i++) act(() => vi.advanceTimersByTime(4000));
+    expect(screen.getByRole("status").textContent).toContain("Still on it…");
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it("answers a question with a suggestion or the person's own words", async () => {
   mount(<QuestionCard channelId="home" seq={4} question={{ question: "Who for?", options: ["Customers"] }} answer={undefined} />);

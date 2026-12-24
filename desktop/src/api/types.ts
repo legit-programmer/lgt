@@ -474,6 +474,8 @@ export interface RunStatusPayload {
   duration_ms: number | null;
   error?: RunError;
   text?: string;
+  /** The `queued` status only: seqs of the messages this run picked up. */
+  delivery_seqs?: number[];
   /**
    * Terminal statuses only: seq of the run's final reply, or null when it has none.
    * Absent on runs logged before threads; those keep every message in the channel.
@@ -513,11 +515,20 @@ export interface EverythingLiveTask {
   agents: { agent_id: string; run_id: string; status: RunStatus; activity: string | null }[];
 }
 
+/** What Everything is doing on its current reply. */
+export interface EverythingActivity {
+  phase: "thinking" | "reading" | "retrying" | "writing" | "delegating" | "summarizing" | "asking" | "proposing";
+  /** The conversation whose update it is reading. */
+  channel_name: string | null;
+}
+
 export interface EverythingState {
   /** Null until the person sets Everything up. */
   channel_id: string | null;
   alias: string;
   agent_id: string | null;
+  /** Null while it isn't replying, or its agent is still starting. */
+  activity: EverythingActivity | null;
   channels: EverythingChannel[];
   tasks: EverythingLiveTask[];
 }
