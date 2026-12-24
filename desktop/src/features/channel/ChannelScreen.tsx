@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Archive, Check, FileText, Folder, FolderCog, Hash, MoreHorizontal, PanelRight, Pencil, RotateCcw, Search, UserPlus, UserRound,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { api } from "../../api/client";
 import type { Agent, ChannelSummary } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
@@ -18,7 +18,6 @@ import { windowGlassAvailable } from "../../lib/windowGlass";
 import { displayPath, plural, tokens } from "../../lib/format";
 import { useUi } from "../../store/ui";
 import { contextKey, reportError, useWorkspace } from "../../store/workspace";
-import type { BlockContext } from "./blocks";
 import { Composer } from "./Composer";
 import { DetailPanel } from "./DetailPanel";
 import { EmptyChannel } from "./EmptyChannel";
@@ -28,15 +27,10 @@ import { FocusModeToggle } from "./FocusModeToggle";
 import { PaneDivider } from "./PaneDivider";
 import { ThreadPanel } from "./ThreadPanel";
 import { Timeline } from "./Timeline";
-import type { ReplyDraft } from "./ReplyQuote";
-
-const replyDrafts = new Map<string, ReplyDraft>();
+import { skillRevision, useConversation } from "./useConversation";
 
 export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anchorSeq?: number }) {
-  const channel = useWorkspace((s) => s.channels[channelId]);
-  const agentsById = useWorkspace((s) => s.agents);
-  const runs = useWorkspace((s) => s.runs);
-  const me = useWorkspace((s) => s.me);
+  const { channel, members, ctx, pane, composerArea, reply, replyLoading, clearReply } = useConversation(channelId, anchorSeq);
   const detailOpen = useUi((s) => s.detailOpen);
   const setDetailOpen = useUi((s) => s.setDetailOpen);
   const detailTab = useUi((s) => s.detailTab);
@@ -44,12 +38,10 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
   const artefactsShare = useUi((s) => s.artefactsShare);
   const compact = useCompactLayout();
   const screen = useRef<HTMLDivElement>(null);
-  const pane = useRef<HTMLElement>(null);
-  const composerArea = useRef<HTMLDivElement>(null);
   const focusComposerOnClose = useRef(false);
   const focusComposer = useCallback(() => {
     composerArea.current?.querySelector("textarea")?.focus({ preventScroll: true });
-  }, []);
+  }, [composerArea]);
   const focusChatComposer = () => {
     if (compact) {
       // The composer is inert until the phone's detail sheet closes.
@@ -57,70 +49,6 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
       setDetailOpen(false);
     } else focusComposer();
   };
-  const [reply, setReply] = useState<ReplyDraft | null>(() => replyDrafts.get(channelId) ?? null);
-  const [replyLoading, setReplyLoading] = useState(false);
-  const replyRequest = useRef(0);
-  useEffect(() => {
-    if (reply) replyDrafts.set(channelId, reply);
-    else replyDrafts.delete(channelId);
-  }, [channelId, reply]);
-  useEffect(() => () => { replyRequest.current++; }, []);
-  const clearReply = useCallback(() => {
-    replyRequest.current++;
-    setReply(null);
-    setReplyLoading(false);
-  }, []);
-  const onReply = useCallback(async (seq: number, selection?: string) => {
-    const request = ++replyRequest.current;
-    setReplyLoading(true);
-    try {
-      const body = { reply_to_seq: seq, ...(selection !== undefined ? { reply_selection: selection } : {}) };
-      const quote = await api.previewReply(channelId, body);
-      if (request === replyRequest.current) setReply({ ...body, quote });
-    } catch (error) {
-      if (request === replyRequest.current) reportError(error);
-    } finally {
-      if (request === replyRequest.current) setReplyLoading(false);
-    }
-  }, [channelId]);
-
-  // The composer floats over the timeline as frosted glass; the timeline reserves
-  // its live height at the bottom so the newest message is never covered.
-  useLayoutEffect(() => {
-    const area = composerArea.current;
-    const section = pane.current;
-    if (!area || !section) return;
-    const observer = new ResizeObserver(() => section.style.setProperty("--composer-h", `${area.offsetHeight}px`));
-    observer.observe(area);
-    return () => observer.disconnect();
-  }, [channelId]);
-
-  useEffect(() => {
-    if (anchorSeq === undefined) void useWorkspace.getState().loadTimeline(channelId);
-    else void useWorkspace.getState().loadAround(channelId, anchorSeq);
-  }, [channelId, anchorSeq]);
-
-  const members = useMemo(
-    () => (channel?.members ?? [])
-      .filter((m) => m.member_kind === "agent")
-      .map((m) => agentsById[m.member_id])
-      .filter((agent): agent is Agent => !!agent),
-    [channel?.members, agentsById],
-  );
-
-  const ctx = useMemo<BlockContext>(() => ({
-    channelId,
-    isDm: channel?.kind === "dm",
-    archived: !!channel?.archived_at,
-    cwd: channel?.cwd ?? "",
-    agents: agentsById,
-    memberIds: new Set(members.map((a) => a.agent_id)),
-    handles: new Set(Object.values(agentsById).map((a) => a.handle)),
-    displayName: me?.display_name ?? "You",
-    runs,
-    onReply,
-  }), [channelId, channel?.kind, channel?.archived_at, channel?.cwd, agentsById, members, me?.display_name, runs, onReply]);
-
   // Preserve the side pane's reading position when a thread temporarily takes
   // its place. Keep focus out of hidden content and return it to the opener.
   const lastScroll = useRef(new Map<string, number>());
@@ -161,7 +89,7 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
       body?.removeEventListener("scroll", remember);
       panel?.removeEventListener("focusin", trackFocus);
     };
-  }, [detailOpen, detailTab, threadRunId, compact, focusComposer]);
+  }, [detailOpen, detailTab, threadRunId, compact, focusComposer, pane]);
 
   if (!channel) return null;
   const isDm = channel.kind === "dm";
@@ -193,7 +121,7 @@ export function ChannelScreen({ channelId, anchorSeq }: { channelId: string; anc
               channelId={channelId}
               members={members}
               allowMentions={!isDm}
-              skillRevision={`${channel.cwd}:${channel.primary_agent_id}:${members.map((member) => `${member.agent_id}:${member.updated_at}`).join(",")}`}
+              skillRevision={skillRevision(channel, members)}
               reply={reply}
               replyLoading={replyLoading}
               displayName={ctx.displayName}

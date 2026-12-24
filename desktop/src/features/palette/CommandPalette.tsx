@@ -5,6 +5,7 @@ import { ArchiveRestore, Bot, Hash, MessageSquare, Moon, PanelsTopLeft, Search, 
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { AgentAvatar } from "../../components/Avatar";
+import { EverythingMark } from "../../components/EverythingMark";
 import { activeAgents, hueStyle } from "../../lib/agents";
 import { windowGlassAvailable } from "../../lib/windowGlass";
 import { useUi } from "../../store/ui";
@@ -32,6 +33,7 @@ export function CommandPalette() {
   const setNewChannelOpen = useUi((s) => s.setNewChannelOpen);
   const agentsById = useWorkspace((s) => s.agents);
   const channels = useWorkspace((s) => s.channels);
+  const alias = useWorkspace((s) => s.everything?.alias);
   const [query, setQuery] = useState("");
   const term = useDebounced(query.trim(), 180);
 
@@ -56,9 +58,9 @@ export function CommandPalette() {
   const matches = (text: string) => !lower || text.toLowerCase().includes(lower);
   const conversations = [
     ...agents.filter((a) => a.dm_channel_id && channels[a.dm_channel_id] && matches(a.handle))
-      .map((a) => ({ id: a.dm_channel_id!, label: a.handle, agent: a })),
+      .map((a) => ({ id: a.dm_channel_id!, label: a.handle, agent: a, everything: false })),
     ...Object.values(channels).filter((c) => c.kind === "channel" && !c.archived_at && matches(c.name))
-      .map((c) => ({ id: c.channel_id, label: c.name, agent: undefined })),
+      .map((c) => ({ id: c.channel_id, label: c.name, agent: undefined, everything: c.everything })),
   ];
   const actions = [
     { id: "new-agent", label: "New agent", icon: <Bot />, run: () => navigate({ kind: "agent-new", returnTo: view }) },
@@ -79,7 +81,7 @@ export function CommandPalette() {
     }
   };
   const messages = term ? results.data?.messages ?? [] : [];
-  const nameFor = (authorId: string) => (authorId === "local" ? "you" : agentsById[authorId]?.handle ?? "agent");
+  const nameFor = (authorId: string) => (authorId === "local" ? "you" : authorId === "everything" ? alias ?? "Everything" : agentsById[authorId]?.handle ?? "agent");
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -100,7 +102,7 @@ export function CommandPalette() {
                 <Command.Group heading="Conversations" className="palette-group">
                   {conversations.map((item) => (
                     <Command.Item key={item.id} value={`conv-${item.id}`} className="fv-menu-item" onSelect={() => go(() => openChannel(item.id))}>
-                      {item.agent ? <AgentAvatar agent={item.agent} /> : <Hash />}
+                      {item.agent ? <AgentAvatar agent={item.agent} /> : item.everything ? <EverythingMark /> : <Hash />}
                       <span className={item.agent ? "fv-name" : ""} style={item.agent ? hueStyle(item.agent) : undefined}>{item.label}</span>
                     </Command.Item>
                   ))}

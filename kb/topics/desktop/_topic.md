@@ -5,6 +5,7 @@ The Tauri v2 and React app in `desktop/`.
 - [Desktop architecture](desktop-architecture.md) — daemon startup, launch overlay, file map, libraries.
 - [Client state and socket](client-state.md) — workspace store, frame reducer, socket, UI store.
 - [Timeline model](timeline-model.md) — event log to blocks, transfer mention rendering, scrolling, read cursor.
+- [Everything](../backend/everything.md) — the messaging-style conversation, side channel panel and cards.
 - [Focus mode](../backend/focus-mode.md) — channel and DM toggles, final replies and tool summaries.
 - [Screens and features](screens.md) — responsive workspace prototype, design screens, required channel primary selection, frosted agent hover controls, backend routes, and omissions.
 - [Ember design system](design-system.md) — tokens, components and rules.

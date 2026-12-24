@@ -16,6 +16,8 @@ import { TopBar } from "./components/TopBar";
 import { StartupOverlay } from "./components/StartupOverlay";
 import { ConnectionDialog } from "./features/settings/ConnectionDialog";
 import { FinishedWorkScreen } from "./features/finished-work/FinishedWorkScreen";
+import { EverythingScreen } from "./features/everything/EverythingScreen";
+import { EverythingSetup } from "./features/everything/EverythingSetup";
 import { SavedScreen } from "./features/saved/SavedScreen";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
 import { ScanOverlay } from "./components/ScanOverlay";
@@ -248,8 +250,11 @@ function Workspace() {
       <Sidebar hidden={!sidebarOpen} />
       <main className="app-main" inert={compact && sidebarOpen}>
         {view.kind === "channel" && channels[view.channelId] ? (
-          <ChannelScreen key={view.channelId} channelId={view.channelId} anchorSeq={view.anchorSeq} />
+          channels[view.channelId].everything
+            ? <EverythingScreen key={view.channelId} channelId={view.channelId} anchorSeq={view.anchorSeq} />
+            : <ChannelScreen key={view.channelId} channelId={view.channelId} anchorSeq={view.anchorSeq} />
         ) : null}
+        {view.kind === "everything" ? <EverythingSetup /> : null}
         {view.kind === "agent-new" ? <AgentForm key="new" agentId={null} /> : null}
         {view.kind === "agent-edit" ? <AgentForm key={view.agentId} agentId={view.agentId} /> : null}
         {view.kind === "onboarding" ? <Onboarding /> : null}

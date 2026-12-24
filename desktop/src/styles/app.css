@@ -400,6 +400,68 @@ button.topbar-quiet:hover {
   white-space: nowrap;
 }
 
+/* Everything's mark is an inverted tile, so it never reads as an agent or a channel. */
+.everything-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--size-avatar);
+  height: var(--size-avatar);
+  border-radius: var(--radius-sm);
+  background: var(--text-1);
+  color: var(--surface-1);
+}
+
+/* Menus tint their icons; the mark keeps its own contrast. */
+.fv-menu-item .everything-mark svg {
+  color: inherit;
+}
+
+.everything-mark svg {
+  width: 16px;
+  height: 16px;
+}
+
+.everything-mark--lg {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+}
+
+.everything-mark--lg svg {
+  width: 21px;
+  height: 21px;
+}
+
+/* The one pinned conversation: a raised card above the ordinary rows. */
+.sidebar-everything {
+  display: flex;
+  align-items: center;
+  gap: var(--space-300);
+  width: 100%;
+  margin-bottom: var(--space-200);
+  padding: var(--space-250);
+  border: 1px solid var(--stroke-2);
+  border-radius: var(--radius-lg);
+  background: var(--glass-pane-raised);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-everything:hover {
+  background: var(--surface-3);
+}
+
+.sidebar-everything.is-active {
+  background: var(--surface-4);
+}
+
+.sidebar-everything .sidebar-row-name {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
 .sidebar-row-line {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -835,6 +897,60 @@ button.topbar-quiet:hover {
   .composer-bar .fv-btn--primary {
     margin-left: auto;
   }
+}
+
+/* Everything's composer: one line, like a messaging app. */
+.composer--simple .composer-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.composer--simple {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+  border-radius: 26px;
+}
+
+.composer--simple > * {
+  grid-column: 1 / -1;
+}
+
+.composer--simple .composer-bar {
+  display: contents;
+}
+
+.composer--simple .composer-hint {
+  display: none;
+}
+
+.composer--simple .composer-input {
+  grid-column: 2;
+  grid-row: 9;
+  align-self: center;
+  padding: var(--space-300) var(--space-100);
+}
+
+.composer--simple .composer-bar > button {
+  grid-row: 9;
+  margin: var(--space-150);
+}
+
+.composer--simple .composer-bar > .fv-icon-btn {
+  grid-column: 1;
+}
+
+.composer--simple .composer-send {
+  grid-column: 3;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
 }
 
 .composer-files {
@@ -1282,6 +1398,7 @@ button.topbar-quiet:hover {
 
 .pick-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-050);
   max-height: 240px;
   overflow-y: auto;
@@ -1853,7 +1970,7 @@ button.fv-attachment {
 }
 
 @media (max-width: 1119px) {
-  .app-shell:has(.channel-screen) .topbar-heading,
+  .app-shell:has(.channel-screen:not(.everything-screen)) .topbar-heading,
   .sidebar-row.is-active .sidebar-row-name {
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -2067,20 +2184,20 @@ button.fv-attachment {
 
 /* Keep the conversation name and folder above the actions. */
 @media (max-width: 600px) {
-  .app-shell:has(.channel-screen) {
+  .app-shell:has(.channel-screen:not(.everything-screen)) {
     --size-topbar: 88px;
   }
 
-  .app-shell:has(.channel-screen) .topbar {
+  .app-shell:has(.channel-screen:not(.everything-screen)) .topbar {
     position: relative;
     align-items: flex-start;
   }
 
-  .app-shell:has(.channel-screen) :is(.topbar-main, .topbar-lead) {
+  .app-shell:has(.channel-screen:not(.everything-screen)) :is(.topbar-main, .topbar-lead) {
     height: 44px;
   }
 
-  .app-shell:has(.channel-screen) .topbar-actions {
+  .app-shell:has(.channel-screen:not(.everything-screen)) .topbar-actions {
     position: absolute;
     inset: auto var(--space-200) var(--space-100);
     justify-content: space-between;

@@ -1,0 +1,151 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Agent, ChannelSummary, EverythingProposal, EverythingState } from "../../api/types";
+import { useUi } from "../../store/ui";
+import { useWorkspace } from "../../store/workspace";
+import { Sidebar } from "../sidebar/Sidebar";
+import { EverythingPanel } from "./EverythingPanel";
+import { EverythingSetup } from "./EverythingSetup";
+import { ProposalCard } from "./ProposalCard";
+import { QuestionCard } from "./QuestionCard";
+import { TaskChip } from "./TaskChip";
+
+const api = vi.hoisted(() => ({
+  sendMessage: vi.fn(), approveProposal: vi.fn(), declineProposal: vi.fn(), setupEverything: vi.fn(), updateEverything: vi.fn(),
+  connectEverything: vi.fn(), disconnectEverything: vi.fn(), summarizeForEverything: vi.fn(), channels: vi.fn(), agentStatuses: vi.fn(),
+  harnesses: vi.fn(),
+}));
+vi.mock("../../api/client", () => ({ api, ApiError: class extends Error {}, isRemoteConnection: () => false, isTauri: () => false, quitWorkspace: vi.fn() }));
+vi.mock("../../components/TopBar", () => ({ TopBarSlot: () => null }));
+
+const agent = (id: string, handle: string) => ({ agent_id: id, handle, name: handle, description: "", hue: 0, avatar: null,
+  retired_at: null, created_at: id, dm_channel_id: null }) as unknown as Agent;
+const channel = (id: string, name: string, extra: Partial<ChannelSummary> = {}) => ({ channel_id: id, kind: "channel", name, archived_at: null,
+  members: [], active_runs: [], unread_count: 0, preview: null, last_activity_at: "2026-12-24T10:00:00Z", created_at: "2026-12-24T10:00:00Z",
+  ...extra }) as unknown as ChannelSummary;
+const state = (extra: Partial<EverythingState> = {}): EverythingState => ({ channel_id: "home", alias: "chief", agent_id: "a1", tasks: [],
+  channels: [{ channel_id: "c1", purpose: null, summary: "Auth work", summary_status: "ready", summary_error: null, summary_updated_at: "2026-12-24T10:00:00Z" }], ...extra });
+const agents = { a1: agent("a1", "otto"), a2: agent("a2", "mara") };
+const proposal: EverythingProposal = {
+  proposal_id: "p1", kind: "channel", name: "podcast", reason: "Nothing fits", purpose: "Audio", agent_ids: ["a2"], primary: "sona", cwd: null,
+  new_agents: [{ handle: "sona", name: "Sona", description: "Edits audio", harness: "claude", model: "haiku", system_prompt: "" }], first_task: null,
+};
+
+function mount(node: ReactNode) {
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>);
+}
+
+beforeEach(() => {
+  for (const call of Object.values(api)) call.mockReset().mockResolvedValue([]);
+  useWorkspace.setState({ agents, statuses: {}, everything: state(), channels: {
+    home: channel("home", "Everything", { everything: true }), c1: channel("c1", "backend"), c2: channel("c2", "design"),
+  } });
+  useUi.setState({ view: { kind: "home" }, detailOpen: false, detailTab: "agents", sideChannel: null });
+});
+afterEach(cleanup);
+
+it("answers a question with a suggestion or the person's own words", async () => {
+  mount(<QuestionCard channelId="home" seq={4} question={{ question: "Who for?", options: ["Customers"] }} answer={undefined} />);
+  fireEvent.click(screen.getByRole("button", { name: "Customers" }));
+  await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith("home", { text: "Customers", answers_seq: 4 }));
+  const own = screen.getByLabelText("Your own answer");
+  await waitFor(() => expect(own).toHaveProperty("disabled", false));
+  fireEvent.change(own, { target: { value: " Everyone " } });
+  fireEvent.submit(own.closest("form")!);
+  await waitFor(() => expect(api.sendMessage).toHaveBeenLastCalledWith("home", { text: "Everyone", answers_seq: 4 }));
+});
+
+it("creates a proposed channel with the person's edits", async () => {
+  mount(<ProposalCard seq={5} proposal={proposal} agents={agents} response={undefined} onOpenChannel={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "#show" } });
+  fireEvent.click(screen.getByRole("button", { name: /mara/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByLabelText("Handle"), { target: { value: "sonar" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create channel" }));
+  await waitFor(() => expect(api.approveProposal).toHaveBeenCalledWith(5, "p1", {
+    name: "show", cwd: "", agent_ids: [], primary: "sonar", new_agents: [{ ...proposal.new_agents[0], handle: "sonar" }],
+  }));
+});
+
+it("needs a leader before a channel can be created, and shows why the server refused", async () => {
+  api.approveProposal.mockRejectedValue(new Error("@sona is already taken"));
+  mount(<ProposalCard seq={5} proposal={proposal} agents={agents} response={undefined} onOpenChannel={vi.fn()} />);
+  const create = screen.getByRole("button", { name: "Create channel" });
+  fireEvent.click(screen.getByRole("button", { name: "Include sona" }));
+  expect(create).toHaveProperty("disabled", true);
+  fireEvent.change(screen.getByLabelText("Primary agent"), { target: { value: "mara" } });
+  expect(create).toHaveProperty("disabled", false);
+  fireEvent.click(create);
+  expect((await screen.findByRole("alert")).textContent).toBe("@sona is already taken");
+});
+
+it("shows a decided proposal without its form", () => {
+  const open = vi.fn();
+  mount(<ProposalCard seq={5} proposal={proposal} agents={agents} onOpenChannel={open}
+    response={{ target_seq: 5, proposal_id: "p1", decision: "approved", text: "", channel_id: "c9" }} />);
+  expect(screen.queryByRole("button", { name: "Create channel" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Open channel" }));
+  expect(open).toHaveBeenCalledWith("c9");
+});
+
+it("opens running work at the newest message and finished work at the request", () => {
+  const open = vi.fn();
+  const task = { task_id: "t1", source_seq: 2, channel_id: "c1", channel_name: "backend", agent_id: "a2", title: "Fix login",
+    status: "running", error: null, message_seq: 7 } as const;
+  useWorkspace.setState({ everything: state({ tasks: [{ task_id: "t1", channel_id: "c1", status: "running",
+    agents: [{ agent_id: "a2", run_id: "r1", status: "running", activity: "Reading login.ts" }] }] }) });
+  mount(<TaskChip task={task} agents={agents} onOpen={open} />);
+  expect(screen.getByText("mara · Reading login.ts")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button"));
+  expect(open).toHaveBeenLastCalledWith("c1", undefined);
+  cleanup();
+  useWorkspace.setState({ everything: state() });
+  mount(<TaskChip task={{ ...task, status: "finished" }} agents={agents} onOpen={open} />);
+  fireEvent.click(screen.getByRole("button", { name: /Done by mara/ }));
+  expect(open).toHaveBeenLastCalledWith("c1", 7);
+});
+
+it("sets up with an agent, no channel preselected, and the chosen alias", async () => {
+  useWorkspace.setState({ everything: state({ channel_id: null, agent_id: null, channels: [] }) });
+  api.setupEverything.mockResolvedValue(state());
+  mount(<EverythingSetup />);
+  const start = screen.getByRole("button", { name: "Start chatting" });
+  expect(start).toHaveProperty("disabled", true);
+  expect(screen.getAllByRole("button", { pressed: false }).map((row) => row.textContent)).toEqual(["backend", "design"]);
+  fireEvent.click(screen.getByRole("radio", { name: /otto/ }));
+  fireEvent.click(screen.getByRole("button", { name: /backend/ }));
+  fireEvent.click(start);
+  await waitFor(() => expect(api.setupEverything).toHaveBeenCalledWith({ agent_id: "a1", channel_ids: ["c1"], alias: "chief" }));
+});
+
+it("connects, refreshes and disconnects channels from its panel", async () => {
+  mount(<EverythingPanel state={state()} onOpenChannel={vi.fn()} />);
+  expect([...screen.getByLabelText("Connect a channel").querySelectorAll("option")].map((option) => option.textContent))
+    .toEqual(["Connect a channel…", "#design"]);
+  fireEvent.change(screen.getByLabelText("Connect a channel"), { target: { value: "c2" } });
+  await waitFor(() => expect(api.connectEverything).toHaveBeenCalledWith("c2"));
+  fireEvent.click(screen.getByRole("button", { name: "Update the summary of backend" }));
+  await waitFor(() => expect(api.summarizeForEverything).toHaveBeenCalledWith("c1"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Disconnect backend" })).toHaveProperty("disabled", false));
+  fireEvent.click(screen.getByRole("button", { name: "Disconnect backend" }));
+  await waitFor(() => expect(api.disconnectEverything).toHaveBeenCalledWith("c1"));
+});
+
+it("pins Everything in the sidebar and keeps it out of the channel list", () => {
+  mount(<Sidebar />);
+  expect(screen.getAllByRole("button", { name: /Everything/ })).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: /Everything/ }));
+  expect(useUi.getState().view).toMatchObject({ kind: "channel", channelId: "home" });
+  act(() => useWorkspace.setState({ everything: state({ channel_id: null }), channels: {} }));
+  fireEvent.click(screen.getByRole("button", { name: "Everything, not set up" }));
+  expect(useUi.getState().view).toEqual({ kind: "everything" });
+});
+
+it("closes the side conversation when the person moves on", () => {
+  useUi.getState().openSideChannel("c1", 7);
+  expect(useUi.getState()).toMatchObject({ detailOpen: true, detailTab: "channel", sideChannel: { channelId: "c1", anchorSeq: 7 } });
+  useUi.getState().openChannel("c2");
+  expect(useUi.getState()).toMatchObject({ detailTab: "agents", sideChannel: null });
+});

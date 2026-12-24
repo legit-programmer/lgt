@@ -3,8 +3,8 @@ id: 20261008-screens
 title: Screens and features
 tags: [desktop, ui]
 created: 2026-10-08
-updated: 2026-12-20
-related: [20261008-timeline-model, 20261008-live-state, 20261008-design-system, 20261008-open-gaps, 20261013-skill-invocation, 20261021-artefacts, 20261025-focus-mode, 20261208-message-steering]
+updated: 2026-12-24
+related: [20261008-timeline-model, 20261008-live-state, 20261008-design-system, 20261008-open-gaps, 20261013-skill-invocation, 20261021-artefacts, 20261025-focus-mode, 20261208-message-steering, 20261224-everything]
 summary: Which desktop/src/features file implements each screen of Lgt Screens.pdf and the Settings page, which backend routes each uses, and which design elements are deliberately omitted.
 ---
 
@@ -83,6 +83,10 @@ The rows in `DetailPanel.tsx` show identity, primary, provider and status. An ac
 
 Reported plan usage stays visible in each row. The 5-hour and weekly windows include bars, percentages and reset times, with **nearly full** at 90%. The run detail view reuses the same plan usage display.
 
+## Everything
+
+`App.tsx` shows `features/everything/EverythingScreen.tsx` for the channel marked `everything`, and `EverythingSetup.tsx` at `#/everything` before that. The conversation state shared by both channel screens and the side panel is in `features/channel/useConversation.ts`.
+
 ## Related
 
 - [Timeline model](timeline-model.md) — the conversation rendering rules.
@@ -93,3 +97,4 @@ Reported plan usage stays visible in each row. The 5-hour and weekly windows inc
 ## Artefacts
 
 `ArtefactsTab.tsx` and `PdfArtefact.tsx` add filesystem listings, rename/delete, Markdown, isolated HTML and PDF.js previews in the right panel. Opening the tab hides the left sidebar and gives the panel half the channel's width by default. `PaneDivider.tsx` makes the line between the conversation and the panel draggable (arrow keys too; double-click resets to half), keeps both sides at least 320px, and stores the share as the window preference `lgt.artefactsShare`; live announcements reopen the active file. See [channel artefacts](../backend/artefacts.md) (`20261021-artefacts`).
+- [Everything](../backend/everything.md) — the cross-channel conversation.

@@ -10,13 +10,14 @@ import type {
   WorkspaceEvent, MessagePayload,
 } from "../../api/types";
 import { AgentAvatar, PersonAvatar } from "../../components/Avatar";
+import { EverythingMark } from "../../components/EverythingMark";
 import { Collapsible } from "../../components/Collapsible";
 import { Markdown } from "../../components/Markdown";
 import { Elapsed, StatusBadge, WorkingDots } from "../../components/Status";
 import { hueStyle } from "../../lib/agents";
 import { bytes, clockTime, dayTime, displayPath, duration, relativePaths } from "../../lib/format";
 import {
-  lastLine, threadCounts, toolGroupSummary, toolName, type HumanBlock, type RunBlock, type ThreadInfo, type ToolEntry,
+  lastLine, threadCounts, toolGroupSummary, toolName, type DelegatedBlock, type HumanBlock, type RunBlock, type ThreadInfo, type ToolEntry,
 } from "../../lib/timeline";
 import { downloadAttachment, useBlobUrl } from "../../lib/media";
 import { useUi } from "../../store/ui";
@@ -32,6 +33,8 @@ export interface BlockContext {
   /** DMs have no detail panel, so run links are channel-only. */
   isDm: boolean;
   archived?: boolean;
+  /** Shown in Everything's side panel, which has no run history or artefact tabs. */
+  embedded?: boolean;
   /** The channel's working directory; tool rows show paths relative to it. */
   cwd: string;
   agents: Record<string, Agent>;
@@ -68,7 +71,11 @@ export function MessageContent({ message, text, ctx, collapsible, inThread, late
       </div>
       {message.payload.artefact ? <button className="fv-btn fv-btn--sm" disabled={message.payload.artefact.cwd !== ctx.cwd}
         title={message.payload.artefact.cwd !== ctx.cwd ? "This artefact belongs to a previous working directory" : undefined}
-        onClick={() => useUi.getState().openArtefact(ctx.channelId, ctx.cwd, message.payload.artefact!.path)}>
+        onClick={() => {
+          const ui = useUi.getState();
+          if (ctx.embedded) ui.openChannel(ctx.channelId);
+          ui.openArtefact(ctx.channelId, ctx.cwd, message.payload.artefact!.path);
+        }}>
         <FileText /> Open {message.payload.artefact.name}
       </button> : null}
       <div className={`fv-reply-actions${selection ? " has-selection" : ""}`}>
@@ -201,6 +208,30 @@ function AttachmentLink({ item }: { item: AttachmentSummary }) {
       <span className="fv-attachment-name">{item.filename}</span>
       <span className="fv-meta">{bytes(item.size_bytes)}</span>
     </button>
+  );
+}
+
+/** Work Everything handed to this channel. It reads like a teammate's request, with the task's title. */
+export function DelegatedMessage({ block, ctx }: { block: DelegatedBlock; ctx: BlockContext }) {
+  const payload = block.event.payload;
+  return (
+    <article className="fv-msg" data-seq={block.event.seq}>
+      <EverythingMark />
+      <div style={{ minWidth: 0 }}>
+        <div className="fv-msg-head">
+          <span className="fv-msg-author">{payload.author_handle ?? "Everything"}</span>
+          {block.queuedFor.length ? (
+            <span className="fv-chip fv-chip--queued">
+              <Clock /> {`queued → ${block.queuedFor.map((id) => ctx.agents[id]?.handle ?? "agent").join(", ")}`}
+            </span>
+          ) : <span className="fv-meta">{clockTime(block.event.ts)}</span>}
+          {payload.everything_task ? <span className="fv-meta">handed over: {payload.everything_task.title}</span> : null}
+        </div>
+        <div className="fv-msg-body">
+          <MessageContent message={block.event} text={payload.text} ctx={ctx} collapsible />
+        </div>
+      </div>
+    </article>
   );
 }
 
@@ -385,6 +416,20 @@ export function RoutingNotice({ event, ctx }: { event: WorkspaceEvent<RoutingPay
   const targets = payload.agents.map((id) => ctx.agents[id]).filter((agent): agent is Agent => !!agent);
   const historicSuggestions = (payload.suggested_agents ?? []).map((id) => ctx.agents[id]).filter((agent): agent is Agent => !!agent);
   const once = payload.method === "send_once";
+  const everything = useWorkspace((s) => s.everything);
+  if (payload.method === "everything" && !targets.length) {
+    return (
+      <div className="fv-notice">
+        <ArrowRight />
+        <span>Sent to {everything ? `@${everything.alias}` : "Everything"}, who replies in Everything</span>
+        {everything?.channel_id && !ctx.embedded ? (
+          <button className="fv-btn fv-btn--ghost fv-btn--sm" onClick={() => useUi.getState().openChannel(everything.channel_id!)}>
+            Open
+          </button>
+        ) : null}
+      </div>
+    );
+  }
   const reason = payload.reason && !once ? `reason: ${payload.reason}` : null;
   const error = payload.error ? `error: ${payload.error}` : null;
   return (
@@ -424,7 +469,7 @@ export function RunEnd({ event, ctx }: { event: WorkspaceEvent<RunStatusPayload>
             <button className="fv-btn fv-btn--sm" onClick={() => navigate({ kind: "agent-edit", agentId: agent.agent_id,
               returnTo: { kind: "channel", channelId: ctx.channelId } })}><Pencil /> Edit {agent.handle}</button>
           ) : null}
-          {!ctx.isDm ? (
+          {!ctx.isDm && !ctx.embedded ? (
             <button className="fv-btn fv-btn--ghost fv-btn--sm" onClick={() => showRuns(payload.agent_id, payload.run_id)}>
               <History /> View run
             </button>

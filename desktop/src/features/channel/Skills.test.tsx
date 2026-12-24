@@ -9,7 +9,7 @@ import { SkillRecovery } from "./SkillRecovery";
 const mocks = vi.hoisted(() => ({ channelSkills: vi.fn(), invokeSkill: vi.fn(), sendMessage: vi.fn(),
   commands: vi.fn(), addMember: vi.fn(), reportError: vi.fn() }));
 vi.mock("../../api/client", () => ({ api: mocks }));
-vi.mock("../../store/workspace", () => ({ reportError: mocks.reportError }));
+vi.mock("../../store/workspace", () => ({ reportError: mocks.reportError, useWorkspace: () => null }));
 
 const skill: SkillEntry = {
   skill_id: "claude-review", name: "review", description: "Review this project", harness: "claude",

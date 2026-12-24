@@ -1,12 +1,13 @@
 import { ArrowDown } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { api } from "../../api/client";
+import type { WorkspaceEvent } from "../../api/types";
 import { buildTimeline, sortedEvents, type Block } from "../../lib/timeline";
 import { useUi, type View } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { anchorTarget, revealAnchor } from "./anchors";
 import {
-  Divider, HumanMessage, Notice, RoutingNotice, RunEnd, RunSegment, type BlockContext,
+  DelegatedMessage, Divider, HumanMessage, Notice, RoutingNotice, RunEnd, RunSegment, type BlockContext,
 } from "./blocks";
 
 interface TimelineProps {
@@ -14,6 +15,8 @@ interface TimelineProps {
   ctx: BlockContext;
   anchorSeq?: number;
   empty: ReactNode;
+  /** Draw the loaded log another way (Everything's bubbles); scrolling, paging and read state stay the same. */
+  render?: (events: WorkspaceEvent[]) => ReactNode;
 }
 
 const NEAR_BOTTOM = 80;
@@ -23,7 +26,7 @@ function isNearBottom(element: HTMLDivElement) {
   return element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM;
 }
 
-export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
+export function Timeline({ channelId, ctx, anchorSeq, empty, render }: TimelineProps) {
   const timeline = useWorkspace((s) => s.timelines[channelId]);
   const runs = useWorkspace((s) => s.runs);
   const queue = useWorkspace((s) => s.queues[channelId] ?? EMPTY_QUEUE);
@@ -163,7 +166,7 @@ export function Timeline({ channelId, ctx, anchorSeq, empty }: TimelineProps) {
             ? <TimelineSkeleton rows={2} />
             : <div className="timeline-older fv-meta">Scroll up for earlier messages</div>
         ) : null}
-        {blocks.map((block) => <BlockView key={block.key} block={block} ctx={ctx} latestReplySeq={latestReplySeq} />)}
+        {render ? render(events) : blocks.map((block) => <BlockView key={block.key} block={block} ctx={ctx} latestReplySeq={latestReplySeq} />)}
       </div>
       {awayAt !== null ? (
         <div className="timeline-jump">
@@ -208,6 +211,8 @@ function BlockView({ block, ctx, latestReplySeq }: { block: Block; ctx: BlockCon
   switch (block.type) {
     case "human":
       return block.deleted ? null : <HumanMessage block={block} ctx={ctx} />;
+    case "delegated":
+      return <DelegatedMessage block={block} ctx={ctx} />;
     case "run":
       return <RunSegment block={block} ctx={ctx} latestReplySeq={latestReplySeq} />;
     case "routing":

@@ -80,8 +80,9 @@ export function ThreadPanel({ runId, ctx, anchorSeq, composer }: {
     <aside className="detail thread-panel" id="run-thread" aria-label={`Thread${agent ? ` from ${agent.handle}` : ""}`}>
       <div className="detail-head">
         <div className="thread-head">
-          {returnTab && !ctx.isDm && !ctx.archived ? (
-            <button className="fv-icon-btn" aria-label="Back to channel details" title="Back to channel details" onClick={closeThread}>
+          {returnTab && (ctx.embedded || (!ctx.isDm && !ctx.archived)) ? (
+            <button className="fv-icon-btn" aria-label={ctx.embedded ? "Back to conversation" : "Back to channel details"}
+              title={ctx.embedded ? "Back to conversation" : "Back to channel details"} onClick={closeThread}>
               <ArrowLeft />
             </button>
           ) : <MessagesSquare className="thread-head-icon" />}

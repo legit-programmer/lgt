@@ -5,6 +5,8 @@ export type View =
   | { kind: "home" }
   | { kind: "finished-work" }
   | { kind: "saved" }
+  /** Setting up Everything; once it exists its conversation is an ordinary channel view. */
+  | { kind: "everything" }
   | { kind: "channel"; channelId: string; anchorSeq?: number }
   | { kind: "agent-new"; returnTo?: View; harness?: string; addToChannelId?: string }
   | { kind: "agent-edit"; agentId: string; returnTo?: View; harness?: string }
@@ -15,8 +17,11 @@ export type View =
 export const SETTINGS_SECTIONS = ["profile", "appearance", "window", "checkpoints", "finished-work", "devices", "connection"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
-/** "thread" shows one run's progress messages and tools; see features/channel/ThreadPanel.tsx. */
-export type DetailTab = "agents" | "run" | "artefacts" | "thread";
+/**
+ * "thread" shows one run's progress messages and tools; see features/channel/ThreadPanel.tsx.
+ * "channel" shows another conversation beside Everything; see features/everything/ChannelPanel.tsx.
+ */
+export type DetailTab = "agents" | "run" | "artefacts" | "thread" | "channel";
 export type Theme = "dark" | "light";
 /** What the window's close button does when the workspace runs on this computer (components/ClosePrompt.tsx). */
 export type CloseAction = "ask" | "background" | "quit";
@@ -33,6 +38,8 @@ interface UiState {
   /** The run whose thread is open in the detail panel. */
   threadRunId: string | null;
   threadReturn: Exclude<DetailTab, "thread"> | null;
+  /** The conversation open in Everything's side panel. */
+  sideChannel: { channelId: string; anchorSeq?: number } | null;
   /** The artefact panel's share of the channel's width (PaneDivider), a stored window preference. */
   artefactsShare: number;
   setArtefactsShare(share: number, persist: boolean): void;
@@ -62,6 +69,9 @@ interface UiState {
   selectRun(runId: string | null): void;
   openThread(runId: string): void;
   closeThread(): void;
+  openSideChannel(channelId: string, anchorSeq?: number): void;
+  /** Return Everything's side panel to its settings and connected channels. */
+  closeSideChannel(): void;
   setPaletteOpen(open: boolean): void;
   setNewChannelOpen(open: boolean): void;
   toggleTheme(): void;
@@ -83,6 +93,8 @@ export function viewToHash(view: View): string {
       return "#/onboarding";
     case "saved":
       return "#/saved";
+    case "everything":
+      return "#/everything";
     case "settings":
       return view.section ? `#/settings/${view.section}` : "#/settings";
     default:
@@ -98,6 +110,7 @@ export function viewFromHash(hash: string): View {
   if (parts[0] === "agents" && parts[1]) return { kind: "agent-edit", agentId: decodeURIComponent(parts[1]) };
   if (parts[0] === "onboarding") return { kind: "onboarding" };
   if (parts[0] === "saved") return { kind: "saved" };
+  if (parts[0] === "everything") return { kind: "everything" };
   if (parts[0] === "settings") {
     const section = SETTINGS_SECTIONS.find((name) => name === parts[1]);
     return section ? { kind: "settings", section } : { kind: "settings" };
@@ -178,9 +191,10 @@ function applySurface(frosted: boolean, theme: Theme) {
   void applyWindowGlass(frosted, theme);
 }
 
-/** A thread belongs to one channel, so leaving it (or closing it) returns the panel to Agents. */
+/** A thread or side conversation belongs to one channel, so leaving it (or closing it) returns the panel to Agents. */
 function closedThread(state: Pick<UiState, "detailTab">): Partial<UiState> {
-  return { threadReturn: null, threadRunId: null, ...(state.detailTab === "thread" ? { detailTab: "agents" } : {}) };
+  return { threadReturn: null, threadRunId: null, sideChannel: null,
+    ...(state.detailTab === "thread" || state.detailTab === "channel" ? { detailTab: "agents" } : {}) };
 }
 
 function sidebarForPreview(state: UiState, preview: boolean) {
@@ -202,6 +216,7 @@ export const useUi = create<UiState>((set, get) => ({
   selectedRunId: null,
   threadRunId: null,
   threadReturn: null,
+  sideChannel: null,
   artefactsShare: storedShare(),
   setArtefactsShare(artefactsShare, persist) {
     if (persist) store("lgt.artefactsShare", artefactsShare.toFixed(3));
@@ -276,6 +291,12 @@ export const useUi = create<UiState>((set, get) => ({
     if (detailTab !== "thread") return;
     set({ detailOpen: threadReturn !== null, detailTab: threadReturn ?? "agents", threadRunId: null, threadReturn: null,
       ...sidebarForPreview(get(), threadReturn === "artefacts") });
+  },
+  openSideChannel(channelId, anchorSeq) {
+    set({ detailOpen: true, detailTab: "channel", sideChannel: { channelId, anchorSeq }, threadRunId: null, threadReturn: null });
+  },
+  closeSideChannel() {
+    set(closedThread(get()));
   },
   setPaletteOpen(paletteOpen) {
     set({ paletteOpen });

@@ -3,8 +3,8 @@ id: 20261012-mobile-client
 title: Mobile client (Android and iOS)
 tags: [desktop, ui, security]
 created: 2026-10-12
-updated: 2026-12-22
-related: [20261012-device-pairing, 20261008-desktop-architecture, 20261008-origins-and-media, 20261008-design-system, 20261008-client-state, 20261220-releases]
+updated: 2026-12-24
+related: [20261012-device-pairing, 20261008-desktop-architecture, 20261008-origins-and-media, 20261008-design-system, 20261008-client-state, 20261220-releases, 20261224-everything]
 summary: How the same Tauri app builds for Android and iOS as a paired-only client - compiled-out daemon, pairing boot, QR scanning, phone layout, back button, and mobile file saving.
 ---
 
@@ -43,6 +43,10 @@ A phone never hosts a workspace. The mobile build is the desktop UI talking to a
 
 `App.test.tsx` covers the pairing screen. `gestures.test.ts` covers swipe recognition, the panel each swipe changes, and ignored targets. `client.test.ts` covers mobile boot without daemon discovery. `media.test.ts` covers safe and de-duplicated filenames. `PathPrompt.test.tsx` covers the path dialog. `pnpm tauri android build --debug --apk` builds the Android client. iOS builds need macOS and Xcode.
 
+## Everything on phones
+
+The side channel and the settings panel use the normal `.detail` sheet, so the swipe and Android Back rules apply unchanged. Its header has three actions and keeps one row. Bubble actions open on tap.
+
 ## Related
 
 - [Device pairing](../backend/device-pairing.md) — the credential and QR contract the phone uses.
@@ -51,3 +55,4 @@ A phone never hosts a workspace. The mobile build is the desktop UI talking to a
 - [Design system](design-system.md) — tokens used by the phone layout and scanner overlay.
 - [Client state](client-state.md) — the UI store's sidebar and panel state.
 - [Releases](../operations/releases.md) — how the APK is built, versioned and signed.
+- [Everything](../backend/everything.md) — the cross-channel conversation.

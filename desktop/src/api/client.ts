@@ -2,6 +2,7 @@ import type {
   Artefact, ArtefactAttachment, ArtefactSource, Agent, AgentInput, AgentStatus, Attachment, ChannelSummary, Channel, Command, ContextStats,
   ConnectionInfo, Device, DevicePairing, Harness, HarnessModel, HarnessLimits, Member, Profile, QueueItem, Run, RunLog, SearchResults, Template,
   UsageRow, SavedMessage, WorkspaceEvent, ReplyQuote, ReplyRequest, SendMessageRequest, SkillCatalog, SummarizerHarness, WorkspaceSettings, FinishedWork,
+  EverythingApproval, EverythingState,
 } from "./types";
 import { isMobile } from "../lib/platform";
 
@@ -268,6 +269,17 @@ export const api = {
   events: (channelId: string, params: { before_seq?: number; after_seq?: number; limit?: number }) =>
     get<WorkspaceEvent[]>(`/channels/${enc(channelId)}/events${query(params)}`),
   newContext: (channelId: string) => post<WorkspaceEvent>(`/channels/${enc(channelId)}/new`),
+
+  setupEverything: (body: { agent_id: string; channel_ids: string[]; alias: string }) =>
+    post<EverythingState>("/everything", body),
+  updateEverything: (body: { agent_id?: string; alias?: string }) => patch<EverythingState>("/everything", body),
+  connectEverything: (channelId: string) => put<EverythingState>(`/everything/channels/${enc(channelId)}`),
+  disconnectEverything: (channelId: string) => del<EverythingState>(`/everything/channels/${enc(channelId)}`),
+  summarizeForEverything: (channelId: string) => post<EverythingState>(`/everything/channels/${enc(channelId)}/summary`),
+  approveProposal: (seq: number, proposalId: string, body: EverythingApproval) =>
+    post<WorkspaceEvent>(`/everything/messages/${seq}/proposals/${enc(proposalId)}/approve`, body),
+  declineProposal: (seq: number, proposalId: string) =>
+    post<WorkspaceEvent>(`/everything/messages/${seq}/proposals/${enc(proposalId)}/decline`),
 
   savedMessages: () => get<SavedMessage[]>("/saved-messages"),
   saveMessage: (channelId: string, seq: number) =>

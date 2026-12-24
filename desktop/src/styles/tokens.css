@@ -14,6 +14,9 @@
   --surface-3: #29231f;
   --surface-4: #332b26;
   --well: #120f0d;
+  /* Bubbles in Everything: the person's, and its replies. */
+  --chat-me: #5a4c43;
+  --chat-them: #29231f;
 
   /* Text holds 4.5:1 on every surface and on well. */
   --text-1: #f4ede6;
@@ -93,6 +96,9 @@
   --surface-3: #ffffff;
   --surface-4: #f0e9e1;
   --well: #f1ebe4;
+  /* Bubbles in Everything: the person's, and its replies. */
+  --chat-me: #ddcfc0;
+  --chat-them: #ffffff;
 
   --text-1: #221b16;
   --text-2: #554940;

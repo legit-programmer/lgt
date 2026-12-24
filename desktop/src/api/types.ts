@@ -170,6 +170,8 @@ export interface Channel {
   allow_handoff: boolean;
   focus_mode: boolean;
   checkpoint_mode: "deferred" | "cli";
+  /** The one conversation that works across channels; see EverythingState. Absent on servers without it. */
+  everything?: boolean;
 }
 
 export interface ChannelSummary extends Channel {
@@ -364,13 +366,16 @@ export interface SearchResults {
 
 // Events ---------------------------------------------------------------
 
+/** "everything": work handed to a channel from the Everything conversation. */
+export type AuthorKind = "human" | "agent" | "system" | "everything";
+
 export interface WorkspaceEvent<P = Record<string, unknown>> {
   id: number;
   channel_id: string;
   seq: number;
   ts: string;
   kind: string;
-  author_kind: "human" | "agent" | "system";
+  author_kind: AuthorKind;
   author_id: string;
   run_id: string | null;
   chain_id: number;
@@ -381,7 +386,7 @@ export interface WorkspaceEvent<P = Record<string, unknown>> {
 export interface ReplyQuote {
   seq: number;
   author_id: string;
-  author_kind: "human" | "agent" | "system";
+  author_kind: AuthorKind;
   author_handle: string;
   text: string;
   truncated: boolean;
@@ -398,9 +403,16 @@ export interface SendMessageRequest extends Partial<ReplyRequest> {
   mentions?: string[];
   send_once_to?: string;
   attachments?: string[];
+  /** Everything only: the question this message answers. */
+  answers_seq?: number;
 }
 
 export interface MessagePayload {
+  /** Everything only: what a reply set in motion. */
+  everything?: EverythingActions;
+  /** On a message handed to a channel: the task it starts or continues. */
+  everything_task?: { task_id: string; title: string };
+  answers_seq?: number;
   artefact?: Artefact & { cwd: string };
   text: string;
   mentions: string[];
@@ -474,10 +486,105 @@ export interface RoutingPayload {
   agents: string[];
   /** Present only on historical router events. */
   suggested_agents?: string[];
-  method: "mention" | "router" | "primary" | "skill" | "send_once";
-  reason_code: "mention" | "router" | "primary" | "skill" | "send_once" | "router_failed_random" | "none" | "unassigned";
+  method: "mention" | "router" | "primary" | "skill" | "send_once" | "everything";
+  reason_code: "mention" | "router" | "primary" | "skill" | "send_once" | "everything" | "router_failed_random" | "none" | "unassigned";
   reason: string;
   error?: string;
+}
+
+// Everything --------------------------------------------------------------
+
+export interface EverythingChannel {
+  channel_id: string;
+  purpose: string | null;
+  summary: string | null;
+  summary_status: "pending" | "running" | "ready" | "failed";
+  summary_error: string | null;
+  summary_updated_at: string | null;
+}
+
+export type EverythingTaskStatus = "pending" | "running" | "finished" | "failed" | "cancelled";
+
+/** An open task, with the agents busy on it now. */
+export interface EverythingLiveTask {
+  task_id: string;
+  channel_id: string;
+  status: EverythingTaskStatus;
+  agents: { agent_id: string; run_id: string; status: RunStatus; activity: string | null }[];
+}
+
+export interface EverythingState {
+  /** Null until the person sets Everything up. */
+  channel_id: string | null;
+  alias: string;
+  agent_id: string | null;
+  channels: EverythingChannel[];
+  tasks: EverythingLiveTask[];
+}
+
+export interface EverythingNewAgent {
+  handle: string;
+  name: string;
+  description: string;
+  harness: string;
+  model: string;
+  system_prompt: string;
+}
+
+export interface EverythingProposal {
+  proposal_id: string;
+  kind: "channel" | "agent";
+  name: string;
+  reason: string;
+  agent_ids: string[];
+  new_agents: EverythingNewAgent[];
+  purpose?: string | null;
+  primary?: string | null;
+  cwd?: string | null;
+  first_task?: { title: string; prompt: string } | null;
+  /** The channel a proposed agent would join. */
+  channel_id?: string | null;
+  channel_name?: string | null;
+}
+
+export interface EverythingActions {
+  tasks?: { task_id: string; channel_id: string; channel_name: string; title: string }[];
+  proposals?: EverythingProposal[];
+  question?: { question: string; options: string[] };
+  /** Why a requested action was rejected, once the agent could not correct it. */
+  failed?: string;
+}
+
+/** An `everything_task` event: a task's status after each change. */
+export interface EverythingTaskPayload {
+  task_id: string;
+  source_seq: number;
+  channel_id: string;
+  channel_name: string;
+  agent_id: string | null;
+  title: string;
+  status: EverythingTaskStatus;
+  error: string | null;
+  /** The message that started the task in its channel. */
+  message_seq: number | null;
+}
+
+/** An `everything_response` event: the person's decision on a proposal. */
+export interface EverythingResponsePayload {
+  target_seq: number;
+  proposal_id: string;
+  decision: "approved" | "declined";
+  text: string;
+  channel_id?: string;
+  agent_ids?: string[];
+}
+
+export interface EverythingApproval {
+  name?: string;
+  cwd?: string;
+  agent_ids?: string[];
+  new_agents?: EverythingNewAgent[];
+  primary?: string;
 }
 
 // WebSocket frames --------------------------------------------------------
@@ -542,6 +649,7 @@ export type ServerFrame =
   | { type: "saved_messages"; items: SavedMessage[] }
   | ({ type: "workspace_settings" } & WorkspaceSettings)
   | ({ type: "finished_work" } & FinishedWork)
+  | ({ type: "everything" } & EverythingState)
   | ({ type: "agent" } & Agent)
   | { type: "cursor"; last_id: number }
   | { type: "resync"; channels: string[]; last_id?: number }

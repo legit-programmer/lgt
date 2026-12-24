@@ -3,8 +3,8 @@ id: 20261008-client-state
 title: Client state and socket
 tags: [desktop, api]
 created: 2026-10-08
-updated: 2026-12-22
-related: [20261008-websocket-protocol, 20261008-timeline-model, 20261008-http-actions-ws-state, 20261008-desktop-architecture]
+updated: 2026-12-24
+related: [20261008-websocket-protocol, 20261008-timeline-model, 20261008-http-actions-ws-state, 20261008-desktop-architecture, 20261224-everything]
 summary: The Zustand workspace store (what it holds, how frames are applied, timeline paging), the socket's reconnect and resync logic, and the UI store with hash routing.
 ---
 
@@ -61,9 +61,14 @@ Ordinary uploads and their previews live with the in-memory draft for each chann
 
 On phones, switching through the conversation drawer restores the same draft and file controls in the existing composer layout.
 
+## Everything
+
+The workspace store keeps the latest `everything` frame. The UI store keeps `sideChannel`, the conversation open beside Everything (detail tab `channel`); opening another view clears it.
+
 ## Related
 
 - [WebSocket protocol](../backend/websocket-protocol.md) — the frames being applied.
 - [Timeline model](timeline-model.md) — how timelines become blocks.
 - [HTTP for actions, WebSocket for state](../decisions/http-actions-ws-state.md) — why actions don't use the socket.
 - [Desktop architecture](desktop-architecture.md) — boot sequence.
+- [Everything](../backend/everything.md) — the cross-channel conversation.

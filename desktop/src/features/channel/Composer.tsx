@@ -7,7 +7,8 @@ import { api } from "../../api/client";
 import type { Agent, ArtefactAttachment, ArtefactSource, Attachment, Command, SkillEntry } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
 import { bytes } from "../../lib/format";
-import { reportError } from "../../store/workspace";
+import { reportError, useWorkspace } from "../../store/workspace";
+import { EverythingMark } from "../../components/EverythingMark";
 import { ReplyQuoteView, type ReplyDraft } from "./ReplyQuote";
 import { SkillDialog } from "./SkillDialog";
 import { harnessLabel } from "../../lib/agents";
@@ -32,6 +33,8 @@ interface ComposerProps {
   displayName: string;
   onClearReply: () => void;
   skillRevision?: string;
+  /** Everything's one-line composer: text and files only, since skills and recipients don't apply there. */
+  simple?: boolean;
 }
 
 interface Suggestion {
@@ -41,6 +44,7 @@ interface Suggestion {
   insert: string;
   agent?: Agent;
   skill?: SkillEntry;
+  everything?: boolean;
 }
 
 interface Draft {
@@ -104,9 +108,11 @@ function removeFiles(channelId: string, ids: ReadonlySet<number>) {
 
 let localIds = 0;
 
-export function Composer({ channelId, label, members, allowMentions, disabled, reply, replyLoading, displayName, onClearReply, skillRevision }: ComposerProps) {
+export function Composer({ channelId, label, members, allowMentions, disabled, reply, replyLoading, displayName, onClearReply, skillRevision, simple = false }: ComposerProps) {
   const { draft, sending, capturing, artefacts, files } = useComposers((composers) => composers.get(channelId) ?? emptyComposer);
   const { text, skill: selectedSkill, agentId: selectedAgent, sendOnceTo } = draft;
+  // Everything's alias works in every other conversation, DMs included.
+  const alias = useWorkspace((s) => (s.everything?.channel_id && s.everything.channel_id !== channelId ? s.everything.alias : null));
   const [caret, setCaret] = useState(0);
   const [highlight, setHighlight] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -120,7 +126,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
   latestReply.current = { reply, replyLoading };
   const commands = useQuery({ queryKey: ["commands"], queryFn: api.commands, staleTime: Infinity });
   const skills = useQuery({ queryKey: ["channel-skills", channelId, skillRevision],
-    queryFn: () => api.channelSkills(channelId), enabled: text.startsWith("/") || selectedSkill !== null,
+    queryFn: () => api.channelSkills(channelId), enabled: !simple && (text.startsWith("/") || selectedSkill !== null),
     staleTime: 0, retry: false });
   const currentSkill = skills.data?.skills.find((skill) => skill.skill_id === selectedSkill?.skill_id) ?? selectedSkill;
   useEffect(() => { if (reply) area.current?.focus(); }, [reply]);
@@ -157,7 +163,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
       const installed = (skills.data?.skills ?? []).filter((skill) => command[1] === "list" ||
         skill.name.toLowerCase().startsWith(command[1].toLowerCase()) || `${skill.harness}:${skill.name}`.startsWith(command[1]));
       return [...(command[1] === "list" ? [] : commands.data ?? [])
-        .filter((c: Command) => c.name.slice(1).startsWith(command[1]))
+        .filter((c: Command) => c.name.slice(1).startsWith(command[1]) && (!simple || c.name === "/new"))
         .map((c) => ({ key: c.name, label: c.usage, detail: c.description, insert: `${c.name} ` })),
         ...installed.map((skill) => ({ key: skill.skill_id, label: `/${skill.name}`, skill,
           detail: `${harnessLabel(skill.harness)} · ${skill.plugin_id ?? skill.scope} · ${skill.status === "ready"
@@ -165,15 +171,20 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
             : skill.status === "choose_agent" ? "choose an agent" : skill.reason}`,
           insert: `/${skill.name} ` }))];
     }
-    const mention = allowMentions ? /(?:^|\s)@([\w.:-]*)$/.exec(before) : null;
+    const mention = allowMentions || alias ? /(?:^|\s)@([\w.:-]*)$/.exec(before) : null;
     if (mention) {
       const query = mention[1].toLowerCase();
-      return members
-        .filter((agent) => agent.handle.toLowerCase().startsWith(query))
-        .map((agent) => ({ key: agent.agent_id, label: `@${agent.handle}`, detail: agent.description, insert: `@${agent.handle} `, agent }));
+      return [
+        ...(allowMentions ? members : [])
+          .filter((agent) => agent.handle.toLowerCase().startsWith(query))
+          .map((agent) => ({ key: agent.agent_id, label: `@${agent.handle}`, detail: agent.description, insert: `@${agent.handle} `, agent })),
+        ...(alias?.toLowerCase().startsWith(query)
+          ? [{ key: "everything", label: `@${alias}`, detail: "Sends this message to Everything, which replies there", insert: `@${alias} `, everything: true }]
+          : []),
+      ];
     }
     return [];
-  }, [text, caret, commands.data, skills.data, members, allowMentions, dismissed]);
+  }, [text, caret, commands.data, skills.data, members, allowMentions, alias, simple, dismissed]);
 
   useEffect(() => setHighlight(0), [suggestions.length]);
   useEffect(() => {
@@ -253,7 +264,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
     try {
       let skill = currentSkill;
       const match = /^\/(\S+)(?:\s([\s\S]*))?$/.exec(text);
-      if (!skill && match && !["new", "cwd", "cancel", "list"].includes(match[1])) {
+      if (!simple && !skill && match && !["new", "cwd", "cancel", "list"].includes(match[1])) {
         const fresh = await skills.refetch();
         const matches = fresh.data?.skills.filter((entry) => [entry.name, `${entry.harness}:${entry.name}`].includes(match[1])) ?? [];
         if (matches.length !== 1) throw new Error("Skill is unavailable or ambiguous. Select its installation from /list.");
@@ -350,7 +361,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
   };
 
   return (
-    <div className={`composer${dragging ? " is-dragging" : ""}`}
+    <div className={`composer${simple ? " composer--simple" : ""}${dragging ? " is-dragging" : ""}`}
       onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)} onDrop={onDrop}>
       <div className="composer-heading">
@@ -400,7 +411,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
               className="fv-menu-item" data-selected={index === highlight}
               title={suggestion.skill?.description ?? suggestion.detail}
               onMouseDown={(event) => { event.preventDefault(); applySuggestion(suggestion); }}>
-              {suggestion.agent ? <AgentAvatar agent={suggestion.agent} /> : suggestion.skill ? <ProviderLogo harness={suggestion.skill.harness} /> : <Slash />}
+              {suggestion.agent ? <AgentAvatar agent={suggestion.agent} /> : suggestion.everything ? <EverythingMark /> : suggestion.skill ? <ProviderLogo harness={suggestion.skill.harness} /> : <Slash />}
               <span className="fv-mono">{suggestion.label}</span>
               <span className="fv-meta composer-suggest-detail">{suggestion.detail}</span>
               {suggestion.skill ? <span className={`fv-chip ${suggestion.skill.status === "ready" ? "fv-chip--success"
@@ -470,7 +481,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
         className="composer-input"
         rows={1}
         value={text}
-        placeholder="Write a message…"
+        placeholder={simple ? "Message" : "Write a message…"}
         disabled={disabled}
         onChange={(event) => {
           const value = event.target.value;
@@ -483,15 +494,15 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
         onPaste={onPaste}
       />
       <div className="composer-bar">
-        {allowMentions ? (
-          <button className="fv-icon-btn" aria-label="Mention an agent" onClick={() => insert("@")}><AtSign /></button>
+        {allowMentions || alias ? (
+          <button className="fv-icon-btn" aria-label={allowMentions ? "Mention an agent" : `Mention @${alias}`} onClick={() => insert("@")}><AtSign /></button>
         ) : null}
-        <button className="fv-icon-btn" aria-label="Insert a command" onClick={() => insert("/")}><Slash /></button>
+        {simple ? null : <button className="fv-icon-btn" aria-label="Insert a command" onClick={() => insert("/")}><Slash /></button>}
         <button className="fv-icon-btn" aria-label="Attach files" onClick={() => picker.current?.click()}><Paperclip /></button>
         <input ref={picker} type="file" multiple hidden onChange={(event) => { if (event.target.files) upload(event.target.files); event.target.value = ""; }} />
         <span className="composer-hint fv-meta">Enter to send · Shift + Enter for a new line</span>
-        <button className="fv-btn fv-btn--primary" onClick={send} disabled={!canSend}>
-          <ArrowUp /> Send
+        <button className="fv-btn fv-btn--primary composer-send" onClick={send} disabled={!canSend} aria-label={simple ? "Send" : undefined}>
+          <ArrowUp /> {simple ? null : "Send"}
         </button>
       </div>
     </div>

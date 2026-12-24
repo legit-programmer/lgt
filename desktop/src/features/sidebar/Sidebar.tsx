@@ -3,9 +3,10 @@ import { Bookmark, ChevronDown, ChevronRight, Hash, Inbox, Moon, Plus, Power, Se
 import { isRemoteConnection, isTauri, quitWorkspace } from "../../api/client";
 import type { Agent, AgentStatus, ChannelSummary } from "../../api/types";
 import { AgentAvatar, PersonAvatar } from "../../components/Avatar";
+import { EverythingMark } from "../../components/EverythingMark";
 import { StatusBadge } from "../../components/Status";
 import { activeAgents } from "../../lib/agents";
-import { relativeTime } from "../../lib/format";
+import { plural, relativeTime } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
@@ -18,6 +19,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
   const statuses = useWorkspace((s) => s.statuses);
   const me = useWorkspace((s) => s.me);
   const finishedWork = useWorkspace((s) => s.finishedWork);
+  const everything = useWorkspace((s) => s.everything);
   const view = useUi((s) => s.view);
   const openChannel = useUi((s) => s.openChannel);
   const navigate = useUi((s) => s.navigate);
@@ -45,7 +47,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
     .map((agent) => ({ agent, channel: agent.dm_channel_id ? channels[agent.dm_channel_id] : undefined }))
     .filter((row): row is { agent: Agent; channel: ChannelSummary } => !!row.channel && !row.channel.archived_at);
   const rooms = Object.values(channels)
-    .filter((c) => c.kind === "channel" && !c.archived_at)
+    .filter((c) => c.kind === "channel" && !c.everything && !c.archived_at)
     .sort((a, b) => b.last_activity_at.localeCompare(a.last_activity_at));
   const working = agents.filter((a) => statuses[a.agent_id]?.state === "working").length;
   const displayName = me?.display_name ?? "You";
@@ -59,9 +61,9 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
 
   // History, search and deep links can select an item inside a collapsed group.
   useLayoutEffect(() => {
-    if (kind === "channel") setRoomsCollapsed(false);
+    if (kind === "channel" && activeId !== everything?.channel_id) setRoomsCollapsed(false);
     if (kind === "dm") setDmsCollapsed(false);
-  }, [kind, activeId]);
+  }, [kind, activeId, everything?.channel_id]);
 
   const revealed = useRef<typeof view | null>(null);
   useLayoutEffect(() => {
@@ -82,6 +84,11 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
       </button>
 
       <nav className="sidebar-scroll" aria-label="Workspace" ref={nav}>
+        {everything && agents.length ? (
+          <EverythingRow channel={everything.channel_id ? channels[everything.channel_id] : undefined} tasks={everything.tasks.length}
+            active={view.kind === "everything" || (activeId !== null && activeId === everything.channel_id)} now={now}
+            onOpen={() => (everything.channel_id ? openChannel(everything.channel_id) : navigate({ kind: "everything" }))} />
+        ) : null}
         {finishedWork?.enabled ? (
           <button className={`sidebar-row${view.kind === "finished-work" ? " is-active" : ""}`}
             aria-current={view.kind === "finished-work" ? "page" : undefined}
@@ -183,6 +190,30 @@ function Unread({ count }: { count: number }) {
   ) : null;
 }
 
+/** The one pinned conversation: a raised card above the ordinary rows. */
+function EverythingRow({ channel, tasks, active, now, onOpen }: {
+  channel: ChannelSummary | undefined; tasks: number; active: boolean; now: number; onOpen: () => void;
+}) {
+  const line = !channel ? "One chat for all your channels"
+    : channel.preview ? `${channel.preview.author_id === "local" ? "You: " : ""}${channel.preview.text_excerpt || "Sent you something to review"}`
+      : "Say what you need done";
+  return (
+    <button className={`sidebar-everything${active ? " is-active" : ""}`} onClick={onOpen} aria-current={active ? "page" : undefined}
+      aria-label={`Everything${channel?.unread_count ? `, ${channel.unread_count} unread` : ""}${tasks ? `, ${plural(tasks, "task")} running` : ""}${channel ? "" : ", not set up"}`}>
+      <EverythingMark size="lg" />
+      <span className="sidebar-row-text">
+        <span className="sidebar-row-top">
+          <span className="sidebar-row-name">Everything</span>
+          {channel?.unread_count ? <Unread count={channel.unread_count} />
+            : <span className="fv-meta">{channel ? relativeTime(channel.last_activity_at, now) : "Set up"}</span>}
+        </span>
+        {tasks ? <StatusBadge state="working" label={`${plural(tasks, "task")} running`} plain />
+          : <span className="sidebar-row-line">{line}</span>}
+      </span>
+    </button>
+  );
+}
+
 interface DmRowProps {
   agent: Agent;
   channel: ChannelSummary;
@@ -229,7 +260,7 @@ function ChannelRow({ channel, agents, active, now, onOpen }: ChannelRowProps) {
   if (workingIds.length) {
     line = `${workingIds.length} working · ${workingIds.map((id) => agents[id]?.handle ?? "agent").join(", ")}`;
   } else if (channel.preview) {
-    const author = channel.preview.author_id === "local" ? "you" : agents[channel.preview.author_id]?.handle;
+    const author = channel.preview.author_id === "local" ? "you" : channel.preview.author_id === "everything" ? "Everything" : agents[channel.preview.author_id]?.handle;
     line = author ? `${author}: ${channel.preview.text_excerpt}` : channel.preview.text_excerpt;
   } else {
     line = "No messages yet";

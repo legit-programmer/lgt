@@ -92,7 +92,15 @@ export interface NoticeBlock {
   event: WorkspaceEvent;
 }
 
-export type Block = HumanBlock | RunBlock | RoutingBlock | RunEndBlock | DividerBlock | NoticeBlock;
+/** Work the Everything agent handed to this channel. */
+export interface DelegatedBlock {
+  type: "delegated";
+  key: string;
+  event: WorkspaceEvent<MessagePayload>;
+  queuedFor: string[];
+}
+
+export type Block = HumanBlock | DelegatedBlock | RunBlock | RoutingBlock | RunEndBlock | DividerBlock | NoticeBlock;
 
 export interface RunState {
   status: RunStatus;
@@ -209,6 +217,10 @@ export function buildTimeline(
             awaitingRoute: awaitingRoute.has(event.seq),
             cont: false,
           });
+        } else if (event.author_kind === "everything") {
+          closeSegments();
+          blocks.push({ type: "delegated", key: `msg:${event.seq}`, event: as<MessagePayload>(event),
+            queuedFor: queuedFor.get(event.seq) ?? [] });
         } else {
           segmentFor(event, event.author_id).messages.push(as<MessagePayload>(event));
         }
@@ -246,7 +258,8 @@ export function buildTimeline(
       }
       case "routing_decision": {
         const payload = event.payload as unknown as RoutingPayload;
-        if (payload.reason_code === "primary" && payload.agents.length) break;
+        // A handed-over task names its agent itself.
+        if ((payload.reason_code === "primary" || payload.reason_code === "everything") && payload.agents.length) break;
         blocks.push({ type: "routing", key: `route:${event.seq}`, event: as<RoutingPayload>(event) });
         break;
       }

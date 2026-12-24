@@ -10,11 +10,13 @@ const mocks = vi.hoisted(() => ({
   uploadAttachment: vi.fn(), attachArtefact: vi.fn(), deleteAttachment: vi.fn(), reportError: vi.fn(),
 }));
 vi.mock("../../api/client", () => ({ api: mocks }));
-vi.mock("../../store/workspace", () => ({ reportError: mocks.reportError }));
+const store = vi.hoisted(() => ({ everything: null as { channel_id: string | null; alias: string } | null }));
+vi.mock("../../store/workspace", () => ({ reportError: mocks.reportError, useWorkspace: (select: (state: typeof store) => unknown) => select(store) }));
 
 let conversation = 0;
 beforeEach(() => {
   vi.resetAllMocks();
+  store.everything = null;
   mocks.commands.mockResolvedValue([]);
   mocks.channelSkills.mockResolvedValue({ skills: [], errors: [], kind: "channel" });
   mocks.sendMessage.mockResolvedValue({});
@@ -277,5 +279,33 @@ describe("composer sends", () => {
     expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
     expect(mocks.sendMessage).toHaveBeenLastCalledWith(channelId, { text: "Newer draft", attachments: [] });
     expect(textbox().value).toBe("");
+  });
+});
+
+describe("Everything's alias", () => {
+  const type = (value: string) => {
+    const box = screen.getByRole("textbox");
+    fireEvent.change(box, { target: { value, selectionStart: value.length } });
+  };
+
+  it("is suggested in DMs, where agents can't be mentioned", () => {
+    store.everything = { channel_id: "home", alias: "chief" };
+    setup(false, null, [reviewer]);
+    type("ask @");
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      expect.stringContaining("@chief"),
+    ]);
+  });
+
+  it("follows the members in channels, and is absent until Everything is set up", () => {
+    store.everything = { channel_id: "home", alias: "chief" };
+    setup(true, null, [reviewer]);
+    type("@");
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    cleanup();
+    store.everything = { channel_id: null, alias: "chief" };
+    setup(true, null, [reviewer]);
+    type("@");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
   });
 });
