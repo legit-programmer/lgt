@@ -3,8 +3,8 @@ id: 20261008-harness-adapters
 title: Harness adapters
 tags: [backend, harness]
 created: 2026-10-08
-updated: 2026-12-10
-related: [20261008-run-lifecycle, 20261008-process-hosting, 20261008-full-permission-agents, 20261008-open-gaps, 20261013-skill-invocation, 20261025-focus-mode, 20261208-message-steering]
+updated: 2026-12-24
+related: [20261008-run-lifecycle, 20261008-process-hosting, 20261008-full-permission-agents, 20261008-open-gaps, 20261013-skill-invocation, 20261025-focus-mode, 20261208-message-steering, 20261224-everything]
 summary: The harness registry (discovery, catalogs, capability-based validation, runner factory) and the Codex, Claude, Gemini, and custom adapters that turn CLI output into normalized events.
 ---
 
@@ -99,9 +99,14 @@ With stream-json output the Claude CLI prints a `rate_limit_event` on each turn.
 
 Both are tracked as D3 and D4 in [open gaps](../status/open-gaps.md).
 
+## Chat-only turns
+
+`Turn.chat_only` (Everything) removes tools: Claude gets `--tools ""`, disallowed MCP tools and `dontAsk`; Codex a read-only sandbox plus an instruction; Gemini the default approval mode, which refuses unapproved tools headlessly. A custom harness is only told in the prompt.
+
 ## Related
 
 - [Run lifecycle](run-lifecycle.md) — how normalized events are consumed.
 - [Process hosting](process-hosting.md) — spawning and killing process trees.
 - [Full-permission agents](../decisions/full-permission-agents.md) — why runs bypass approvals.
 - [Open gaps](../status/open-gaps.md) — remaining adapter work.
+- [Everything](everything.md) — the cross-channel conversation.

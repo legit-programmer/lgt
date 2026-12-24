@@ -3,8 +3,8 @@ id: 20261008-routing
 title: Routing
 tags: [backend, routing]
 created: 2026-10-08
-updated: 2026-12-22
-related: [20261008-dispatch-and-queue, 20261008-process-hosting, 20261008-websocket-protocol, 20261012-message-replies, 20261013-skill-invocation]
+updated: 2026-12-24
+related: [20261008-dispatch-and-queue, 20261008-process-hosting, 20261008-websocket-protocol, 20261012-message-replies, 20261013-skill-invocation, 20261224-everything]
 summary: Shared channel ownership, required primary selection, inline handoff/delegation mentions, and completion-only dispatch.
 ---
 
@@ -51,8 +51,13 @@ Ordinary agent mentions and explicit delegation dispatch while preserving owners
 
 Direct dispatch records `method` and `reason_code` as `mention`, `primary`, `skill`, or `send_once`, with `for_seqs`, recipient `agents`, and a human-readable `reason`. A one-time message records its recipient ID as `send_once_to`. Historical router events remain readable in the append-only log. No model router, random fallback, or generated starter suggestions remain.
 
+## Everything's alias
+
+The person's `@chief` (the configured alias) in an ordinary channel or DM reaches [Everything](everything.md) instead of the primary: the decision has `method: "everything"` and no agents, unless another agent is mentioned too. **Send once to** and commands ignore the alias.
+
 ## Related
 
 - [Dispatch and queue](dispatch-and-queue.md) — how deliveries reach agents.
 - [Process hosting](process-hosting.md) — `invoke_cli` safety limits.
 - [WebSocket protocol](websocket-protocol.md) — how decisions reach the UI.
+- [Everything](everything.md) — the cross-channel conversation.

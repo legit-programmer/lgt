@@ -70,6 +70,7 @@ def _channel(row: sqlite3.Row) -> Channel:
         primary_agent_id=row["primary_agent_id"], ownership_version=row["ownership_version"],
         allow_handoff=bool(row["allow_handoff"]),
         focus_mode=bool(row["focus_mode"]), checkpoint_mode=row["checkpoint_mode"],
+        everything=bool(row["everything"]),
     )
 
 
@@ -233,6 +234,7 @@ class Store:
                 "allow_handoff": "INTEGER NOT NULL DEFAULT 1 CHECK (allow_handoff IN (0, 1))",
                 "checkpoint_mode": "TEXT NOT NULL DEFAULT 'deferred' CHECK (checkpoint_mode IN ('deferred', 'cli'))",
                 "focus_mode": "INTEGER NOT NULL DEFAULT 0 CHECK (focus_mode IN (0, 1))",
+                "everything": "INTEGER NOT NULL DEFAULT 0 CHECK (everything IN (0, 1))",
             },
             "dispatch_queue": {"task_owner_id": "TEXT REFERENCES agents(agent_id)"},
         }
@@ -244,6 +246,9 @@ class Store:
                         self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
                         if table == "channels" and column == "checkpoint_mode":
                             self.conn.execute("UPDATE channels SET checkpoint_mode = ?", (self.default_checkpoint_mode,))
+            # Created here because older databases only gain the column above.
+            self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS channels_one_everything_idx "
+                              "ON channels(everything) WHERE everything = 1")
             self.conn.execute(
                 """UPDATE runs SET tokens_total = tokens_in + tokens_out
                    WHERE tokens_total = 0 AND (tokens_in != 0 OR tokens_out != 0)"""
@@ -390,14 +395,16 @@ class Store:
                 """INSERT INTO channels (
                        channel_id, kind, name, cwd, cwd_managed, next_seq,
                        rendered_chars_since_checkpoint, created_at, archived_at,
-                       primary_agent_id, ownership_version, allow_handoff, focus_mode, checkpoint_mode
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       primary_agent_id, ownership_version, allow_handoff, focus_mode, checkpoint_mode,
+                       everything
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     channel.channel_id, channel.kind, channel.name, channel.cwd,
                     int(channel.cwd_managed), channel.next_seq,
                     channel.rendered_chars_since_checkpoint, channel.created_at,
                     channel.archived_at, channel.primary_agent_id, channel.ownership_version,
                     int(channel.allow_handoff), int(channel.focus_mode), channel.checkpoint_mode,
+                    int(channel.everything),
                 ),
             )
             for member_kind, member_id in members:
@@ -570,7 +577,8 @@ class Store:
                        COALESCE((SELECT max(id) FROM events), 0)
                    ) + 1"""
             ).fetchone()[0]
-            if author_kind == "human" and chain_id is None:
+            # So does work arriving from another conversation via Everything.
+            if author_kind in {"human", "everything"} and chain_id is None:
                 chain_id = event_id
             elif chain_id is None:
                 raise WorkspaceError("non-human events must include their originating chain_id")
@@ -900,7 +908,7 @@ class Store:
                     AND json_extract(payload, '$.status') = 'queued' ORDER BY id LIMIT 1
             )
             LEFT JOIN finished_work_reviews review ON review.run_id = r.run_id AND review.human_id = :human_id
-            WHERE c.archived_at IS NULL AND r.status IN ('completed', 'failed', 'cancelled')
+            WHERE c.archived_at IS NULL AND c.everything = 0 AND r.status IN ('completed', 'failed', 'cancelled')
                 AND (:run_id IS NULL OR r.run_id = :run_id)
                 AND (:include_reviewed OR review.run_id IS NULL)
                 AND human_seq IS NOT NULL
@@ -1244,6 +1252,109 @@ class Store:
             (human_id,),
         )
         return [dict(row) for row in rows]
+
+    def everything_channel(self) -> Channel | None:
+        row = self.conn.execute("SELECT * FROM channels WHERE everything = 1").fetchone()
+        return _channel(row) if row else None
+
+    def everything_connections(self) -> dict[str, dict[str, Any]]:
+        """Channels the Everything agent may use, by channel ID, in connection order."""
+        return {row["channel_id"]: dict(row) for row in self.conn.execute(
+            """SELECT e.* FROM everything_channels AS e JOIN channels AS c ON c.channel_id = e.channel_id
+               WHERE c.archived_at IS NULL ORDER BY e.connected_at, e.channel_id""")}
+
+    def connect_everything(self, channel_id: str, purpose: str = "") -> bool:
+        with self.transaction():
+            self.get_channel(channel_id)
+            return self.conn.execute(
+                """INSERT INTO everything_channels(channel_id, connected_at, purpose) VALUES (?, ?, ?)
+                   ON CONFLICT(channel_id) DO NOTHING""", (channel_id, utc_now(), purpose)).rowcount == 1
+
+    def disconnect_everything(self, channel_id: str) -> bool:
+        with self.transaction():
+            return self.conn.execute("DELETE FROM everything_channels WHERE channel_id = ?",
+                                     (channel_id,)).rowcount == 1
+
+    def update_everything_channel(self, channel_id: str, **fields: Any) -> None:
+        self._update_everything("everything_channels", "channel_id", channel_id, fields, frozenset({
+            "purpose", "summary", "summary_status", "summary_error", "summary_through_seq", "summary_updated_at"}))
+
+    def put_everything_task(self, task: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now()
+        with self.transaction():
+            self.conn.execute(
+                """INSERT INTO everything_tasks(task_id, source_seq, channel_id, agent_id, title, prompt,
+                                                status, depth, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)""",
+                (task["task_id"], task["source_seq"], task["channel_id"], task.get("agent_id"),
+                 task["title"], task["prompt"], task["depth"], now, now))
+        return self.get_everything_task(task["task_id"])
+
+    def get_everything_task(self, task_id: str) -> dict[str, Any]:
+        row = self.conn.execute("SELECT * FROM everything_tasks WHERE task_id = ?", (task_id,)).fetchone()
+        if row is None:
+            raise KeyError(task_id)
+        return dict(row)
+
+    def everything_tasks(self, *, channel_id: str | None = None, chain_id: int | None = None,
+                         open_only: bool = False, limit: int | None = None) -> list[dict[str, Any]]:
+        """Delegated tasks, newest first."""
+        clauses, params = [], []
+        for column, value in (("channel_id", channel_id), ("chain_id", chain_id)):
+            if value is not None:
+                clauses.append(f"{column} = ?")
+                params.append(value)
+        if open_only:
+            clauses.append("status IN ('pending', 'running')")
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        suffix = ""
+        if limit is not None:
+            suffix = " LIMIT ?"
+            params.append(limit)
+        return [dict(row) for row in self.conn.execute(
+            f"SELECT * FROM everything_tasks{where} ORDER BY created_at DESC, task_id DESC{suffix}", params)]
+
+    def update_everything_task(self, task_id: str, **fields: Any) -> dict[str, Any]:
+        self._update_everything("everything_tasks", "task_id", task_id, {**fields, "updated_at": utc_now()},
+                                frozenset({"agent_id", "prompt", "status", "error", "chain_id", "message_seq",
+                                           "reported_seq", "depth", "updated_at"}))
+        return self.get_everything_task(task_id)
+
+    def _update_everything(self, table: str, key: str, value: str, fields: dict[str, Any],
+                           allowed: frozenset[str]) -> None:
+        if set(fields) - allowed:
+            raise ValueError(f"fields cannot be updated: {', '.join(sorted(set(fields) - allowed))}")
+        with self.transaction():
+            assignments = ", ".join(f"{field} = ?" for field in fields)
+            if not self.conn.execute(f"UPDATE {table} SET {assignments} WHERE {key} = ?",
+                                     (*fields.values(), value)).rowcount:
+                raise KeyError(value)
+
+    def chain_is_active(self, channel_id: str, chain_id: int) -> bool:
+        """Whether a chain still has a run in progress or a delivery waiting."""
+        return self.conn.execute(
+            """SELECT EXISTS (SELECT 1 FROM runs AS r JOIN events AS e
+                              ON e.channel_id = r.channel_id AND e.seq = r.trigger_seq
+                              WHERE r.channel_id = :channel AND e.chain_id = :chain
+                                AND r.status NOT IN ('completed', 'failed', 'cancelled'))
+                   OR EXISTS (SELECT 1 FROM dispatch_queue AS q JOIN events AS e
+                              ON e.channel_id = q.channel_id AND e.seq = q.event_seq
+                              WHERE q.channel_id = :channel AND e.chain_id = :chain
+                                AND q.state IN ('awaiting_route', 'awaiting_agent'))""",
+            {"channel": channel_id, "chain": chain_id}).fetchone()[0] == 1
+
+    def chain_runs(self, channel_id: str, chain_id: int) -> list[Run]:
+        return [_run(row) for row in self.conn.execute(
+            """SELECT r.* FROM runs AS r JOIN events AS e ON e.channel_id = r.channel_id AND e.seq = r.trigger_seq
+               WHERE r.channel_id = ? AND e.chain_id = ? ORDER BY r.trigger_seq, r.run_id""",
+            (channel_id, chain_id))]
+
+    def last_chain_message(self, channel_id: str, chain_id: int) -> Event | None:
+        """The newest agent message in a chain."""
+        row = self.conn.execute(
+            """SELECT * FROM events WHERE channel_id = ? AND chain_id = ? AND kind = 'message'
+               AND author_kind = 'agent' ORDER BY seq DESC LIMIT 1""", (channel_id, chain_id)).fetchone()
+        return _event(row) if row else None
 
     def get_workspace_setting(self, key: str) -> Any:
         """Return a stored workspace preference, or None while the configured default applies."""

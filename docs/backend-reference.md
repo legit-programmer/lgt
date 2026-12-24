@@ -307,7 +307,7 @@ Client commands use a `type` field:
 
 A `queue` frame carries a channel's full list of pending deliveries whenever it changes. An empty list means nothing is pending. After cursor replay (or a replay-overflow `resync`), the socket sends one authoritative `queue` frame for every subscribed channel, including channels with an empty queue. On a fresh connection these follow the cursor acknowledgement. New deliveries always target a specific agent.
 
-After replay, the server sends current `channel_summary`, `agent_status`, `context`, `usage`, available `harness_limits`, `me`, `workspace_settings`, `finished_work`, and `saved_messages` frames. These snapshots are captured before replay is sent. Live changes use the same frame types. `channel_summary`, `agent_status`, and `context` flatten their HTTP object into the frame beside `type`. A `usage` frame carries a run's token counters or grouped `totals`; a limits update includes `harness` and `limits`. An `agent` frame announces creation, configuration changes, or retirement. Global agent, usage-limit, profile, and workspace-settings updates reach every connected window. A `{"type":"saved_messages","items":[...]}` frame after replay and after bookmark, edit/deletion, or metadata changes replaces the owner’s complete Saved list; it is resolved at socket send time, including an empty list. `workspace_settings` flattens the `GET /workspace/settings` object beside `type` and is published after each successful PATCH.
+After replay, the server sends current `channel_summary`, `agent_status`, `context`, `usage`, available `harness_limits`, `me`, `workspace_settings`, `finished_work`, `saved_messages`, and [`everything`](#everything) frames. These snapshots are captured before replay is sent. Live changes use the same frame types. `channel_summary`, `agent_status`, and `context` flatten their HTTP object into the frame beside `type`. A `usage` frame carries a run's token counters or grouped `totals`; a limits update includes `harness` and `limits`. An `agent` frame announces creation, configuration changes, or retirement. Global agent, usage-limit, profile, and workspace-settings updates reach every connected window. A `{"type":"saved_messages","items":[...]}` frame after replay and after bookmark, edit/deletion, or metadata changes replaces the owner’s complete Saved list; it is resolved at socket send time, including an empty list. `workspace_settings` flattens the `GET /workspace/settings` object beside `type` and is published after each successful PATCH.
 
 A deletion uses `deleted: true` in `edit_message`. Commands produce durable event frames. Errors produce an error frame. Text deltas are live only. A subscriber whose live buffer overflows receives `resync` and closes with code `1013`.
 
@@ -381,7 +381,7 @@ Direct primary delivery writes `routing_decision` with `method: "primary"`, `rea
 
 ## Configuration
 
-`config.example.json` contains the settings. The original numeric runtime settings remain required. New settings have defaults: `allowed_origins: []`, `attachment_channel_quota_bytes: 262144000`, `attachment_retention_seconds: 86400`, `thumbnail_max_dimension: 512`, `listen_host: "127.0.0.1"`, `listen_port: 8000`, `advertised_url: null`, and `refresh_limits_on_start: true`.
+`config.example.json` contains the settings. The original numeric runtime settings remain required. New settings have defaults: `allowed_origins: []`, `attachment_channel_quota_bytes: 262144000`, `attachment_retention_seconds: 86400`, `thumbnail_max_dimension: 512`, `listen_host: "127.0.0.1"`, `listen_port: 8000`, `advertised_url: null`, `refresh_limits_on_start: true`, and `everything_max_rounds: 8` (automatic rounds [Everything](#everything) may take after one message from the person).
 
 `allowed_origins` contains exact origins without paths, credentials, queries, or fragments. It can include `tauri://localhost`, a development HTTP origin, or the literal `file://`. Wildcards and opaque `null` origins are rejected. Loopback client and Host checks apply only when remote listening is disabled. Remote mode accepts authenticated peers without subnet restrictions. Allowed HTTP origins receive CORS headers; preflight permits the API methods, `Content-Type`, and `Authorization`.
 
@@ -424,6 +424,48 @@ The [official SDK getting-started guide](https://github.com/openai/codex/blob/ma
 Tests use controlled runners, recorded notification shapes, and a local app-server fixture through the actual official SDK. The suite does not make model calls. POSIX process group tests require a POSIX host.
 
 The [Claude CLI reference](https://code.claude.com/docs/en/cli-reference) documents print mode, streaming, resume, and tool settings. The [Claude streaming input guide](https://code.claude.com/docs/en/agent-sdk/streaming-vs-single-mode) documents native image content blocks. The [Gemini headless reference](https://geminicli.com/docs/cli/headless/) documents NDJSON events and terminal exit codes.
+
+## Everything
+
+Everything is one special channel in which the person texts an agent that hands work to connected channels. There is at most one per workspace. Its channel summary has `everything: true`. It can't be renamed, archived or moved, its members can't be changed through the channel routes, and it accepts no skills or commands except `/new`. Its runs have no tools and don't count toward `concurrent_runs`.
+
+| Route | Behavior |
+| --- | --- |
+| `GET /everything` | The state below. `channel_id` and `agent_id` are null before setup. |
+| `POST /everything` | Set up (201). Body `{"agent_id": "…", "channel_ids": [], "alias": "chief"}`. Connects the channels and requests their summaries. |
+| `PATCH /everything` | Change `agent_id`, `alias`, or both. |
+| `PUT, DELETE /everything/channels/{channel_id}` | Connect or disconnect an ordinary channel. |
+| `POST /everything/channels/{channel_id}/summary` | Request a new summary (202). No model runs when nothing is new. |
+| `POST /everything/messages/{seq}/proposals/{proposal_id}/approve` | Create what was proposed (201). |
+| `POST /everything/messages/{seq}/proposals/{proposal_id}/decline` | Decline it (201). |
+
+An alias has 1–32 letters, digits, `-` or `_`, and can't match an agent handle. While Everything exists, new agents can't use the alias or `everything` as a handle.
+
+The approve body holds the person's edits: `name`, `cwd`, `agent_ids`, `new_agents` (`handle`, `name`, `description`, `harness`, `model`, `system_prompt`) and `primary` (a handle). An omitted field keeps the suggestion, and an empty `cwd` uses a managed folder. The whole body is checked before anything is created.
+
+State, also sent as the `everything` WebSocket frame in the snapshot and after each change:
+
+```json
+{"channel_id":"…","alias":"chief","agent_id":"…",
+ "channels":[{"channel_id":"…","purpose":null,"summary":"…","summary_status":"ready","summary_error":null,"summary_updated_at":"…"}],
+ "tasks":[{"task_id":"…","channel_id":"…","status":"running","agents":[{"agent_id":"…","run_id":"…","status":"running","activity":"Reading login.ts"}]}]}
+```
+
+`summary_status` is `pending`, `running`, `ready` or `failed`. `tasks` lists open tasks only. `activity` is null when there is nothing more specific than the status.
+
+### Messages and events
+
+- An agent message in Everything can carry `payload.everything` with `tasks` (`task_id`, `channel_id`, `channel_name`, `title`; started or continued), `proposals`, `question` (`question`, `options`) and `failed` (why a requested action was rejected after one retry).
+- A proposal has `proposal_id`, `kind` (`channel` or `agent`), `name`, `reason`, `agent_ids`, `new_agents`, and where they apply `purpose`, `primary`, `cwd`, `first_task` (`title`, `prompt`), `channel_id` and `channel_name`.
+- Answer a question with `POST /channels/{channel_id}/messages` and `answers_seq`, the question's seq. Each question takes one answer.
+- `everything_task`: a task after each status change: `task_id`, `source_seq`, `channel_id`, `channel_name`, `agent_id`, `title`, `status` (`pending`, `running`, `finished`, `failed`, `cancelled`), `error` and `message_seq`, the briefing's seq in its channel.
+- `everything_response`: a decision: `target_seq`, `proposal_id`, `decision` (`approved` or `declined`), `text`, and the created `channel_id` and `agent_ids`.
+- `everything_inbox`: something the agent was told: `type` (`report`, `mention`, `task_finished`, `task_failed`, `summary`, `action_error`), `text`, and where it came from. A `mention` is the person's own message from another conversation.
+- In the target channel the briefing is a `message` with `author_kind: "everything"`, `author_handle` set to the alias, and `payload.everything_task` (`task_id`, `title`).
+
+### Alias
+
+The person can write `@<alias>` in any channel or DM. That message reaches Everything, which replies in its own channel. Its `routing_decision` has `method` and `reason_code` set to `everything` and an empty `agents` list, unless another agent is mentioned too. Agents reach Everything only from connected channels or while working on a task it gave them.
 
 ## Channel artefacts
 

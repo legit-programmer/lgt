@@ -293,14 +293,17 @@ class CodexAppServerRunner:
                     if os.name != "nt" and os.getpgid(pid) == pid:
                         process_group = pid
                     yield NormalizedEvent("process_started", {"pgid": pid})
-                instructions = (
-                    turn.agent.system_prompt.strip()
-                    + "\n\nThe channel working directory is a home base, not a boundary. "
+                instructions = turn.agent.system_prompt.strip() + (
+                    "\n\nIn this conversation you only talk and delegate. Do not run commands or use tools."
+                    if turn.chat_only else
+                    "\n\nThe channel working directory is a home base, not a boundary. "
                     "You may read and write elsewhere on this machine as needed."
                 )
+                # Codex cannot drop its shell, so a chat-only turn at least cannot change anything.
+                sandbox = Sandbox.read_only if turn.chat_only else Sandbox.full_access
                 common = {
                     "approval_mode": ApprovalMode.deny_all,
-                    "sandbox": Sandbox.full_access,
+                    "sandbox": sandbox,
                     "cwd": turn.channel.cwd,
                     "model": turn.agent.model,
                     "developer_instructions": instructions,
@@ -323,7 +326,7 @@ class CodexAppServerRunner:
                 handle = await self._startup(thread.turn(
                     _turn_input(turn),
                     approval_mode=ApprovalMode.deny_all,
-                    sandbox=Sandbox.full_access,
+                    sandbox=sandbox,
                     cwd=turn.channel.cwd,
                     model=turn.agent.model,
                     effort=turn.agent.reasoning_effort,

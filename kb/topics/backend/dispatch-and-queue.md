@@ -3,8 +3,8 @@ id: 20261008-dispatch-and-queue
 title: Dispatch and queue
 tags: [backend, runs, routing]
 created: 2026-10-08
-updated: 2026-12-21
-related: [20261008-run-lifecycle, 20261008-routing, 20261008-cancel-retracts-message, 20261008-event-store, 20261008-context-and-sessions, 20261208-message-steering]
+updated: 2026-12-24
+related: [20261008-run-lifecycle, 20261008-routing, 20261008-cancel-retracts-message, 20261008-event-store, 20261008-context-and-sessions, 20261208-message-steering, 20261224-everything]
 summary: How the orchestrator serializes each channel through a mailbox, moves deliveries through queue states, coalesces messages for busy agents, and starts runs.
 ---
 
@@ -56,6 +56,10 @@ Already dispatched turns retain their original prompts. A steer already waiting 
 - **Steering is opt-in per message:** the user can deliver a steerable queued item into the recipient's running turn instead of waiting. Queue items carry a server-computed `steerable` flag. See [Message steering](message-steering.md).
 - **Slash commands run on the server:** `/new`, `/cwd <path>` and `/cancel [run_id]`. They are parsed in `send_message`; the registry is in `lgt/services.py`.
 
+## Everything's deliveries
+
+Delegated work and ordinary messages never share a run: `Everything.isolate` cuts a batch where the task chain changes. Everything's own runs skip the global run semaphore. When a run ends, `Everything.settle` updates its task.
+
 ## Related
 
 - [Run lifecycle](run-lifecycle.md) — what happens after dispatch.
@@ -63,3 +67,4 @@ Already dispatched turns retain their original prompts. A steer already waiting 
 - [Cancel retracts message](../decisions/cancel-retracts-message.md) — semantics of `cancel_delivery`.
 - [Message steering](message-steering.md) — delivering a queued item into a running turn.
 - [Event store](event-store.md) — the tables involved.
+- [Everything](everything.md) — the cross-channel conversation.

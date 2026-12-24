@@ -20,6 +20,7 @@ EVENT_KINDS = frozenset({
     "context_reset", "context_checkpoint", "message_edit", "system",
     "cwd_changed", "member_added", "member_removed", "delivery_cancelled", "delivery_steered",
     "channel_changed", "agent_retired", "ownership_changed", "agent_transfer",
+    "everything_inbox", "everything_response", "everything_task",
 })
 PENDING_QUEUE_STATES = frozenset({"awaiting_route", "awaiting_agent"})
 
@@ -99,6 +100,8 @@ class Channel:
     allow_handoff: bool = True
     focus_mode: bool = False
     checkpoint_mode: str = "deferred"
+    # The one conversation whose agent coordinates connected channels.
+    everything: bool = False
 
 
 @dataclass(frozen=True)
@@ -208,6 +211,8 @@ class Turn:
     delivery_seqs: tuple[int, ...] = ()
     # Explicit installations resolved by the backend; never accept client paths.
     skills: tuple[Skill, ...] = ()
+    # The Everything agent talks and delegates; adapters withhold its tools.
+    chat_only: bool = False
 
 
 @dataclass(frozen=True)

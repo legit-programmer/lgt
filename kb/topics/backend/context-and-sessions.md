@@ -3,8 +3,8 @@ id: 20261008-context-and-sessions
 title: Context and sessions
 tags: [backend, context]
 created: 2026-10-08
-updated: 2026-12-22
-related: [20261008-run-lifecycle, 20261008-mutable-channel-cwd, 20261008-glossary, 20261008-live-state, 20261012-message-replies, 20261025-focus-mode, 20261208-message-steering]
+updated: 2026-12-24
+related: [20261008-run-lifecycle, 20261008-mutable-channel-cwd, 20261008-glossary, 20261008-live-state, 20261012-message-replies, 20261025-focus-mode, 20261208-message-steering, 20261224-everything]
 summary: How a turn's prompt is rendered from the log, when a harness session is resumed versus rebuilt cold, how resets and edits invalidate sessions, and how checkpoints summarize old context.
 ---
 
@@ -76,6 +76,10 @@ Fresh context and `/new` keep earlier messages in scrollback and close out their
 
 A reset, a cwd change or an earlier edit makes the usage numbers unknown (null). They are pushed as `context` frames.
 
+## Everything's prompt
+
+Everything's turns use `Everything.render_turn`: its instructions, a JSON state (connected channels, tasks, agents, harnesses) and its history. The session is always cold, and checkpoints are always automatic. In a channel working on a task, `member_note` tells the agent how to reach the alias.
+
 ## Related
 
 - [Message replies](message-replies.md) — source snapshots, selection and truncation.
@@ -84,3 +88,4 @@ A reset, a cwd change or an earlier edit makes the usage numbers unknown (null).
 - [Mutable channel cwd](../decisions/mutable-channel-cwd.md) — why a cwd change forces cold rebuilds.
 - [Glossary](../overview/glossary.md) — resume, cold, checkpoint.
 - [Live state](live-state.md) — the `context` frame.
+- [Everything](everything.md) — the cross-channel conversation.

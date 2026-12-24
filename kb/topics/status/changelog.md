@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-12-22
+updated: 2026-12-24
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,10 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2026-12-24
+
+- Add **Everything**, one messaging-style conversation that hands work to connected channels, shows each task's live status, opens its channel in the side panel, and reports back. It can ask questions and propose channels and agents for approval, and answers to `@chief` from any channel or DM. See [Everything](../backend/everything.md).
 
 ## 2026-12-22
 

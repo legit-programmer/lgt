@@ -314,7 +314,9 @@ class ClaudeRunner(StreamingRunner):
                 "--append-system-prompt", turn.agent.system_prompt)
         if turn.agent.reasoning_effort is not None:
             args += ("--effort", turn.agent.reasoning_effort)
-        if turn.agent.allowed_tools:
+        if turn.chat_only:
+            args += ("--tools", "", "--disallowedTools", "mcp__*", "--permission-mode", "dontAsk")
+        elif turn.agent.allowed_tools:
             args += ("--tools", ",".join(turn.agent.allowed_tools),
                      "--disallowedTools", "mcp__*",
                      "--allowedTools", *turn.agent.allowed_tools, "--permission-mode", "dontAsk")
@@ -432,7 +434,7 @@ class GeminiRunner(StreamingRunner):
     def argv(self, turn: Turn) -> tuple[str, ...]:
         args = (*self.command, "-p", f"{turn.agent.system_prompt}\n\n{turn.prompt}",
                 "--output-format", "stream-json", "--model", turn.agent.model,
-                "--approval-mode", "yolo")
+                "--approval-mode", "default" if turn.chat_only else "yolo")
         if turn.run.session_mode == "resume" and turn.session and turn.session.harness_session_id:
             args += ("--resume", turn.session.harness_session_id)
         return (*args, *getattr(turn.agent, "extra_args", []))

@@ -3,8 +3,8 @@ id: 20261008-live-state
 title: Live state frames
 tags: [backend, api]
 created: 2026-10-08
-updated: 2026-12-22
-related: [20261008-websocket-protocol, 20261008-event-store, 20261008-screens, 20261008-context-and-sessions]
+updated: 2026-12-24
+related: [20261008-websocket-protocol, 20261008-event-store, 20261008-screens, 20261008-context-and-sessions, 20261224-everything]
 summary: The server-computed state behind the sidebar, status dots, activity lines, context header and usage — channel summaries, agent statuses, context stats, usage totals, plan limits, profile — and when each is published.
 ---
 
@@ -36,9 +36,14 @@ Context frames go through `_context_frames`, which skips (and logs) an agent who
 - **No currency:** `cost_usd` is never returned. Usage means token counters and the harness's own plan-limit windows.
 - **Ownership is channel-wide:** the desktop uses the server's `routing_mode` and stored primary. It never guesses the next recipient from completion order or the last speaker. Delegated task activity is attributed to its parent; independent overlap keeps the selected primary. An unavailable primary reports `routing_mode: unassigned` until the user selects a member.
 
+## Everything
+
+The `everything` frame holds the alias, agent, connected channels with summary state, and open tasks with the agents busy on each. `Everything.publish` sends it only when it changed.
+
 ## Related
 
 - [WebSocket protocol](websocket-protocol.md) — frame delivery and order.
 - [Event store](event-store.md) — the queries behind summaries and usage.
 - [Screens](../desktop/screens.md) — where each object is displayed.
 - [Context and sessions](context-and-sessions.md) — how context stats are derived.
+- [Everything](everything.md) — the cross-channel conversation.

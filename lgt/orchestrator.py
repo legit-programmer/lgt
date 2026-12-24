@@ -9,7 +9,7 @@ import re
 import signal
 from collections import Counter, defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import aclosing
+from contextlib import aclosing, nullcontext
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,6 +20,7 @@ from .broadcast import EventBus
 from .config import Settings
 from . import artefacts, tool_images
 from .context import cold_plan, render_delta, render_steer, render_turn, rendered_size, resolve_session
+from .everything import EVERYTHING, Everything
 from .models import (
     PENDING_QUEUE_STATES, Agent, Attachment, Channel, Event, NormalizedEvent, QueueItem,
     Run, Runner, RunnerFactory, Session,
@@ -117,6 +118,7 @@ class Orchestrator:
         self._semaphore = asyncio.Semaphore(settings.concurrent_runs)
         self._closing = False
         self._started = False
+        self.everything = Everything(self)
 
     def _mailbox(self, channel_id: str) -> ChannelMailbox:
         if channel_id not in self._mailboxes:
@@ -147,6 +149,7 @@ class Orchestrator:
             await self._call(run.channel_id, lambda run=run: self._orphan(run))
         for channel in self.store.list_channels():
             await self._call(channel.channel_id, lambda cid=channel.channel_id: self._pump(cid))
+        self.everything.recover()
 
     def _orphan(self, run: Run) -> None:
         trigger = self.store.get_event(run.channel_id, run.trigger_seq)
@@ -176,6 +179,7 @@ class Orchestrator:
         for task in auxiliary:
             task.cancel()
         await asyncio.gather(*auxiliary, return_exceptions=True)
+        await self.everything.close()
         for run in self.store.list_runs(active_only=True):
             await self.cancel_run(run.run_id)
         await asyncio.gather(*list(self._run_tasks.values()), return_exceptions=True)
@@ -188,6 +192,8 @@ class Orchestrator:
             raise WorkspaceError("v1 requires permission_mode=bypass")
         if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]*", agent.handle):
             raise WorkspaceError("agent handle contains invalid mention characters")
+        if self.everything.reserves(agent.handle):
+            raise WorkspaceError(f"@{agent.handle} is reserved for Everything; choose another handle")
         if agent.default_cwd and (not Path(agent.default_cwd).is_absolute() or not Path(agent.default_cwd).is_dir()):
             raise WorkspaceError("default_cwd must be an existing absolute directory")
         if (set(agent.avatar) != {"style", "seed"}
@@ -271,6 +277,7 @@ class Orchestrator:
 
     def add_member(self, channel_id: str, agent_id: str) -> None:
         channel = self._assert_channel(channel_id)
+        self._assert_ordinary(channel)
         agent = self.store.get_agent(agent_id)
         if agent.retired_at:
             raise WorkspaceError("retired agents cannot join a channel")
@@ -288,6 +295,7 @@ class Orchestrator:
 
         def remove() -> tuple[Event, list[str]]:
             channel = self._assert_channel(channel_id)
+            self._assert_ordinary(channel)
             if channel.kind == "dm":
                 raise WorkspaceError("a DM's agent cannot be removed; archive the DM instead")
             event = self._remove_agent_membership(channel_id, agent_id)
@@ -337,6 +345,7 @@ class Orchestrator:
 
         def change() -> Channel:
             channel = self._assert_channel(channel_id)
+            self._assert_ordinary(channel)
             if self.store.list_runs(channel_id, active_only=True):
                 raise WorkspaceError("stop the channel's active runs before changing its working directory")
             managed = cwd is None
@@ -367,6 +376,11 @@ class Orchestrator:
                    for m in self.store.members(channel_id)):
             raise WorkspaceError("the local human is not a member of this channel")
         return channel
+
+    @staticmethod
+    def _assert_ordinary(channel: Channel) -> None:
+        if channel.everything:
+            raise WorkspaceError("change Everything in its own settings")
 
     def _agent_ids(self, channel_id: str) -> list[str]:
         return [m["member_id"] for m in self.store.members(channel_id) if m["member_kind"] == "agent"]
@@ -399,7 +413,7 @@ class Orchestrator:
         elif kind in {
             "message", "message_edit", "tool_call", "tool_summary", "system", "context_checkpoint",
             "cwd_changed", "member_added", "member_removed",
-            "ownership_changed", "agent_transfer",
+            "ownership_changed", "agent_transfer", "everything_inbox", "everything_response",
         }:
             events = self.store.events(channel_id)
             plan = cold_plan(events)
@@ -460,6 +474,7 @@ class Orchestrator:
             if status != self._published_statuses.get(agent_id):
                 self._published_statuses[agent_id] = status
                 self.bus.publish({"type": "agent_status", **status})
+        self.everything.publish()
 
     def context_stats(self, channel_id: str, agent_id: str | None = None) -> dict[str, Any]:
         channel = self.store.get_channel(channel_id)
@@ -556,6 +571,7 @@ class Orchestrator:
         frames.append({"type": "saved_messages"})
         frames.append({"type": "workspace_settings", **self.workspace_settings()})
         frames.append({"type": "finished_work", **self.finished_work()})
+        frames.append({"type": "everything", **self.everything.state()})
         return frames
 
     def _publish_saved_messages(self) -> None:
@@ -618,6 +634,8 @@ class Orchestrator:
             if not any(member["member_kind"] == "human" and member["member_id"] == self.human_id
                        for member in self.store.members(channel_id)):
                 raise WorkspaceError("the local human is not a member of this channel")
+            if any(value is not None for value in (name, archived, allow_handoff, primary_agent_id, focus_mode)):
+                self._assert_ordinary(channel)
             if name is not None and not name.strip():
                 raise WorkspaceError("channel name must not be empty")
             if archived is False and channel.kind == "dm":
@@ -751,7 +769,7 @@ class Orchestrator:
             template = catalog[template_id]
             handle = template_id
             suffix = 2
-            while handle in handles:
+            while handle in handles or self.everything.reserves(handle):
                 handle = f"{template_id}-{suffix}"
                 suffix += 1
             handles.add(handle)
@@ -830,6 +848,7 @@ class Orchestrator:
         attachments: list[str] | None = None,
         reply_to_seq: int | None = None, reply_selection: str | None = None,
         *, skill_id: str | None = None, skill_agent_id: str | None = None, send_once_to: str | None = None,
+        answers_seq: int | None = None,
     ) -> Event:
         if self._closing:
             raise WorkspaceError("backend is shutting down")
@@ -870,6 +889,10 @@ class Orchestrator:
                 return event
             return await self._call(channel_id, notice)
 
+        def addresses_everything(channel: Channel) -> bool:
+            return (not channel.everything and send_once_to is None and not skill_id
+                    and not command.startswith("/") and self.everything.mentioned(text))
+
         async def accept() -> Event:
             channel = self._assert_channel(channel_id)
             if send_once_to is not None:
@@ -880,6 +903,10 @@ class Orchestrator:
                     raise WorkspaceError("The selected recipient is no longer available in this channel")
             if channel.kind != "dm" and self.store.routing_state(channel_id)["routing_mode"] != "primary":
                 raise WorkspaceError("add an agent and choose a primary agent before starting a conversation")
+            if channel.everything and (skill_id or command.startswith("/")):
+                raise WorkspaceError("Everything only chats and delegates; run skills and commands in a channel")
+            if answers_seq is not None:
+                self.everything.check_answer(channel, answers_seq)
             skill = None
             message_text = text
             skill_arguments = text
@@ -907,6 +934,7 @@ class Orchestrator:
                 message_text = f"/{skill.name}" + (f" {skill_arguments}" if skill_arguments else "")
             reply = reply_snapshot(self.store, channel_id, reply_to_seq, reply_selection) if reply_to_seq is not None else None
             targets = [] if send_once_to is not None or skill_id else self._mentions(channel_id, text, mentions)
+            to_everything = addresses_everything(channel)
             if skill:
                 if len(targets) > 1:
                     raise WorkspaceError("Select exactly one agent for a skill invocation")
@@ -927,7 +955,7 @@ class Orchestrator:
                 author = self.store.get_agent(reply["author_id"])
                 if author.retired_at or author.agent_id not in self._agent_ids(channel_id):
                     raise WorkspaceError("the replied-to agent is no longer available in this channel")
-                if not targets:
+                if not targets and not to_everything:
                     targets = [author.agent_id]
             files = [self.store.get_attachment(a) for a in attachment_ids]
             for attachment in files:
@@ -938,6 +966,8 @@ class Orchestrator:
             payload: dict[str, Any] = {"text": message_text, "mentions": targets}
             if send_once_to is not None:
                 payload["send_once_to"] = send_once_to
+            if answers_seq is not None:
+                payload["answers_seq"] = answers_seq
             if skill:
                 payload["skill"] = {**skill.summary(), "arguments": skill_arguments, "agent_id": targets[0]}
             if reply:
@@ -959,6 +989,12 @@ class Orchestrator:
                         "method": "send_once", "reason_code": "send_once", "reason": "one-time recipient",
                     }, chain_id=event.chain_id)
                     self.store.enqueue(channel_id, event.seq, send_once_to)
+                elif to_everything and not targets:
+                    # Addressed to Everything alone: this channel's agents only see it as background.
+                    routing = self._append(channel_id, "routing_decision", "system", "system", {
+                        "for_seqs": [event.seq], "agents": [], "method": EVERYTHING, "reason_code": EVERYTHING,
+                        "reason": f"sent to @{self.everything.alias()}",
+                    }, chain_id=event.chain_id)
                 elif channel.kind == "dm":
                     self.store.enqueue(channel_id, event.seq, self._agent_ids(channel_id)[0])
                 elif targets:
@@ -981,7 +1017,10 @@ class Orchestrator:
             self._pump(channel_id)
             return event
 
-        return await self._call(channel_id, accept)
+        event = await self._call(channel_id, accept)
+        if event.kind == "message" and addresses_everything(self.store.get_channel(channel_id)):
+            await self.everything.forward_mention(event)
+        return event
 
     async def edit_message(self, channel_id: str, target_seq: int, text: str | None = None,
                            deleted: bool | None = None) -> Event:
@@ -1220,6 +1259,7 @@ class Orchestrator:
         if items != self._published_queues.get(channel_id, []):
             self._published_queues[channel_id] = items
             self.bus.publish({"type": "queue", "channel_id": channel_id, "items": items})
+        self.everything.settle(channel_id)
         self._publish_agent_statuses()
 
     def _mention_decision(self, message: Event, targets: list[str]) -> Event:
@@ -1310,6 +1350,9 @@ class Orchestrator:
                 self.store.get_event(channel_id, q.event_seq).payload.get("skill")), None)
             if skill_index is not None:
                 batch = batch[:skill_index] if skill_index else batch[:1]
+            # A delegated task is tracked by its chain, so its work never shares a run.
+            batch = batch[:self.everything.isolate(channel_id, [
+                self.store.get_event(channel_id, q.event_seq) for q in batch])]
             self._dispatch(channel_id, agent_id, batch)
 
     def _dispatch(self, channel_id: str, agent_id: str, batch: list[QueueItem]) -> None:
@@ -1347,8 +1390,13 @@ class Orchestrator:
             self._publish(queued_event)
             files = tuple(self.store.message_attachments(channel_id, sorted({q.event_seq for q in batch})))
             delivery_seqs = tuple(q.event_seq for q in batch)
-            turn = Turn(run, agent, channel, render_turn(self.store, agent, channel, plan, end_seq, delivery_seqs),
-                        plan.session, files, delivery_seqs)
+            if channel.everything:
+                prompt = self.everything.render_turn(channel, plan, end_seq, delivery_seqs)
+            else:
+                prompt = (self.everything.member_note(channel_id, trigger.chain_id)
+                          + render_turn(self.store, agent, channel, plan, end_seq, delivery_seqs))
+            turn = Turn(run, agent, channel, prompt, plan.session, files, delivery_seqs,
+                        chat_only=channel.everything)
             self._turns[run.run_id] = turn
             self._run_tasks[run.run_id] = asyncio.create_task(self._execute(turn))
 
@@ -1356,14 +1404,16 @@ class Orchestrator:
         run_id = turn.run.run_id
         runner: Runner | None = None
         try:
-            async with self._semaphore:
+            # Everything answers the user even while delegated work fills every slot.
+            async with nullcontext() if turn.channel.everything else self._semaphore:
                 if run_id in self._cancelled:
                     await self._call(turn.channel.channel_id, lambda: self._finish(turn, "cancelled", "user cancelled", None))
                     return
                 await self._call(turn.channel.channel_id, lambda: self._status(turn, "starting"))
                 if turn.channel.cwd_managed:
                     Path(turn.channel.cwd).mkdir(parents=True, exist_ok=True)
-                turn = replace(turn, prompt=turn.prompt + artefacts.instructions(turn.channel))
+                if not turn.chat_only:
+                    turn = replace(turn, prompt=turn.prompt + artefacts.instructions(turn.channel))
                 self._turns[run_id] = turn
                 invocation = self.store.get_event(turn.channel.channel_id, turn.run.trigger_seq).payload.get("skill")
                 if invocation:
@@ -1516,6 +1566,9 @@ class Orchestrator:
 
     def _append_output(self, turn: Turn, output: NormalizedEvent) -> None:
         """Commit an admitted message/tool, including completion-only routing."""
+        if turn.channel.everything and output.kind == "message":
+            self.everything.reply(turn, output.data)
+            return
         run = self.store.get_run(turn.run.run_id)
         data = output.data
         trigger = self.store.get_event(run.channel_id, run.trigger_seq)
@@ -1527,6 +1580,7 @@ class Orchestrator:
         payload = dict(data)
         payload["author_handle"] = turn.agent.handle
         images: list[Attachment] = []
+        reported = False
         if output.kind == "tool_result" and payload.get("images"):
             images, omitted = self._tool_images(run.channel_id, payload.pop("images"))
             payload["images"] = [image.summary() for image in images]
@@ -1544,6 +1598,8 @@ class Orchestrator:
             except (WorkspaceError, KeyError, OSError) as error:
                 payload["text"] = f"Artefact could not be opened: {error}"
                 payload["artefact_error"] = True
+            payload["text"], payload["transfer"], reported = self.everything.take_report(
+                payload["text"], payload.get("transfer"))
             transfer = parse_transfer(payload["text"], payload.get("transfer"))
             transfers = [transfer] if transfer else parse_inline_transfers(payload["text"])
             if transfer:
@@ -1576,6 +1632,14 @@ class Orchestrator:
                 for image in images:
                     self.store.put_attachment(replace(image, message_seq=event.seq))
                 notices: list[Event] = []
+                if reported and not self.everything.may_report(run.channel_id, trigger.chain_id):
+                    reported = False
+                    notices.append(self._append(run.channel_id, "system", "system", "system", {
+                        "code": "everything_not_connected",
+                        "text": f"@{self.everything.alias()} was not notified: this conversation is not connected to Everything.",
+                    }, chain_id=trigger.chain_id, hop=hop))
+                if reported:
+                    self.everything.record_report(event)
                 if output.kind == "message" and payload["mentions"]:
                     if hop >= self.settings.max_hops:
                         notices.append(self._append(
@@ -1607,6 +1671,8 @@ class Orchestrator:
                 remove_files(image.path)
             raise
         self._publish(event)
+        if reported:
+            self.everything.forward_report(event)
         if output.kind == "message":
             self._last_messages[run.run_id] = (event.seq, payload.get("phase"))
         if payload.get("artefact"):

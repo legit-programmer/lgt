@@ -3,8 +3,8 @@ id: 20261008-runtime-and-config
 title: Runtime and configuration
 tags: [backend, config]
 created: 2026-10-08
-updated: 2026-11-28
-related: [20261008-explicit-configuration, 20261008-harness-adapters, 20261008-running-locally, 20261008-event-store, 20261010-desktop-daemon, 20261012-device-pairing]
+updated: 2026-12-24
+related: [20261008-explicit-configuration, 20261008-harness-adapters, 20261008-running-locally, 20261008-event-store, 20261010-desktop-daemon, 20261012-device-pairing, 20261224-everything]
 summary: How the backend starts (entry point, config loading, lock, harness scan, orchestrator start), every setting, and the data directory layout.
 ---
 
@@ -83,6 +83,10 @@ Two further rules:
 | `attachments/<attachment_id>/<file>` | Uploads |
 | `logs/<run_id>.stderr.log` | Per-run harness stderr, served by `GET /runs/{id}/log` |
 
+## Everything's limit
+
+`everything_max_rounds` (default 8) is how many automatic rounds [Everything](everything.md) may take after one message from the person.
+
 ## Related
 
 - [Explicit configuration](../decisions/explicit-configuration.md) — why most settings have no defaults.
@@ -91,3 +95,4 @@ Two further rules:
 - [Event store](event-store.md) — what `Store` creates and migrates.
 
 - [Device pairing and remote access](device-pairing.md) — persistent credentials and local device administration.
+- [Everything](everything.md) — the cross-channel conversation.

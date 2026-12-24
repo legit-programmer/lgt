@@ -3,8 +3,8 @@ id: 20261008-gateway-http
 title: Gateway HTTP API
 tags: [backend, api, security]
 created: 2026-10-08
-updated: 2026-12-21
-related: [20261008-websocket-protocol, 20261008-origins-and-media, 20261008-http-actions-ws-state, 20261008-attachments, 20261010-desktop-daemon, 20261012-device-pairing, 20261012-message-replies, 20261013-skill-invocation]
+updated: 2026-12-24
+related: [20261008-websocket-protocol, 20261008-origins-and-media, 20261008-http-actions-ws-state, 20261008-attachments, 20261010-desktop-daemon, 20261012-device-pairing, 20261012-message-replies, 20261013-skill-invocation, 20261224-everything]
 summary: The FastAPI app's local-origin policy, error envelope, request validation style, and a grouped map of HTTP routes with pointers to the authoritative reference.
 ---
 
@@ -64,6 +64,10 @@ Agent retirement removes regular-channel memberships even from archived channels
 
 See [Skill discovery and invocation](skill-invocation.md) for installation identity, executor choices, and permissions.
 
+## Everything
+
+`/everything…` covers setup, connections, summaries and proposal decisions. `POST /channels/{id}/messages` accepts `answers_seq`.
+
 ## Related
 
 - [Message replies](message-replies.md) — optional reply fields and backend quote preview.
@@ -76,3 +80,4 @@ See [Skill discovery and invocation](skill-invocation.md) for installation ident
 - [Desktop daemon](desktop-daemon.md) - discovery, launch tokens, and shutdown.
 
 - [Device pairing and remote access](device-pairing.md) — persistent credentials and local device administration.
+- [Everything](everything.md) — the cross-channel conversation.

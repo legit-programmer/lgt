@@ -36,6 +36,9 @@ def _message_lines(store: Store, event: Event, label: str, edit: dict) -> list[s
     lines = [f"[{label}] {render_reply(event.payload.get('reply'))}{text}"]
     for attachment in event.payload.get("attachments", ()):
         lines.append(_attachment_line(store, attachment))
+    if event.payload.get("everything"):
+        from .everything import describe_meta
+        lines.extend(describe_meta(event.payload["everything"]))
     return lines
 
 
@@ -93,6 +96,9 @@ def render_delta(
                 lines.append(f"[{label}] {render_tool_summary(event.payload['tools'])}")
         elif event.kind == "system":
             lines.append(f"[system] {event.payload.get('text', '')}")
+        elif event.kind in {"everything_inbox", "everything_response"}:
+            from .everything import describe_event
+            lines.append(describe_event(event))
         elif event.kind == "cwd_changed":
             lines.append(f"[system] The channel working directory is now {event.payload['cwd']}")
         elif event.kind == "member_added":

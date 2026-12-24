@@ -3,7 +3,7 @@ id: 20261008-known-issues
 title: Known issues and caveats
 tags: [status, ops]
 created: 2026-10-08
-updated: 2026-10-12
+updated: 2026-12-24
 related: [20261008-process-hosting, 20261008-testing, 20261008-open-gaps, 20261008-harness-adapters, 20261008-cancel-retracts-message, 20261008-full-permission-agents]
 summary: Behaviors and risks that are not bugs in the gap list but will surprise a newcomer — stopped requests staying in context, SDK private access, packaging, bundle size, test and line-ending quirks.
 ---
@@ -31,6 +31,10 @@ summary: Behaviors and risks that are not bugs in the gap list but will surprise
 - **Bundle size.** The main chunk is still over Vite's 500 kB warning, because of React, markdown and the DiceBear core. Avatar styles are separate lazy chunks, for example `critters` at about 53 kB.
 - **`tests/test_server.py` boots a real server.** It starts one on a random port, and one environment once hit a local `ConnectTimeout`. Rerun the test before treating that as a regression.
 - **Line endings.** Git on Windows warns "LF will be replaced by CRLF". The files are authored with LF.
+
+## Artefact reads can fail intermittently on Windows
+
+`tests/test_artefacts.py` sometimes fails with `KeyError: 'x-artefact-revision'`: reading a file right after writing it returned an error instead of the content. It also happens without other changes. Rerunning usually passes. The cause isn't confirmed; the stamp comparison in `artefacts.read` is the first place to look.
 
 ## Related
 

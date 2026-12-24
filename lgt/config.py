@@ -35,6 +35,7 @@ class Settings:
     listen_port: int = 8000
     advertised_url: str | None = None
     refresh_limits_on_start: bool = True
+    everything_max_rounds: int = 8
 
     def __post_init__(self) -> None:
         if type(self.refresh_limits_on_start) is not bool:
@@ -52,7 +53,7 @@ class Settings:
             "tool_output_cap", "concurrent_runs", "replay_cap", "checkpoint_attempts",
             "ndjson_line_limit", "checkpoint_threshold",
             "checkpoint_tail_chars", "checkpoint_summary_chars", "attachment_max_bytes",
-            "attachment_channel_quota_bytes", "thumbnail_max_dimension",
+            "attachment_channel_quota_bytes", "thumbnail_max_dimension", "everything_max_rounds",
         ):
             if type(getattr(self, name)) is not int or getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be positive")

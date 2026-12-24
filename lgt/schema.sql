@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS channels (
     ownership_version INTEGER NOT NULL DEFAULT 0,
     allow_handoff INTEGER NOT NULL DEFAULT 1 CHECK (allow_handoff IN (0, 1)),
     checkpoint_mode TEXT NOT NULL DEFAULT 'deferred' CHECK (checkpoint_mode IN ('deferred', 'cli')),
-    focus_mode INTEGER NOT NULL DEFAULT 0 CHECK (focus_mode IN (0, 1))
+    focus_mode INTEGER NOT NULL DEFAULT 0 CHECK (focus_mode IN (0, 1)),
+    everything INTEGER NOT NULL DEFAULT 0 CHECK (everything IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS channel_members (
@@ -243,6 +244,39 @@ WHEN OLD.message_seq IS NOT NULL
 BEGIN
     SELECT RAISE(ABORT, 'a sent attachment is immutable');
 END;
+-- Channels the Everything agent may see and delegate to, with the summary it reads.
+CREATE TABLE IF NOT EXISTS everything_channels (
+    channel_id TEXT PRIMARY KEY REFERENCES channels(channel_id) ON DELETE RESTRICT,
+    connected_at TEXT NOT NULL,
+    purpose TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    summary_status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (summary_status IN ('pending', 'running', 'ready', 'failed')),
+    summary_error TEXT,
+    summary_through_seq INTEGER NOT NULL DEFAULT 0,
+    summary_updated_at TEXT
+);
+
+-- Work the Everything agent delegated. Status changes are also logged as
+-- everything_task events in the Everything conversation.
+CREATE TABLE IF NOT EXISTS everything_tasks (
+    task_id TEXT PRIMARY KEY,
+    source_seq INTEGER NOT NULL,
+    channel_id TEXT NOT NULL REFERENCES channels(channel_id) ON DELETE RESTRICT,
+    agent_id TEXT REFERENCES agents(agent_id),
+    title TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'finished', 'failed', 'cancelled')),
+    error TEXT,
+    chain_id INTEGER,
+    message_seq INTEGER,
+    reported_seq INTEGER NOT NULL DEFAULT 0,
+    depth INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS everything_tasks_channel_idx ON everything_tasks(channel_id, status);
+
 -- Device credentials are independent of the append-only workspace event log.
 CREATE TABLE IF NOT EXISTS devices (
     device_id TEXT PRIMARY KEY,

@@ -133,6 +133,41 @@ class FinishedWorkPatch(_StrictModel):
     enabled: bool
 
 
+class EverythingSetup(_StrictModel):
+    agent_id: str = Field(min_length=1)
+    channel_ids: list[str] = Field(default_factory=list)
+    alias: str = Field(default="chief", min_length=1, max_length=33)
+
+
+class EverythingPatch(_StrictModel):
+    agent_id: str | None = Field(default=None, min_length=1)
+    alias: str | None = Field(default=None, min_length=1, max_length=33)
+
+    @model_validator(mode="after")
+    def require_change(self) -> EverythingPatch:
+        if self.agent_id is None and self.alias is None:
+            raise ValueError("provide agent_id or alias")
+        return self
+
+
+class EverythingNewAgent(_StrictModel):
+    handle: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    description: str
+    harness: Literal["codex", "claude", "gemini"]
+    model: str = Field(min_length=1)
+    system_prompt: str
+
+
+class EverythingApproval(_StrictModel):
+    """The user's edits; an omitted field keeps the suggestion, and an empty cwd uses a managed folder."""
+    name: str | None = Field(default=None, min_length=1)
+    cwd: str | None = None
+    agent_ids: list[str] | None = None
+    new_agents: list[EverythingNewAgent] | None = None
+    primary: str | None = Field(default=None, min_length=1)
+
+
 class DeviceName(_StrictModel):
     name: str = Field(min_length=1, max_length=100)
 
@@ -163,6 +198,8 @@ class SendMessageBody(_StrictModel):
     text: str = ""
     mentions: list[str] | None = None
     send_once_to: str | None = Field(default=None, min_length=1)
+    # The Everything question this message answers.
+    answers_seq: int | None = Field(default=None, gt=0)
     attachments: list[str] | None = None
     reply_to_seq: int | None = Field(default=None, gt=0)
     reply_selection: str | None = None
@@ -654,6 +691,44 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
         choice = body.checkpoint_summarizer
         return _plain(await orch.update_checkpoint_summarizer(choice.harness, choice.model))
 
+    @app.get("/everything")
+    async def get_everything():
+        return _plain(orch.everything.state())
+
+    @app.post("/everything", status_code=201)
+    async def setup_everything(body: EverythingSetup):
+        result = await orch.everything.setup(body.agent_id, body.channel_ids, body.alias)
+        _refresh_bus_channels(orch)
+        return _plain(result)
+
+    @app.patch("/everything")
+    async def patch_everything(body: EverythingPatch):
+        return _plain(await orch.everything.update(body.agent_id, body.alias))
+
+    @app.put("/everything/channels/{channel_id}")
+    async def connect_everything(channel_id: str):
+        _require_channel(orch, channel_id)
+        return _plain(orch.everything.connect(channel_id))
+
+    @app.delete("/everything/channels/{channel_id}")
+    async def disconnect_everything(channel_id: str):
+        return _plain(orch.everything.disconnect(channel_id))
+
+    @app.post("/everything/channels/{channel_id}/summary", status_code=202)
+    async def summarize_for_everything(channel_id: str):
+        orch.everything.request_summary(channel_id)
+        return _plain(orch.everything.state())
+
+    @app.post("/everything/messages/{seq}/proposals/{proposal_id}/approve", status_code=201)
+    async def approve_proposal(seq: int, proposal_id: str, body: EverythingApproval):
+        event = await orch.everything.approve(seq, proposal_id, **body.model_dump())
+        _refresh_bus_channels(orch)
+        return _plain(event)
+
+    @app.post("/everything/messages/{seq}/proposals/{proposal_id}/decline", status_code=201)
+    async def decline_proposal(seq: int, proposal_id: str):
+        return _plain(await orch.everything.decline(seq, proposal_id))
+
     @app.get("/finished-work")
     async def get_finished_work():
         return _plain(orch.finished_work())
@@ -1059,7 +1134,8 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     async def send_message(channel_id: str, body: SendMessageBody):
         _require_channel(orch, channel_id)
         event = await orch.send_message(channel_id, body.text, body.mentions, body.attachments,
-                                       body.reply_to_seq, body.reply_selection, send_once_to=body.send_once_to)
+                                       body.reply_to_seq, body.reply_selection, send_once_to=body.send_once_to,
+                                       answers_seq=body.answers_seq)
         return _event_payload(event, orch.store)
 
     @app.post("/channels/{channel_id}/reply-preview")
@@ -1319,7 +1395,8 @@ async def _dispatch_ws_command(orch: Any, raw: Any) -> None:
 
     if isinstance(command, _WSSendMessage):
         await orch.send_message(command.channel_id, command.text, command.mentions, command.attachments,
-                                command.reply_to_seq, command.reply_selection, send_once_to=command.send_once_to)
+                                command.reply_to_seq, command.reply_selection, send_once_to=command.send_once_to,
+                                answers_seq=command.answers_seq)
     elif isinstance(command, _WSEditMessage):
         await orch.edit_message(
             command.channel_id,

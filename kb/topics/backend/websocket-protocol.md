@@ -3,8 +3,8 @@ id: 20261008-websocket-protocol
 title: WebSocket protocol
 tags: [backend, api]
 created: 2026-10-08
-updated: 2026-12-22
-related: [20261008-live-state, 20261008-client-state, 20261008-gateway-http, 20261008-open-gaps, 20261010-desktop-daemon, 20261012-device-pairing]
+updated: 2026-12-24
+related: [20261008-live-state, 20261008-client-state, 20261008-gateway-http, 20261008-open-gaps, 20261010-desktop-daemon, 20261012-device-pairing, 20261224-everything]
 summary: The /ws cursor handshake, replay and snapshot order, every server frame type, client commands, and overflow/resync behavior of the event bus.
 ---
 
@@ -53,6 +53,10 @@ Each subscription has a queue of `replay_cap` frames. A slow client that overflo
 
 Fresh connections start from now; the desktop reloads already open timelines after the cursor acknowledgment to cover events committed before subscription. HTTP supplies the latest 100 events and older pages on scroll. D2 is closed.
 
+## Everything
+
+The snapshot includes one `everything` frame, with a null `channel_id` before setup. It is sent again after each change.
+
 ## Related
 
 - [Live state](live-state.md) — what the state frames contain.
@@ -63,3 +67,4 @@ Fresh connections start from now; the desktop reloads already open timelines aft
 - [Desktop daemon](desktop-daemon.md) - discovery, launch tokens, and shutdown.
 
 - [Device pairing and remote access](device-pairing.md) — persistent credentials and local device administration.
+- [Everything](everything.md) — the cross-channel conversation.
