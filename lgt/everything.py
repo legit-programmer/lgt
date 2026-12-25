@@ -536,6 +536,19 @@ class Everything:
         tasks = self.store.everything_tasks(channel_id=channel_id, chain_id=chain_id)
         return [task for task in tasks if task["status"] == "running"] or tasks[:1]
 
+    def handed_over(self, reply: Event) -> bool:
+        """Whether a reply belongs to a task Everything gave out, so Everything hears it too."""
+        return any(task["chain_id"] == reply.chain_id for task in self.store.everything_tasks(
+            channel_id=reply.channel_id, chain_id=reply.chain_id))
+
+    @staticmethod
+    def asks(reply: Event) -> str | None:
+        """What a reply's question card or proposals ask the person."""
+        meta = reply.payload.get(EVERYTHING, {})
+        if meta.get("question"):
+            return meta["question"]["question"]
+        return reply.payload["text"] if meta.get("proposals") else None
+
     def publish(self) -> None:
         if self._published is None and self.channel() is None:
             return

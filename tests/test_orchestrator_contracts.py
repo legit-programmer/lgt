@@ -262,8 +262,11 @@ async def test_refresh_limits_stores_and_publishes_each_harness_snapshot(tmp_pat
 async def test_finished_agent_is_done_or_needs_you_until_its_reply_is_read(workspace):
     orch, store, factory, channel = workspace
 
+    def status():
+        return next(item for item in orch.agent_statuses() if item["agent_id"] == "alpha")
+
     def state():
-        return next(item["state"] for item in orch.agent_statuses() if item["agent_id"] == "alpha")
+        return status()["state"]
 
     async def reply(text):
         count = len(factory.started)
@@ -285,6 +288,19 @@ async def test_finished_agent_is_done_or_needs_you_until_its_reply_is_read(works
     orch.bus.unsubscribe(subscription)
     await reply("Two levels are too big.\n\nShould I drop **level 15** or compress them?")
     assert state() == "needs_you"
+    asked = status()["question"]
+    assert asked == {"run_id": factory.started[-1].turn.run.run_id, "channel_id": channel.channel_id,
+                     "seq": store.get_channel(channel.channel_id).next_seq - 2,
+                     "text": "Should I drop **level 15** or compress them?"}
+    assert store.get_event(channel.channel_id, asked["seq"]).kind == "message"
+    # Other work hides the state, but not the question that still waits.
+    count = len(factory.started)
+    await orch.send_message(channel.channel_id, "meanwhile", ["alpha"])
+    await eventually(lambda: state() == "working" and len(factory.started) > count)
+    assert status()["question"] == asked
+    factory.started[-1].emit("message", text="Nothing else to do.")
+    factory.started[-1].emit("run_finished", ok=True)
+    await eventually(lambda: state() == "done")
     # A question that is only quoted or in code isn't one for the person.
     await reply("Fixed the prompt:\n\n```\nReady?\n```")
-    assert state() == "done"
+    assert state() == "done" and status()["question"] is None

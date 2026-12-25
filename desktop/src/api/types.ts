@@ -238,6 +238,8 @@ export interface AgentStatus {
   state: "idle" | "working" | "queued" | "failed" | "done" | "needs_you";
   active_runs: { run_id: string; channel_id: string; started_at: string | null }[];
   activity: Activity | null;
+  /** The unread question its latest reply ended with, also while it is busy with other work. Absent on servers without it. */
+  question?: { run_id: string; channel_id: string; seq: number; text: string } | null;
   last_failure: { run_id: string; error: RunError | null; at: string | null } | null;
 }
 

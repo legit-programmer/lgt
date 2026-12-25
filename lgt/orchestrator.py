@@ -27,7 +27,7 @@ from .models import (
     TERMINAL_STATUSES, Turn, WorkspaceError, new_id, utc_now,
 )
 from .store import Store
-from .transfers import ends_with_question, message_transfers, parse_inline_transfers, parse_transfer, without_code
+from .transfers import closing_question, message_transfers, parse_inline_transfers, parse_transfer, without_code
 from .run_errors import INTERRUPTED, ORPHANED, duration_ms, failure_text, normalize_error
 from .replies import reply_snapshot
 from .skills import Skill, skill_instructions
@@ -116,8 +116,8 @@ class Orchestrator:
         self._published_summaries: dict[str, dict[str, Any]] = {}
         self._published_statuses: dict[str, dict[str, Any]] = {}
         self._activities: dict[str, dict[str, Any]] = {}
-        # A completed run's final reply: (seq, asks the person), or None without one.
-        self._final_replies: dict[str, tuple[int, bool] | None] = {}
+        # A completed run's final reply: (seq, what it asks the person), or None without one.
+        self._final_replies: dict[str, tuple[int, str | None] | None] = {}
         self._retention_task: asyncio.Task | None = None
         self._semaphore = asyncio.Semaphore(settings.concurrent_runs)
         self._closing = False
@@ -459,11 +459,12 @@ class Orchestrator:
             active = [run for run in running if run.agent_id == agent.agent_id]
             ended = self.store.latest_ended_runs(agent.agent_id)
             latest = next(iter(ended), None)
+            reply = self._unread_reply(latest) if latest else None
             failed = next((run for run in ended if run.status == "failed"), None)
             working = [run for run in active if run.status in {"starting", "running"}]
             state = ("working" if working else "queued" if active or agent.agent_id in waiting else
                      "failed" if latest and latest.status == "failed" else
-                     self._reply_state(latest) if latest else "idle")
+                     "idle" if reply is None else "needs_you" if reply[1] else "done")
             activity = next((self._activities[run.run_id] for run in reversed(working)
                              if run.run_id in self._activities), None)
             statuses.append({
@@ -471,29 +472,37 @@ class Orchestrator:
                 "active_runs": [{"run_id": run.run_id, "channel_id": run.channel_id,
                                  "started_at": run.started_at} for run in active],
                 "activity": activity,
+                "question": {"run_id": latest.run_id, "channel_id": latest.channel_id, "seq": reply[0],
+                             "text": reply[1]} if reply and reply[1] else None,
                 "last_failure": {"run_id": failed.run_id, "error": failed.error,
                                  "at": failed.ended_at} if failed else None,
             })
         return statuses
 
-    def _reply_state(self, run: Run) -> str:
-        """`done`, or `needs_you` for a question, until the person has read the run's final reply."""
+    def _unread_reply(self, run: Run) -> tuple[int, str | None] | None:
+        """A completed run's final reply until the person reads it: its seq, and what it asks them."""
         if run.status != "completed":
-            return "idle"
+            return None
         if run.run_id not in self._final_replies:
             final = self.store.final_reply(run.run_id)
-            if final is None:
-                self._final_replies[run.run_id] = None
-            else:
-                text = final.payload.get("text", "")
-                asks = (ends_with_question(text) and not final.payload.get("mentions")
-                        and not self.everything.mentioned(text))
-                self._final_replies[run.run_id] = (final.seq, asks)
+            self._final_replies[run.run_id] = None if final is None else (final.seq, self._question(final))
         reply = self._final_replies[run.run_id]
         if (reply is None or self.store.read_seq(run.channel_id, self.human_id) >= reply[0]
                 or self.store.get_channel(run.channel_id).archived_at):
-            return "idle"
-        return "needs_you" if reply[1] else "done"
+            return None
+        return reply
+
+    def _question(self, reply: Event) -> str | None:
+        """What a final reply asks the person, or None when it asks nothing or asks someone else."""
+        if asked := self.everything.asks(reply):
+            return asked
+        if self.everything.handed_over(reply):
+            # Everything hears the result and asks the person itself if it has to.
+            return None
+        text = reply.payload.get("text", "")
+        if reply.payload.get("mentions") or self.everything.mentioned(text):
+            return None
+        return closing_question(text)
 
     def _publish_agent_statuses(self) -> None:
         for status in self.agent_statuses():

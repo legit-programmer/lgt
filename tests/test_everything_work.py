@@ -331,3 +331,23 @@ def test_older_task_tables_gain_the_new_columns(tmp_path):
     columns = {row["name"] for row in store.conn.execute("PRAGMA table_info(everything_tasks)")}
     assert {"focus_mode", "looked_at", "looked_seq", "looks"} <= columns and store.everything_checks() == []
     store.close()
+
+
+# Needing the person -------------------------------------------------------
+
+
+async def test_a_handed_over_question_reaches_the_person_through_everything_only(ws):
+    def questions():
+        return [(item["state"], item["question"]["channel_id"], item["question"]["text"])
+                for item in ws.orch.agent_statuses() if item["question"]]
+
+    worker = await handed_over(ws)
+    worker.finish("Two ways to fix it. Should I cap the jump or add a cooldown?")
+    chief = await running(ws, ws.home, 2)
+    # Everything hears the question first and may be able to answer it.
+    assert questions() == []
+    chief.finish(act("", {"type": "ask", "question": "Cap the jump, or add a cooldown?", "options": ["Cap", "Cooldown"]}))
+    await idle(ws, ws.home)
+    assert questions() == [("needs_you", ws.home, "Cap the jump, or add a cooldown?")]
+    await ws.orch.mark_read(ws.home, ws.store.get_channel(ws.home).next_seq - 1)
+    assert questions() == []
