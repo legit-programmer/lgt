@@ -24,13 +24,13 @@ These gaps came up while wiring the Tauri app in [`desktop/`](../desktop/) to a 
 
 The Tauri shell discovers an existing daemon through `data_dir/daemon.json`, verifies its identity and API version with an authenticated health request, or starts a detached backend on an available loopback port. The file is published atomically only after startup and binding, with owner-private access.
 
-HTTP uses a per-launch Bearer token. WebSocket clients send the token in their first frame. `POST /shutdown` stops the runtime cleanly. Closing the window keeps the daemon running; **Quit Lgt** stops the managed daemon. Logs rotate in `data_dir/logs/daemon.log`.
+HTTP uses a per-launch Bearer token. WebSocket clients send the token in their first frame. `POST /shutdown` stops the runtime cleanly. Closing the window keeps the daemon running and Lgt in the system tray; **Quit Lgt** stops the managed daemon. Logs rotate in `data_dir/logs/daemon.log`.
 
 The launch overlay shows **Setting up your Lgt workspace** until discovery and the initial state load finish. It uses CSS frost, an animated Lgt mark, and reduced-motion support. Failed startup offers Retry.
 
 The desktop release build bundles a real Python runtime and dependencies. See the [desktop README](../desktop/README.md) and [daemon lifecycle](../kb/topics/backend/desktop-daemon.md).
 
-Tray controls, notifications, start at login, and automatic restart of an incompatible daemon after updates remain separate follow-up work. An incompatible live daemon is reported rather than terminated by PID.
+The tray icon and "needs you" notifications are built on it. Start at login and automatic restart of an incompatible daemon after updates remain separate follow-up work. An incompatible live daemon is reported rather than terminated by PID.
 
 Device pairing now reuses the gateway with named persistent credentials, local-only administration, and immediate socket revocation. The host desktop displays QR codes in Settings → Devices. A native mobile scanner remains client work; see [the pairing contract](../docs/backend-reference.md#device-pairing-and-remote-access).
 
@@ -165,6 +165,7 @@ These drive the footer ("5 AGENTS · 2 WORKING"), each agent row's status dot an
 GET /agents/status -> [{agent_id, state: "idle"|"working"|"queued"|"failed"|"done"|"needs_you",
                         active_runs: [{run_id, channel_id, started_at}],
                         activity: {kind: "tool"|"writing", summary, since} | null,
+                        question: {run_id, channel_id, seq, text} | null,
                         last_failure: {run_id, error, at} | null}]
 WS {"type": "agent_status", ...same shape}
 GET /runs?agent_id=&channel_id=&status=active|terminal&limit=

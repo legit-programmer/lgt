@@ -4,7 +4,7 @@ title: Screens and features
 tags: [desktop, ui]
 created: 2026-10-08
 updated: 2026-12-25
-related: [20261008-timeline-model, 20261008-live-state, 20261008-design-system, 20261008-open-gaps, 20261013-skill-invocation, 20261021-artefacts, 20261025-focus-mode, 20261208-message-steering, 20261224-everything]
+related: [20261008-timeline-model, 20261008-live-state, 20261008-design-system, 20261008-open-gaps, 20261013-skill-invocation, 20261021-artefacts, 20261025-focus-mode, 20261208-message-steering, 20261224-everything, 20261225-tray-and-notifications]
 summary: Which desktop/src/features file implements each screen of Lgt Screens.pdf and the Settings page, which backend routes each uses, and which design elements are deliberately omitted.
 ---
 
@@ -43,6 +43,7 @@ The composer lists skills across Codex and Claude installations through `/` and 
 The sidebar gear opens a page with a section list and one section at a time:
 - **Profile:** display name (`PATCH /me`).
 - **Appearance:** theme and, on the Windows shell, the frosted window. These are this window's local preferences (`store/ui.ts`), the same ones the sidebar and channel menu toggle.
+- **Window:** desktop app only. Whether to notify when an agent needs you, and what closing the window does. Both are this window's local preferences. See [tray icon and notifications](tray-and-notifications.md).
 - **Everything:** agent, alias, backend, model, reasoning, check-ups and connected channels for [Everything](../backend/everything.md), or a button to set it up (`EverythingSettings.tsx`, `PATCH /everything`). A backend that isn't installed isn't offered. Picking one starts on its default model; **Same as the agent** goes back.
 - **Checkpoints:** the summary model. CLI cards for Claude Code and Codex, then the selected CLI's catalog models plus `default · <configured model>`. Each click sends `PATCH /workspace/settings` and shows the server's answer; a rejected choice keeps the saved one and shows the error. Below it, the configured limits and default mode, read-only. The channel's bookmark popover links here.
 - **Finished work:** workspace-wide inbox toggle, off by default. Reviewed runs stay reviewed after restart or toggling. The sidebar lists the awaiting-review count when enabled; clicking a row’s result opens its conversation without marking the run reviewed. The per-channel Runs panel is separate and unchanged.
@@ -74,7 +75,7 @@ Both channel and DM headers include `FocusModeToggle.tsx`. It patches `focus_mod
 - Voice input (the mic button): WebView2 has no built-in speech recognition. This is frontend work, not a backend gap.
 - The × that cancels a single live tool call: no backend endpoint (D6).
 - Per-tool durations from Claude (D3), and "cancelled by you" wording (D5).
-- Tray icon, notifications and start at login: still unimplemented. The daemon lifecycle prerequisite (D1) is now available.
+- Start at login, and notifications for finished or failed work: not built. The [tray icon](tray-and-notifications.md) and "needs you" notifications are.
 
 See [open gaps](../status/open-gaps.md).
 

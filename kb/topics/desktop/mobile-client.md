@@ -3,8 +3,8 @@ id: 20261012-mobile-client
 title: Mobile client (Android and iOS)
 tags: [desktop, ui, security]
 created: 2026-10-12
-updated: 2026-12-24
-related: [20261012-device-pairing, 20261008-desktop-architecture, 20261008-origins-and-media, 20261008-design-system, 20261008-client-state, 20261220-releases, 20261224-everything]
+updated: 2026-12-25
+related: [20261012-device-pairing, 20261008-desktop-architecture, 20261008-origins-and-media, 20261008-design-system, 20261008-client-state, 20261220-releases, 20261224-everything, 20261225-tray-and-notifications]
 summary: How the same Tauri app builds for Android and iOS as a paired-only client - compiled-out daemon, pairing boot, QR scanning, phone layout, back button, and mobile file saving.
 ---
 
@@ -16,7 +16,7 @@ A phone never hosts a workspace. The mobile build is the desktop UI talking to a
 
 ## Shell (`desktop/src-tauri`)
 
-- `src/lib.rs` compiles `daemon.rs` and its commands (`ensure_backend`, `quit_workspace`, `quit_client`) under `cfg(desktop)` only. Mobile registers the dialog, opener, `barcode-scanner` and `fs` plugins. `Cargo.toml` makes `reqwest`, `url` and `libc` desktop-only and the two mobile plugins mobile-only.
+- `src/lib.rs` compiles `daemon.rs`, `tray.rs`, `notify.rs` and their commands under `cfg(desktop)` only. Mobile registers the dialog, opener, `barcode-scanner` and `fs` plugins. `Cargo.toml` makes `reqwest`, `url`, `libc`, the single-instance plugin and the notification crates desktop-only and the two mobile plugins mobile-only.
 - `capabilities/default.json` is limited to desktop platforms (window controls, folder dialog). `capabilities/mobile.json` grants scanning, `dialog:allow-save`, `fs:allow-write-file` and `fs:allow-exists` scoped to `$DOCUMENT`, URL opening, and `core:app:allow-exit` for the Android back button.
 - `gen/android` is the committed output of `pnpm tauri android init`, with launcher icons from `tauri icon`. Debug and release builds both allow cleartext HTTP, so a phone can pair over the local network (`app/build.gradle.kts`). `gen/apple` must be generated on macOS with `pnpm tauri ios init`. `Info.ios.plist` is merged into it: the camera usage text, and Files-app visibility for saved attachments. `icons/ios` holds the generated app icons.
 

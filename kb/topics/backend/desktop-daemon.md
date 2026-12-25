@@ -4,7 +4,7 @@ title: Desktop daemon lifecycle
 tags: [backend, desktop, process, security, config]
 created: 2026-10-10
 updated: 2026-12-25
-related: [20261008-runtime-and-config, 20261008-desktop-architecture, 20261008-gateway-http, 20261008-websocket-protocol, 20261008-running-locally, 20261012-device-pairing]
+related: [20261008-runtime-and-config, 20261008-desktop-architecture, 20261008-gateway-http, 20261008-websocket-protocol, 20261008-running-locally, 20261012-device-pairing, 20261225-tray-and-notifications]
 summary: How the desktop discovers, starts, authenticates to, and shuts down its persistent local backend.
 ---
 
@@ -22,7 +22,7 @@ The shell reads `data_dir/daemon.json` and verifies its token, PID, application 
 python -m lgt --config <absolute-config-path> --port 0 --daemon
 ```
 
-The shell launches without a console and redirects standard streams to files. Closing the window leaves the daemon running. `--daemon` itself serves in the foreground, so another process manager can also host it.
+The shell launches without a console and redirects standard streams to files. Closing the window leaves the daemon running, and Lgt in the [system tray](../desktop/tray-and-notifications.md). `--daemon` itself serves in the foreground, so another process manager can also host it.
 
 Remote-enabled launch omits `--port 0` and uses the configured stable port. The same daemon serves local and paired remote clients. See [device pairing](device-pairing.md).
 
@@ -49,7 +49,7 @@ On Windows, `spawn_detached` requests a new process group, no console, and job b
 
 `desktop/src/api/client.ts` keeps the token in memory. Requests and media use `fetchBackendResource`; WebSocket startup uses `socketHandshake`. Credentials are never appended to URLs. Launch tokens stay in memory; paired-device credentials are stored in local storage as requested. Cross-origin resource requests and redirects are rejected.
 
-The sidebar's **Quit Lgt** action invokes `quit_workspace`. While agents have active runs on a local backend, it first asks through `QuitPrompt` whether to stop them or let them finish in the background. The window's close request (title-bar X, Alt+F4, taskbar) goes through `components/ClosePrompt.tsx`, which always prevents the native close and then either invokes `quit_client` (keep the daemon running in the background) or `quit_workspace` (stop it). The choice comes from the per-window `closeAction` in `store/ui.ts` (`ask` | `background` | `quit`, local storage `lgt.closeAction`, set in Settings → Window or by the prompt's "Remember my choice"); `ask` shows the prompt. A paired remote workspace always just closes the window. `core:window:allow-destroy` is granted because Tauri's `onCloseRequested` wrapper destroys the window when a handler doesn't prevent the close. An explicitly configured external or paired backend stays running when the desktop quits. A paired frontend invokes `quit_client`, even if an earlier local launch is still held in Rust state.
+**Quit Lgt**, in the sidebar and the tray menu, invokes `quit_workspace`. While agents have active runs on a local backend, it first asks through `QuitPrompt` whether to stop them or let them finish in the background. The window's close request (title-bar X, Alt+F4, taskbar) goes through `components/ClosePrompt.tsx`, which always prevents the native close and then either invokes `close_to_tray` (hide the window, keep everything running) or `quit_workspace` (stop it). A window whose workspace never opened invokes `quit_client` instead of hiding. The choice comes from the per-window `closeAction` in `store/ui.ts` (`ask` | `background` | `quit`, local storage `lgt.closeAction`, set in Settings → Window or by the prompt's "Remember my choice"); `ask` shows the prompt. A paired remote workspace never asks: closing hides the window in the tray, unless the choice is `quit`, which ends the client and leaves the workspace running. `core:window:allow-destroy` is granted because Tauri's `onCloseRequested` wrapper destroys the window when a handler doesn't prevent the close. An explicitly configured external or paired backend stays running when the desktop quits. A paired frontend invokes `quit_client`, even if an earlier local launch is still held in Rust state.
 
 Shutdown distinguishes a refused connection from authentication, malformed-response, and timeout errors. An unverified shutdown keeps the window open with an error so the user can retry.
 
@@ -62,6 +62,7 @@ Startup errors show a Retry action. Python daemon logs rotate at 5 MiB with thre
 ## Related
 
 - [Runtime and configuration](runtime-and-config.md) — explicit settings and the single-writer lock.
+- [Tray icon and notifications](../desktop/tray-and-notifications.md) — where the window goes when it closes.
 - [Desktop architecture](../desktop/desktop-architecture.md) — boot sequence and UI ownership.
 - [Gateway HTTP](gateway-http.md) — authentication, origins, and routes.
 - [WebSocket protocol](websocket-protocol.md) — authenticated replay handshake.

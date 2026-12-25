@@ -23,6 +23,7 @@ import { SettingsScreen } from "./features/settings/SettingsScreen";
 import { ScanOverlay } from "./components/ScanOverlay";
 import { PathPromptHost } from "./components/PathPrompt";
 import { ClosePromptHost } from "./components/ClosePrompt";
+import { TrayHost } from "./components/TrayHost";
 import { isMobile, useTouchPanels } from "./lib/platform";
 import { usePaneLayout } from "./lib/usePaneLayout";
 import { swipeAction, useSwipe } from "./lib/gestures";
@@ -95,7 +96,7 @@ export function App() {
       {content}
       <ScanOverlay />
       <PathPromptHost />
-      {isTauri() && !isMobile ? <ClosePromptHost /> : null}
+      {isTauri() && !isMobile ? <><ClosePromptHost /><TrayHost /></> : null}
     </div>
   );
 }

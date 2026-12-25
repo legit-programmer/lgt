@@ -16,6 +16,9 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-12-25
 
+- Keep Lgt in the system tray when its window closes. The icon gets an amber dot while an agent needs you, its menu lists those questions, and a notification shows a new one while the window isn't in front; clicking it opens the conversation. Settings → Window turns notifications off. Starting Lgt again shows the open window. See [Tray icon and notifications](../desktop/tray-and-notifications.md).
+- Give agent statuses the `question` behind "needs you", also while the agent is busy again. Everything's question cards and proposals now count, and questions on tasks Everything handed out don't, because Everything passes them on. See [Live state frames](../backend/live-state.md).
+- Mark replies as read only while the desktop window has the focus, so a question in an open window behind others isn't marked read unseen.
 - Show each agent's Ember, CLI and model in the "Primary agent" menu of Everything's proposals, like every other agent menu.
 - Keep long channels fast. Publishing an event no longer reads the channel's whole log, every run and the whole search index: in a channel with 11,000 events it went from about 640 ms to 4 ms. The database moves to version 4, which rebuilds the search index once. See [Event store](../backend/event-store.md).
 - Make search find messages by the beginning of their words, in any order. "slow zoom" finds "the zoom is slow", "screenshot" finds "screenshots", and quotes keep words together. A hit's excerpt starts at the match.

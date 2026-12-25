@@ -2,6 +2,7 @@ import { ArrowDown } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { WorkspaceEvent } from "../../api/types";
+import { isWatching } from "../../lib/attention";
 import { buildTimeline, sortedEvents, type Block } from "../../lib/timeline";
 import { useUi, type View } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
@@ -92,14 +93,14 @@ export function Timeline({ channelId, ctx, anchorSeq, empty, render }: TimelineP
   }, [anchorSeq, timeline, blocks, view]);
 
   // Advance the read cursor after the newest message has been in view for 400ms.
-  // Scroll and visibility changes can make the same seq readable (or unreadable)
-  // without any new events. Use actual geometry, including during a smooth jump.
+  // Scroll, visibility and focus changes can make the same seq readable (or
+  // unreadable) without any new events. Use actual geometry, including during a smooth jump.
   useLayoutEffect(() => {
     if (lastRead.current.channelId !== channelId) lastRead.current = { channelId, seq: 0 };
     const element = scroller.current;
     if (!element || !latestSeq || latestSeq <= lastRead.current.seq) return;
     let timer: number | undefined;
-    const canRead = () => !document.hidden && isNearBottom(element);
+    const canRead = () => isWatching() && isNearBottom(element);
     const cancel = () => {
       window.clearTimeout(timer);
       timer = undefined;
@@ -119,11 +120,15 @@ export function Timeline({ channelId, ctx, anchorSeq, empty, render }: TimelineP
     };
     element.addEventListener("scroll", schedule);
     document.addEventListener("visibilitychange", schedule);
+    window.addEventListener("focus", schedule);
+    window.addEventListener("blur", schedule);
     schedule();
     return () => {
       cancel();
       element.removeEventListener("scroll", schedule);
       document.removeEventListener("visibilitychange", schedule);
+      window.removeEventListener("focus", schedule);
+      window.removeEventListener("blur", schedule);
     };
   }, [channelId, latestSeq]);
 

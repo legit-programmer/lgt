@@ -4,7 +4,7 @@ title: Desktop architecture
 tags: [desktop]
 created: 2026-10-08
 updated: 2026-12-25
-related: [20261012-mobile-client, 20261010-desktop-daemon, 20261008-client-state, 20261008-screens, 20261008-design-system, 20261008-origins-and-media, 20261008-no-frontend-workarounds, 20261008-open-gaps, 20261008-timeline-model, 20261012-device-pairing]
+related: [20261012-mobile-client, 20261010-desktop-daemon, 20261008-client-state, 20261008-screens, 20261008-design-system, 20261008-origins-and-media, 20261008-no-frontend-workarounds, 20261008-open-gaps, 20261008-timeline-model, 20261012-device-pairing, 20261225-tray-and-notifications]
 summary: How the Tauri shell, the React app, and the backend connect, the boot sequence, and a file map of desktop/.
 ---
 
@@ -16,7 +16,7 @@ summary: How the Tauri shell, the React app, and the backend connect, the boot s
 
 ```
 Tauri shell (Rust, desktop/src-tauri) ── hosts ──> WebView2 / WKWebView
-   │ commands: ensure_backend()                         │
+   │ commands: ensure_backend(), tray, notify           │
    │ plugins: dialog (folder picker), opener         ▼
    └──────────────────────────────────────> React app (desktop/src)
                                                │ HTTP actions (fetch)
@@ -25,7 +25,7 @@ Tauri shell (Rust, desktop/src-tauri) ── hosts ──> WebView2 / WKWebView
                                          Lgt backend: local or paired remote host
 ```
 
-- **The shell owns backend startup.** `src-tauri/src/lib.rs` registers `ensure_backend` and `quit_workspace`, implemented in `src-tauri/src/daemon.rs`. Discovery verifies the private `daemon.json` descriptor over authenticated HTTP or starts a detached backend. Closing the window preserves the daemon; **Quit Lgt** shuts it down. See [Desktop daemon](../backend/desktop-daemon.md).
+- **The shell owns backend startup.** `src-tauri/src/lib.rs` registers `ensure_backend` and `quit_workspace`, implemented in `src-tauri/src/daemon.rs`. Discovery verifies the private `daemon.json` descriptor over authenticated HTTP or starts a detached backend. Closing the window hides it in the [system tray](tray-and-notifications.md) (`tray.rs`, `notify.rs`) and preserves the daemon; **Quit Lgt** shuts it down. See [Desktop daemon](../backend/desktop-daemon.md).
 - **Security:**
   - `src-tauri/tauri.conf.json` sets a strict CSP: `connect-src` permits HTTP(S) and WS(S) for configurable remote backends. Images use local/data/blob sources; authenticated media fetches reject other origins and redirects.
   - `capabilities/default.json` grants folder picking, URL opening, and title-bar window controls. Daemon launch stays in Rust commands; the frontend gets no arbitrary shell execution permission.
@@ -58,6 +58,7 @@ Tauri shell (Rust, desktop/src-tauri) ── hosts ──> WebView2 / WKWebView
 | `store/ui.ts` | View, panel, palette, theme, frosted window preference, and URL hash sync |
 | `lib/timeline.ts` | Event log → blocks ([timeline model](timeline-model.md)) |
 | `lib/format.ts`, `lib/agents.ts`, `lib/media.ts`, `lib/folder.ts`, `lib/useNow.ts` | Formatting, hues and CLI labels, blob media, folder dialog, ticking clock |
+| `components/TrayHost.tsx`, `lib/attention.ts` | Tray state and "needs you" notifications ([tray](tray-and-notifications.md)) |
 | `components/StartupOverlay.tsx`, `StartupOverlay.css` | Frosted launch screen, mark tile, progress bar, reduced-motion styles |
 | `components/` | `Avatar` and `Ember` (agent faces), `Status` (dots, badges, elapsed), `Markdown` (mentions), `Toasts` |
 | `features/settings/` | Local Devices administration, QR display, pairing-code import and mobile QR scanning |
@@ -83,6 +84,7 @@ Tauri shell (Rust, desktop/src-tauri) ── hosts ──> WebView2 / WKWebView
 ## Related
 
 - [Client state](client-state.md) — the data layer in detail.
+- [Tray icon and notifications](tray-and-notifications.md) — the window's life in the tray.
 - [Screens](screens.md) — which file implements which design screen.
 - [Design system](design-system.md) — tokens and component classes.
 - [Origins and media](origins-and-media.md) — CSP, allowed origins, blob media.

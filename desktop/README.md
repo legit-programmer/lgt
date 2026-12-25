@@ -32,7 +32,7 @@ pnpm tauri dev
 
 The shell discovers or starts a persistent backend on an available loopback port. A frosted overlay shows **Setting up your Lgt workspace** until the daemon and initial workspace state are ready. Startup errors provide a Retry button.
 
-Closing the window leaves the daemon and agent runs active. The sidebar's **Quit Lgt** button shuts down the managed backend and exits. Reopening the app reconnects through `data_dir/daemon.json`; the shell verifies its launch token, PID, and API version before reuse.
+Closing the window hides it in the system tray and leaves the daemon and agent runs active. **Quit Lgt**, in the sidebar and the tray menu, shuts down the managed backend and exits. Reopening the app reconnects through `data_dir/daemon.json`; the shell verifies its launch token, PID, and API version before reuse.
 
 Configuration is selected in this order:
 

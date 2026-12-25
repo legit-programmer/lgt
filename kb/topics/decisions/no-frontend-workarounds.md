@@ -24,7 +24,7 @@ The owner asked for a solid architecture. Early analysis listed many ways the de
 
 ## Consequences
 
-- Some design elements are missing until the backend adds them: per-tool durations, "cancelled by you", the single-tool ×, and the tray. See [open gaps](../status/open-gaps.md).
+- Some design elements are missing until the backend adds them: per-tool durations, "cancelled by you" and the single-tool ×. See [open gaps](../status/open-gaps.md).
 - Contributors who add a UI feature must first check that a backend contract exists. If none does, they extend the backend or the gap file; they don't patch around it in the client.
 
 ## Related

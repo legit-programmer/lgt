@@ -157,36 +157,48 @@ function AppearanceSettings() {
 
 const CLOSE_OPTIONS: { value: CloseAction; label: string; hint: string }[] = [
   { value: "ask", label: "Ask every time", hint: "Shows a prompt when you close the window." },
-  { value: "background", label: "Keep running in background", hint: "Closes the window. The workspace keeps running, so agents finish their work." },
+  { value: "background", label: "Keep running in background", hint: "Hides the window and keeps Lgt in the system tray, so agents finish their work and you still hear when one needs you." },
   { value: "quit", label: "Quit and stop agents", hint: "Closes the window and stops the workspace, including any running agents." },
 ];
 
 function WindowSettings() {
   const closeAction = useUi((s) => s.closeAction);
   const setCloseAction = useUi((s) => s.setCloseAction);
+  const notifyNeedsYou = useUi((s) => s.notifyNeedsYou);
+  const toggleNotifyNeedsYou = useUi((s) => s.toggleNotifyNeedsYou);
   const remote = isRemoteConnection();
   return (
-    <div className="fv-field">
-      <span className="fv-field-label" id="settings-close-action">When you close the window</span>
-      <div className="settings-choices" role="radiogroup" aria-labelledby="settings-close-action">
-        {CLOSE_OPTIONS.map((option) => (
-          <button key={option.value} type="button" role="radio" aria-checked={closeAction === option.value}
-            className={`settings-choice${closeAction === option.value ? " is-selected" : ""}`}
-            onClick={() => setCloseAction(option.value)}>
-            <span className="fv-radio" data-checked={closeAction === option.value} />
-            <span className="settings-choice-text">
-              <span className="settings-choice-label">{option.label}</span>
-              <span className="fv-hint">{option.hint}</span>
-            </span>
-          </button>
-        ))}
+    <>
+      <div className="settings-row">
+        <div className="settings-row-text">
+          <span className="fv-field-label" id="settings-notify">Notify me when an agent needs you</span>
+          <span className="fv-hint">Shows its question on your desktop while this window is closed or behind another one. Click it to open the conversation.</span>
+        </div>
+        <button type="button" role="switch" className="fv-switch" aria-checked={notifyNeedsYou}
+          aria-labelledby="settings-notify" onClick={toggleNotifyNeedsYou} />
       </div>
-      <span className="fv-hint">
-        {remote
-          ? "This app is paired with a workspace on another computer, so closing the window never stops it."
-          : "Saved for this window. The power button next to your profile always quits and stops agents."}
-      </span>
-    </div>
+      <div className="fv-field">
+        <span className="fv-field-label" id="settings-close-action">When you close the window</span>
+        <div className="settings-choices" role="radiogroup" aria-labelledby="settings-close-action">
+          {CLOSE_OPTIONS.map((option) => (
+            <button key={option.value} type="button" role="radio" aria-checked={closeAction === option.value}
+              className={`settings-choice${closeAction === option.value ? " is-selected" : ""}`}
+              onClick={() => setCloseAction(option.value)}>
+              <span className="fv-radio" data-checked={closeAction === option.value} />
+              <span className="settings-choice-text">
+                <span className="settings-choice-label">{option.label}</span>
+                <span className="fv-hint">{option.hint}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+        <span className="fv-hint">
+          {remote
+            ? "This app is paired with a workspace on another computer. Closing keeps Lgt in the system tray unless you choose to quit, and neither stops that workspace."
+            : "Saved for this window. The power button next to your profile always quits and stops agents."}
+        </span>
+      </div>
+    </>
   );
 }
 

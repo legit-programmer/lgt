@@ -17,17 +17,25 @@ tauri-build = { version = "2.7.1", features = [] }
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tauri = { version = "2.12.1", features = [] }
+tauri = { version = "2.12.1", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 
-# The local daemon launcher (src/daemon.rs) is desktop-only.
+# The local daemon launcher (src/daemon.rs) and the tray (src/tray.rs) are desktop-only.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json"] }
+tauri-plugin-single-instance = "2"
 url = "2"
 
 [target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
 libc = "0.2"
+
+# Notifications that report a click, which tauri-plugin-notification doesn't on desktop (src/notify.rs).
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.9"
+
+[target.'cfg(all(not(windows), not(any(target_os = "android", target_os = "ios"))))'.dependencies]
+notify-rust = "4"
 
 # Paired mobile clients scan the pairing QR and save attachments.
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]

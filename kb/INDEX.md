@@ -60,6 +60,7 @@ Format: `id` — **Title** — `path` — description.
 - `20261012-mobile-client` — **Mobile client (Android and iOS)** — `topics/desktop/mobile-client.md` — How the same Tauri app builds for Android and iOS as a paired-only client - compiled-out daemon, pairing boot, QR scanning, phone layout, back button, and mobile file saving.
 - `20261008-origins-and-media` — **Origins, CSP and media loading** — `topics/desktop/origins-and-media.md` — Which origins the backend must allow for each way of running the app, the Tauri CSP, and why attachment thumbnails and downloads are fetched with CORS into blob URLs.
 - `20261008-screens` — **Screens and features** — `topics/desktop/screens.md` — Responsive workspace prototype, desktop feature files, settings, backend routes and deliberate omissions.
+- `20261225-tray-and-notifications` — **Tray icon and notifications** — `topics/desktop/tray-and-notifications.md` — How the desktop app stays in the system tray after its window closes, what the tray shows, when it notifies that an agent needs the person, and what a click opens.
 - `20261008-timeline-model` — **Timeline model** — `topics/desktop/timeline-model.md` — The rules buildTimeline uses to turn a channel's events into blocks — human messages, run segments with tool groups, routing notices, run failures, dividers, notices — and how the Timeline component scrolls and marks read.
 
 ### decisions
