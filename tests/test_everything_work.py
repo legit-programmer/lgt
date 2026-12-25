@@ -70,7 +70,7 @@ async def test_reading_a_thread_is_invisible_and_ends_in_one_answer(ws):
     answer.finish(act("", QUIET))
     retry = await ws.next_run(ws.home, 4)
     assert "the user is waiting for your answer" in retry.turn.prompt
-    assert ws.orch.everything.state()["activity"]["phase"] == "retrying"
+    await eventually(lambda: (ws.orch.everything.state()["activity"] or {}).get("phase") == "retrying")
     retry.finish("Step one is done.")
     await eventually(lambda: said(ws) == ["On it.", "Step one is done."])
     assert "x" * 2000 not in (await ws.ask("Thanks", 5)).turn.prompt
@@ -238,7 +238,7 @@ async def test_a_message_during_a_check_up_is_answered(ws):
     await ws.orch.send_message(ws.home, "All good?")
     look.finish(act("", QUIET))
     chief = await running(ws, ws.home, 3)
-    assert ws.orch.everything.state()["activity"]["phase"] == "thinking"
+    await eventually(lambda: (ws.orch.everything.state()["activity"] or {}).get("phase") == "thinking")
     chief.finish(act("All good.", QUIET))
     await eventually(lambda: said(ws)[-1] == "All good.")
 

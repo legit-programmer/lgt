@@ -2,7 +2,7 @@ import type {
   Artefact, ArtefactAttachment, ArtefactSource, Agent, AgentInput, AgentStatus, Attachment, ChannelSummary, Channel, Command, ContextStats,
   ConnectionInfo, Device, DevicePairing, Harness, HarnessModel, HarnessLimits, Member, Profile, QueueItem, Run, RunLog, SearchResults, Template,
   UsageRow, SavedMessage, WorkspaceEvent, ReplyQuote, ReplyRequest, SendMessageRequest, SkillCatalog, SummarizerHarness, WorkspaceSettings, FinishedWork,
-  EverythingApproval, EverythingState,
+  EverythingApproval, EverythingRuntime, EverythingState,
 } from "./types";
 import { isMobile } from "../lib/platform";
 
@@ -272,7 +272,9 @@ export const api = {
 
   setupEverything: (body: { agent_id: string; channel_ids: string[]; alias: string }) =>
     post<EverythingState>("/everything", body),
-  updateEverything: (body: { agent_id?: string; alias?: string }) => patch<EverythingState>("/everything", body),
+  updateEverything: (body: {
+    agent_id?: string; alias?: string; runtime?: EverythingRuntime | null; check_ups?: { enabled: boolean; every_minutes: number };
+  }) => patch<EverythingState>("/everything", body),
   connectEverything: (channelId: string) => put<EverythingState>(`/everything/channels/${enc(channelId)}`),
   disconnectEverything: (channelId: string) => del<EverythingState>(`/everything/channels/${enc(channelId)}`),
   summarizeForEverything: (channelId: string) => post<EverythingState>(`/everything/channels/${enc(channelId)}/summary`),

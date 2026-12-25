@@ -23,7 +23,7 @@ const bubbles = (events: WorkspaceEvent[]) => buildChat(events).items.filter((it
 it("says what Everything is doing, and only mentions channels it has", () => {
   expect(activityLines({ phase: "thinking", channel_name: null }, true)).toEqual(["Working on it", "Looking through your channels", "Still on it"]);
   expect(activityLines({ phase: "thinking", channel_name: null }, false)).toEqual(["Working on it", "Still on it"]);
-  expect(activityLines({ phase: "reading", channel_name: "#backend" }, true)[0]).toBe("Reading the update from #backend");
+  expect(activityLines({ phase: "reading", channel_name: "#backend" }, true)[0]).toBe("Reading #backend");
 });
 
 describe("buildChat", () => {
@@ -63,6 +63,21 @@ describe("buildChat", () => {
     // Never claimed for a message whose run failed before it started, or without a record.
     expect(receipts([log[0], log[1], log[2], run(4, "failed")])).toEqual([null, "delivered"]);
     expect(receipts([log[0]])).toEqual([null]);
+  });
+
+  it("keeps a check-up out of the conversation unless it failed", () => {
+    const inbox = { author_kind: "everything", author_id: "everything" } as const;
+    const log = (status: string) => [
+      ev(1, "message", { text: "On it" }, agent),
+      ev(2, "everything_inbox", { type: "check_up", text: "new messages" }, inbox),
+      ev(3, "run_status", { run_id: "r1", status: "queued", delivery_seqs: [2] }),
+      ev(4, "run_status", { run_id: "r1", status, error: { message: "No plan left" } }),
+      ev(5, "everything_inbox", { type: "note", text: "You told the user nothing." }, inbox),
+    ];
+    for (const status of ["completed", "cancelled"]) {
+      expect(buildChat(log(status)).items.map((item) => item.type)).toEqual(["time", "bubble"]);
+    }
+    expect(buildChat(log("failed")).items.at(-1)).toMatchObject({ type: "failed", checkUp: true, text: "No plan left" });
   });
 
   it("joins bubbles from one side until a pause, a card or the other side", () => {

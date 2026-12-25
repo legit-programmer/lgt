@@ -32,11 +32,15 @@ const HARNESS_TITLE: Record<string, string> = {
   claude: "Claude", claude_code: "Claude", codex: "Codex", gemini: "Gemini", custom: "Custom",
 };
 
+export function harnessTitle(harness: string): string {
+  return HARNESS_TITLE[harness] ?? harness;
+}
+
 /** "Claude · Sonnet" for cards: the catalog's model label as written, or the raw model id. */
 export function cliTitle(agent: Agent, harnesses?: Harness[]): string {
   const catalog = harnesses?.find((h) => h.harness === agent.harness);
   const model = catalog?.models.find((m) => m.id === agent.model);
-  return `${HARNESS_TITLE[agent.harness] ?? agent.harness} · ${model?.label ?? agent.model}`;
+  return `${harnessTitle(agent.harness)} · ${model?.label ?? agent.model}`;
 }
 
 /** "claude · sonnet" using the catalog's label when one is known. */

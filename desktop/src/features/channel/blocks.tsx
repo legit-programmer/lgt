@@ -225,7 +225,7 @@ export function DelegatedMessage({ block, ctx }: { block: DelegatedBlock; ctx: B
               <Clock /> {`queued → ${block.queuedFor.map((id) => ctx.agents[id]?.handle ?? "agent").join(", ")}`}
             </span>
           ) : <span className="fv-meta">{clockTime(block.event.ts)}</span>}
-          {payload.everything_task ? <span className="fv-meta">handed over: {payload.everything_task.title}</span> : null}
+          {payload.everything_task ? <span className="fv-meta">handed over: {payload.everything_task.title}{payload.everything_task.focus_mode === undefined ? "" : ` · focus ${payload.everything_task.focus_mode ? "on" : "off"}`}</span> : null}
         </div>
         <div className="fv-msg-body">
           <MessageContent message={block.event} text={payload.text} ctx={ctx} collapsible />

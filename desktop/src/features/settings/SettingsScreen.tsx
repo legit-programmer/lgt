@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { AppWindow, Bookmark, Inbox, Link, MonitorSmartphone, Palette, UserRound } from "lucide-react";
+import { AppWindow, Bookmark, Inbox, Link, MonitorSmartphone, Palette, UserRound, Waypoints } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, backendUrl, isRemoteConnection, isTauri } from "../../api/client";
 import type { Harness, SummarizerHarness } from "../../api/types";
@@ -11,12 +11,14 @@ import { SETTINGS_SECTIONS, useUi, type CloseAction, type SettingsSection } from
 import { reportError, useWorkspace } from "../../store/workspace";
 import { ConnectionDialog } from "./ConnectionDialog";
 import { DevicesSettings } from "./DevicesSettings";
+import { EverythingSettings } from "./EverythingSettings";
 import "./SettingsScreen.css";
 
 const SECTION_LABEL: Record<SettingsSection, string> = {
   profile: "Profile",
   appearance: "Appearance",
   window: "Window",
+  everything: "Everything",
   checkpoints: "Checkpoints",
   "finished-work": "Finished work",
   devices: "Devices",
@@ -27,6 +29,7 @@ const SECTION_ICON: Record<SettingsSection, ReactNode> = {
   profile: <UserRound />,
   appearance: <Palette />,
   window: <AppWindow />,
+  everything: <Waypoints />,
   checkpoints: <Bookmark />,
   "finished-work": <Inbox />,
   devices: <MonitorSmartphone />,
@@ -74,6 +77,7 @@ export function SettingsScreen() {
             {section === "profile" ? <ProfileSettings /> : null}
             {section === "appearance" ? <AppearanceSettings /> : null}
             {section === "window" ? <WindowSettings /> : null}
+            {section === "everything" ? <EverythingSettings /> : null}
             {section === "checkpoints" ? <CheckpointSettings /> : null}
             {section === "finished-work" ? <FinishedWorkSettings /> : null}
             {section === "devices" ? <DevicesSettings /> : null}

@@ -1,5 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ChevronDown, Clock, Hash, Link2Off, MoreHorizontal, PanelRight, RefreshCw, X } from "lucide-react";
+import { ChevronDown, Clock, Hash, Link2Off, MoreHorizontal, PanelRight, RefreshCw, Settings2, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 import type { EverythingChannel, EverythingState } from "../../api/types";
@@ -36,6 +36,7 @@ export function EverythingPanel({ state, onOpenChannel }: { state: EverythingSta
   const agents = activeAgents(useWorkspace((s) => s.agents));
   const channels = useWorkspace((s) => s.channels);
   const setDetailOpen = useUi((s) => s.setDetailOpen);
+  const navigate = useUi((s) => s.navigate);
   const connect = useAction();
   const settings = useAction();
   const [alias, setAlias] = useState(state.alias);
@@ -74,7 +75,7 @@ export function EverythingPanel({ state, onOpenChannel }: { state: EverythingSta
             <label htmlFor="everything-agent">Agent</label>
             <Select id="everything-agent" label="Agent" value={state.agent_id ?? ""} placeholder="Choose an agent" disabled={settings.busy}
               options={agents.map(agentOption)} onChange={(agent_id) => void settings.run(() => api.updateEverything({ agent_id }))} />
-            <span className="fv-hint">Lends its CLI and model. It only chats and delegates here; it never edits files.</span>
+            <span className="fv-hint">It only chats and delegates here; it never edits files.</span>
           </div>
           <form className="fv-field" onSubmit={saveAlias}>
             <label htmlFor="everything-alias">Alias</label>
@@ -84,6 +85,9 @@ export function EverythingPanel({ state, onOpenChannel }: { state: EverythingSta
             </div>
             <span className="fv-hint">Write @{state.alias} in any channel or DM to reach Everything. It replies here.</span>
           </form>
+          <button type="button" className="fv-btn everything-more-settings" onClick={() => navigate({ kind: "settings", section: "everything" })}>
+            <Settings2 /> Backend, model and check-ups
+          </button>
         </section>
       </div>
     </aside>

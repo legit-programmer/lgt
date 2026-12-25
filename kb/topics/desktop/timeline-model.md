@@ -3,7 +3,7 @@ id: 20261008-timeline-model
 title: Timeline model
 tags: [desktop, ui]
 created: 2026-10-08
-updated: 2026-12-24
+updated: 2026-12-25
 related: [20261008-client-state, 20261008-screens, 20261008-event-store, 20261008-run-lifecycle, 20261012-message-replies, 20261025-focus-mode, 20261208-message-steering, 20261224-everything]
 summary: The rules buildTimeline uses to turn a channel's events into blocks — human messages, run segments with tool groups, routing notices, run failures, dividers, notices — and how the Timeline component scrolls and marks read.
 ---
@@ -54,7 +54,7 @@ summary: The rules buildTimeline uses to turn a channel's events into blocks —
 
 ## Delegated work
 
-A message with `author_kind: "everything"` becomes a `delegated` block under Everything's mark, with the task title. Its routing decision has no notice. A decision with `method: "everything"` and no agents shows "Sent to @chief". Everything's own log uses `lib/everything.ts` instead of `buildTimeline`.
+A message with `author_kind: "everything"` becomes a `delegated` block under Everything's mark, with the task title, and **focus on** or **focus off** when Everything chose that for the thread. Its routing decision has no notice. A decision with `method: "everything"` and no agents shows "Sent to @chief". Everything's own log uses `lib/everything.ts` instead of `buildTimeline`.
 
 ## Related
 

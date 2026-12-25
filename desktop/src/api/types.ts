@@ -411,7 +411,7 @@ export interface MessagePayload {
   /** Everything only: what a reply set in motion. */
   everything?: EverythingActions;
   /** On a message handed to a channel: the task it starts or continues. */
-  everything_task?: { task_id: string; title: string };
+  everything_task?: { task_id: string; title: string; /** Set when Everything chose it for this thread. */ focus_mode?: boolean };
   answers_seq?: number;
   artefact?: Artefact & { cwd: string };
   text: string;
@@ -522,6 +522,13 @@ export interface EverythingActivity {
   channel_name: string | null;
 }
 
+/** The CLI and model for Everything alone, in place of its agent's own. */
+export interface EverythingRuntime {
+  harness: string;
+  model: string;
+  reasoning_effort: string | null;
+}
+
 export interface EverythingState {
   /** Null until the person sets Everything up. */
   channel_id: string | null;
@@ -529,6 +536,10 @@ export interface EverythingState {
   agent_id: string | null;
   /** Null while it isn't replying, or its agent is still starting. */
   activity: EverythingActivity | null;
+  /** Null uses the agent's own CLI and model. Absent on servers without it. */
+  runtime?: EverythingRuntime | null;
+  /** How it looks after its work unasked; `running` during such a look, which may end without a message. Absent on servers without it. */
+  check_ups?: { enabled: boolean; every_minutes: number; last_at: string | null; running: boolean };
   channels: EverythingChannel[];
   tasks: EverythingLiveTask[];
 }

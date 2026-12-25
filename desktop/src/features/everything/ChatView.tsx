@@ -1,4 +1,4 @@
-import { Check, CheckCheck, CornerUpLeft, Pencil, RotateCcw, Square, TriangleAlert } from "lucide-react";
+import { Check, CheckCheck, CornerUpLeft, Pencil, RotateCcw, Settings2, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { api } from "../../api/client";
 import type { EverythingActivity, WorkspaceEvent } from "../../api/types";
@@ -24,6 +24,7 @@ interface ChatViewProps {
   activity: EverythingActivity | null;
   hasChannels: boolean;
   alias: string;
+  /** The agent to edit when a reply fails; null when Everything's own settings decide how it runs. */
   agentId: string | null;
   onOpenChannel: (channelId: string, anchorSeq?: number) => void;
 }
@@ -46,12 +47,14 @@ export function ChatView({ events, ctx, activity, hasChannels, alias, agentId, o
           case "failed":
             return (
               <div key={item.key} className="chat-failed" role="alert" data-seq={item.seq}>
-                <span className="fv-chip fv-chip--failed"><TriangleAlert /> Couldn't reply</span>
+                <span className="fv-chip fv-chip--failed"><TriangleAlert /> {item.checkUp ? "Couldn't check on work" : "Couldn't reply"}</span>
                 <p>{item.text}</p>
                 {agentId ? (
                   <button className="fv-btn fv-btn--sm" onClick={() => navigate({ kind: "agent-edit", agentId,
                     returnTo: { kind: "channel", channelId: ctx.channelId } })}><Pencil /> Edit agent</button>
-                ) : null}
+                ) : (
+                  <button className="fv-btn fv-btn--sm" onClick={() => navigate({ kind: "settings", section: "everything" })}><Settings2 /> Change model</button>
+                )}
               </div>
             );
           case "bubble":

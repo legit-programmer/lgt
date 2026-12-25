@@ -23,6 +23,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 - Let Everything check on work it handed out. It looks when a thread has news, goes silent, or a look it scheduled is due, at most every 30 minutes by default, and stays quiet unless the person would want to know.
 - Let Everything choose focus mode for each thread it starts, without changing the channel's setting.
 - Let Everything run on its own CLI, model and reasoning effort. `PATCH /everything` accepts `runtime` and `check_ups`.
+- Add **Settings → Everything** to change its agent, alias, backend, model, reasoning, check-ups and channels any time after setup.
 
 ## 2026-12-24
 
