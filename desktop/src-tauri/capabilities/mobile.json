@@ -13,6 +13,7 @@
     "core:default",
     "core:app:allow-exit",
     "opener:allow-open-url",
+    "opener:allow-default-urls",
     "dialog:allow-save",
     "fs:allow-write-file",
     "fs:allow-exists",
