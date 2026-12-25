@@ -370,7 +370,7 @@ function DmHeader({ channel, agent }: { channel: ChannelSummary; agent: Agent })
   return (
     <>
     <TopBarSlot target="title">
-      <AgentInference agent={agent}><AgentAvatar agent={agent} status={state} className="topbar-passive" /></AgentInference>
+      <AgentInference agent={agent}><AgentAvatar agent={agent} state={state} className="topbar-passive" /></AgentInference>
       <h1 className="fv-name topbar-heading" style={hueStyle(agent)}><AgentInference agent={agent}>{agent.handle}</AgentInference></h1>
       <span className="topbar-passive">
         {activeHere ? <StatusBadge state="working" since={activeHere.started_at} plain /> : <StatusBadge state={state} plain />}

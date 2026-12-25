@@ -16,6 +16,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-12-25
 
+- Give every agent an **Ember** for an avatar: a dark coal whose glow and eyes show what the agent is doing. Existing agents switch on the first start, and DiceBear is gone from the app. See [Ember design system](../desktop/design-system.md).
 - Make the desktop UI say and draw the same thing the same way: one bubble for the person's messages, one set of words and glyphs for runs and for CLIs, one name for Everything, one header layout for channels and DMs, one frame for every page, one width for run cards, and amber for every selection. See [Ember design system](../desktop/design-system.md).
 - Quiet the UI: disabled primary buttons are grey, Focus on no longer looks like Send, sidebar channel rows keep one height, folder paths stay on one line, and the "Latest reply" label is gone. Code blocks have a Copy button, and task lists show only their checkboxes.
 - Add two agent statuses, **done** and **needs you**. An agent shows one of them after it replies, until you read the reply; "needs you" means the reply ends with a question for you. See [Live state frames](../backend/live-state.md).

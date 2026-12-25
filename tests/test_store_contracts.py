@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from lgt.models import Agent, Attachment, Channel, Run, WorkspaceError
+from lgt.models import Agent, Attachment, Channel, Run, WorkspaceError, avatar_shape
 from lgt.store import Store
 
 
@@ -28,7 +28,7 @@ def store(tmp_path):
 def test_agent_identity_lifecycle_and_dm(store):
     first = store.get_agent("a")
     assert first.hue == 0
-    assert first.avatar == {"style": "critters", "seed": "a"}
+    assert first.avatar == {"style": "ember", "seed": "a"}
     store.put_agent(replace(first, name="Renamed", hue=7, created_at="later"))
     updated = store.get_agent("a")
     assert (updated.hue, updated.created_at, updated.avatar) == (0, first.created_at, first.avatar)
@@ -43,21 +43,40 @@ def test_agent_identity_lifecycle_and_dm(store):
     assert store.get_agent("b").hue == 1
 
 
-def test_default_bottts_avatars_move_to_critters_once(tmp_path):
+def test_stored_critters_become_embers_with_distinct_shapes_once(tmp_path):
     db = Store(tmp_path / "old.db")
-    db.put_agent(replace(agent("old"), avatar={"style": "bottts", "seed": "old"}))
+    seeds = ["one", "two", "three", "four", "five", "six", "seven", "eight"]
+    for index, seed in enumerate(seeds):
+        style = "bottts" if index == 0 else "critters"  # bottts was the default before critters
+        db.put_agent(replace(agent(seed), avatar={"style": style, "seed": seed}, created_at=f"2026-10-0{index + 1}"))
     db.put_agent(replace(agent("lorelei"), avatar={"style": "lorelei", "seed": "x"}))
-    db.conn.execute("PRAGMA user_version = 0")  # a database from before the change
+    db.conn.execute("PRAGMA user_version = 0")  # a database from before both changes
     db.close()
     db = Store(tmp_path / "old.db")
-    assert db.get_agent("old").avatar == {"style": "critters", "seed": "old"}
+    avatars = {seed: db.get_agent(seed).avatar for seed in seeds}
+    assert {avatar["style"] for avatar in avatars.values()} == {"ember"}
+    assert {avatar_shape(avatar["seed"]) for avatar in avatars.values()} == set(range(8))
+    assert avatars["one"]["seed"] == "one"  # the first keeps its seed; later ones move on when a shape is taken
+    assert all(avatar["seed"].split("~")[0] == seed for seed, avatar in avatars.items())
     assert db.get_agent("lorelei").avatar == {"style": "lorelei", "seed": "x"}
-    # Later opens leave a deliberately chosen bottts avatar alone.
-    db.put_agent(replace(db.get_agent("old"), avatar={"style": "bottts", "seed": "old"}))
     db.close()
     db = Store(tmp_path / "old.db")
-    assert db.get_agent("old").avatar["style"] == "bottts"
+    assert {seed: db.get_agent(seed).avatar for seed in seeds} == avatars
     db.close()
+
+
+def test_new_agents_take_an_unused_avatar_shape_unless_one_was_chosen(store):
+    for index in range(7):
+        store.put_agent(agent(f"new-{index}"))
+    seeds = [item.avatar["seed"] for item in store.list_agents()]
+    assert len(seeds) == 8 and {avatar_shape(seed) for seed in seeds} == set(range(8))
+    store.put_agent(replace(agent("chosen"), avatar={"style": "ember", "seed": "mine"}))
+    assert store.get_agent("chosen").avatar["seed"] == "mine"
+
+
+def test_avatar_shapes_match_the_desktop():
+    # The same pairs are in desktop/src/lib/ember.test.ts.
+    assert [avatar_shape(seed) for seed in ("scout", "mason", "a~1", "01JFZ0")] == [5, 1, 5, 0]
 
 
 def test_ownership_columns_migrate_existing_database_without_changing_log(tmp_path):

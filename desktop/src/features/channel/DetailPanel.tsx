@@ -160,7 +160,7 @@ function AgentRow({ agent, channel }: { agent: Agent; channel: ChannelSummary })
   return (
     <li className="agent-row">
       <div className="agent-row-summary">
-        <AgentAvatar agent={agent} />
+        <AgentAvatar agent={agent} state={state} />
         <div className="agent-row-text">
           <span className="agent-row-name">
             <span className="fv-name" style={hueStyle(agent)}><AgentInference agent={agent}>{agent.handle}</AgentInference></span>

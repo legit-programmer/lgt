@@ -26,20 +26,6 @@ export function WorkingDots() {
   );
 }
 
-/** The avatar-corner dot: ring idle, dots working, square failed, clock queued, check done, amber disc needs you. */
-export function StatusDot({ state }: { state: State }) {
-  if (state === "working") {
-    return <span className="fv-dot fv-dot--working"><WorkingDots /></span>;
-  }
-  if (state === "queued") {
-    return <span className="fv-dot fv-dot--queued"><Clock size={9} strokeWidth={2.5} /></span>;
-  }
-  if (state === "failed") return <span className="fv-dot fv-dot--failed" />;
-  if (state === "needs_you") return <span className="fv-dot fv-dot--needs-you" />;
-  if (state === "done" || state === "success") return <span className="fv-dot fv-dot--done"><Check size={10} strokeWidth={3} /></span>;
-  return <span className="fv-dot fv-dot--idle" />;
-}
-
 /** Elapsed time since an ISO timestamp, ticking every second. */
 export function Elapsed({ since }: { since: string | null | undefined }) {
   const now = useNow(1000);

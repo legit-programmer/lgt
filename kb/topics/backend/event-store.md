@@ -70,7 +70,7 @@ The original `channels_cwd_immutable` trigger is dropped; see [mutable channel c
 
 ## Migrations
 
-`Store._migrate` adds missing columns with `ALTER TABLE`, normalizes old run errors and durations, assigns hues and avatars to agents that lack them, and builds `search_fts` when needed. Database version 2 rebuilds existing search indexes once from the immutable log.
+`Store._migrate` adds missing columns with `ALTER TABLE`, normalizes old run errors and durations, assigns hues and avatars to agents that lack them, and builds `search_fts` when needed. Database version 2 rebuilds existing search indexes once from the immutable log. Version 3 turns stored `critters` avatars into Embers with distinct shapes.
 
 Search indexes the latest text of each visible message. The latest edit that explicitly sets `deleted` controls visibility, and `deleted: false` restores the message with its latest text. Sidebar previews use the same index.
 

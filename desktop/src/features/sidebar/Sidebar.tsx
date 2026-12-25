@@ -238,7 +238,7 @@ function DmRow({ agent, channel, status, active, now, onOpen }: DmRowProps) {
     <button className={`sidebar-row${active ? " is-active" : ""}`} onClick={onOpen} aria-current={active ? "page" : undefined}
       aria-label={`${agent.handle}, ${state.replace("_", " ")}${channel.unread_count ? `, ${channel.unread_count} unread` : ""}`}
       title={`${agent.handle} · ${relativeTime(channel.last_activity_at, now)} — ${line}`}>
-      <AgentAvatar agent={agent} />
+      <AgentAvatar agent={agent} state={state} />
       <span className="sidebar-row-name">{agent.handle}</span>
       <StatusBadge state={state} plain />
       <Unread count={channel.unread_count} />

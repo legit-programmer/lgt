@@ -12,7 +12,7 @@ function makeAgent(id: string, handle: string): Agent {
   return {
     agent_id: id, handle, name: handle, description: `${handle} agent`, harness: "codex", model: "m",
     reasoning_effort: null, system_prompt: "", allowed_tools: [], default_cwd: null, permission_mode: "full",
-    created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", avatar: { style: "critters", seed: id },
+    created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", avatar: { style: "ember", seed: id },
     hue: 0, extra_args: [], command: [], retired_at: null, dm_channel_id: null,
   };
 }

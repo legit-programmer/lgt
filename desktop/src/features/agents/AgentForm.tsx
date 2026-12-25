@@ -7,15 +7,15 @@ import { api, ApiError } from "../../api/client";
 import type { Agent, AgentInput, Avatar, Harness, HarnessModel } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
 import { TopBarSlot } from "../../components/TopBar";
-import { cliState, cliTitle, harnessTitle, hueStyle } from "../../lib/agents";
+import { activeAgents, cliState, cliTitle, harnessTitle, hueStyle } from "../../lib/agents";
+import { freshSeeds } from "../../lib/ember";
 import { pickFolder } from "../../lib/folder";
 import { displayPath, plural } from "../../lib/format";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
 
 const HANDLE = /^[a-z0-9_][a-z0-9_.:-]*$/;
-// New avatars use DiceBear Critters, the backend default style.
-const AVATAR_STYLE = "critters";
+const AVATAR_STYLE = "ember";
 
 /** Split a command line into argv, honouring double and single quotes. */
 export function splitArgs(value: string): string[] {
@@ -37,8 +37,10 @@ function reasoningHint(model: HarnessModel, effort: string | null): string {
   return fallback ? `Provider default · ${fallback.label}` : "Uses the provider's default reasoning mode.";
 }
 
-function randomSeed(): string {
-  return Math.random().toString(36).slice(2, 10);
+/** Faces for the picker whose bodies the active agents don't have yet. */
+function offerSeeds(count: number, own: string[] = []): string[] {
+  const team = activeAgents(useWorkspace.getState().agents).map((agent) => agent.avatar.seed);
+  return freshSeeds(count, [...team, ...own]);
 }
 
 interface FormState {
@@ -67,7 +69,7 @@ function initialState(agent: Agent | null): FormState {
     defaultCwd: agent?.default_cwd ?? "",
     extraArgs: joinArgs(agent?.extra_args ?? []),
     command: joinArgs(agent?.command ?? []),
-    avatar: agent?.avatar ?? { style: AVATAR_STYLE, seed: randomSeed() },
+    avatar: agent?.avatar ?? { style: AVATAR_STYLE, seed: offerSeeds(1)[0] },
   };
 }
 
@@ -89,7 +91,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retiring, setRetiring] = useState(false);
-  const [seeds] = useState(() => [randomSeed(), randomSeed(), randomSeed(), randomSeed()]);
+  const [seeds] = useState(() => offerSeeds(4, agent ? [] : [form.avatar.seed]));
 
   const returnTo = view.kind === "agent-new" || view.kind === "agent-edit" ? view.returnTo : undefined;
   const back = () => navigate(returnTo ?? { kind: "home" });
@@ -385,14 +387,14 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
           <aside className="form-preview" aria-label="Preview">
             <h2 className="fv-label">Preview</h2>
             <div className="fv-card preview-card">
-              <AgentAvatar agent={previewAgent} status="idle" size="xl" />
+              <AgentAvatar agent={previewAgent} state="idle" size="xl" />
               <span className="fv-name preview-name" style={hueStyle(previewAgent)}>{form.handle || "new-agent"}</span>
               <p className="preview-desc">{form.description || "Add a description so routing knows when to pick this agent."}</p>
               <span className="fv-chip fv-chip--mono"><ProviderLogo harness={form.harness} /> {cliText}</span>
             </div>
             <h2 className="fv-label">In the sidebar</h2>
             <div className="fv-card preview-row">
-              <AgentAvatar agent={previewAgent} status="idle" />
+              <AgentAvatar agent={previewAgent} state="idle" />
               <span className="sidebar-row-text">
                 <span className="sidebar-row-top">
                   <span className="fv-name">{form.handle || "new-agent"}</span>

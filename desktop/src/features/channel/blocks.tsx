@@ -260,7 +260,7 @@ export function RunSegment({ block, ctx }: { block: RunBlock; ctx: BlockContext 
   const className = ["fv-msg", live && "fv-msg--live", block.cont && "fv-msg--cont"].filter(Boolean).join(" ");
   return (
     <article className={className} data-seq={block.seq}>
-      {block.cont ? <span /> : agent ? <AgentInference agent={agent}><AgentAvatar agent={agent} status={live ? (queuedRun ? "queued" : "working") : null} /></AgentInference> : <AgentAvatar agent={agent} />}
+      {block.cont ? <span /> : agent ? <AgentInference agent={agent}><AgentAvatar agent={agent} state={live ? (queuedRun ? "queued" : "working") : null} /></AgentInference> : <AgentAvatar agent={agent} />}
       <div style={{ minWidth: 0 }}>
         {!block.cont ? (
           <div className="fv-msg-head">

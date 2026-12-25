@@ -4,7 +4,8 @@ import hashlib
 import json
 import secrets
 import time
-from collections.abc import AsyncIterator, Callable
+from collections import Counter
+from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Literal, Protocol, TYPE_CHECKING
@@ -25,8 +26,25 @@ EVENT_KINDS = frozenset({
 PENDING_QUEUE_STATES = frozenset({"awaiting_route", "awaiting_agent"})
 
 
-# DiceBear style for agents that don't choose one. Critters is CC0 (no attribution).
-DEFAULT_AVATAR_STYLE = "critters"
+# The desktop draws every agent as an Ember: a coal with lit eyes, shaped by its seed.
+DEFAULT_AVATAR_STYLE = "ember"
+AVATAR_SHAPES = 8
+
+
+def avatar_shape(seed: str) -> int:
+    """The body shape a seed draws. Keep in step with `shapeOf` in desktop/src/lib/ember.ts."""
+    value = 2166136261
+    for char in seed:
+        value = ((value ^ ord(char)) * 16777619) & 0xFFFFFFFF
+    return value % AVATAR_SHAPES
+
+
+def distinct_avatar_seed(seed: str, taken: Iterable[str]) -> str:
+    """The seed itself, or a variant of it whose shape the fewest other agents have."""
+    counts = Counter(avatar_shape(other) for other in taken)
+    fewest = min(counts[shape] for shape in range(AVATAR_SHAPES))
+    variants = (seed if attempt == 0 else f"{seed}~{attempt}" for attempt in range(200))
+    return next((item for item in variants if counts[avatar_shape(item)] == fewest), seed)
 
 
 def utc_now() -> str:

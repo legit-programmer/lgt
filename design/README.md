@@ -5,7 +5,7 @@ Lgt is a desktop workspace where a person talks to a team of AI agents, each bac
 - **Messages first, machinery second.** Human and agent prose sits on `surface-2` in `body`. Tool calls, results and notices sit in `well` in `mono`/`meta` and `text-3`. Never make a tool row louder than the message it belongs to.
 - **Status is never colour alone.** Every status pairs a glyph, a word and a colour: hollow ring + "idle" (`idle`), three-dot triangle + "working 0:42" with a skeleton shimmer (`working`, plain white / ink), filled square + "failed" (`failed`), clock + "queued → reviewer" (`queued`), check + "done" (`success`), disc + "needs you" (`accent`).
 - **One accent.** `accent` amber means "act here": primary buttons, send, switches that are on, the selected choice, unread markers, the streaming caret. It marks no status except "needs you", and never becomes an agent colour.
-- **Soft to touch, calm to read.** Every control is a pill (`radius-full`) at `size-control` (34px) with a two-stop gradient (`button-hi` → `button-lo`, or `accent-hi` → `accent-lo` for primary), a 1px `button-sheen` top highlight and `shadow-button` / `shadow-primary` beneath. Containers round up as they grow: `radius-md` rows and inputs, `radius-lg` menus and wells, `radius-xl` the composer and dialogs. Tool rows stay compact at `size-tool-row` (26px). No motion except the working dots, the working text shimmer and the streaming caret; all stop under `prefers-reduced-motion` (the three dots stay as a still triangle and the text sits at full `working`).
+- **Soft to touch, calm to read.** Every control is a pill (`radius-full`) at `size-control` (34px) with a two-stop gradient (`button-hi` → `button-lo`, or `accent-hi` → `accent-lo` for primary), a 1px `button-sheen` top highlight and `shadow-button` / `shadow-primary` beneath. Containers round up as they grow: `radius-md` rows and inputs, `radius-lg` menus and wells, `radius-xl` the composer and dialogs. Tool rows stay compact at `size-tool-row` (26px). No motion except the working dots, the working text shimmer, the streaming caret and the faces of agents with a state; all stop under `prefers-reduced-motion` (the three dots stay as a still triangle and the text sits at full `working`).
 
 ## Glass: where it goes and where it does not
 
@@ -28,10 +28,10 @@ Stay **solid**: the left sidebar (`surface-1`), the right detail panel (`surface
 
 ## Agent identity
 
-Each agent is assigned one hue from `agent-violet`, `agent-sky`, `agent-pink`, `agent-green`, `agent-lime`, `agent-plum`, `agent-indigo`, `agent-sand`, in creation order, and keeps it for life. Set it once with `style="--h: var(--agent-sky)"`; `fv-avatar`, `fv-name` and `fv-chip` derive their tints from `--h`. The first letter of the agent name, in `mono`, is the avatar glyph.
+Each agent is assigned one hue from `agent-violet`, `agent-sky`, `agent-pink`, `agent-green`, `agent-lime`, `agent-plum`, `agent-indigo`, `agent-sand`, in creation order, and keeps it for life. Set it once with `style="--h: var(--agent-sky)"`; `fv-avatar`, `fv-name` and `fv-chip` derive their tints from `--h`. The avatar is an Ember, a dark coal with eyes lit in that hue, drawn from the agent's seed.
 
-- **Agents are rounded squares** (`radius-sm`); **people are circles** (`radius-full`). This is the fastest way to tell who is speaking.
-- Status rides the avatar's bottom-right corner as an `fv-dot`.
+- **Agents are coals with eyes**; **people are circles** (`radius-full`) with an initial. This is the fastest way to tell who is speaking.
+- The coal shows the agent's state through its heat and eyes, always beside the status glyph and word.
 - Never assign `accent`, `working`, `failed` or `queued` as an agent hue.
 
 ## Type
@@ -49,7 +49,7 @@ The timeline is built from these blocks only (see each component):
 | Block | Component | Ground |
 | --- | --- | --- |
 | Human message | `fv-msg fv-msg--human` | `chat-me` bubble on the right, circle avatar |
-| Agent message | `fv-msg` with `fv-name` + `fv-cli` | none (flat on `surface-2`), square avatar |
+| Agent message | `fv-msg` with `fv-name` + `fv-cli` | none (flat on `surface-2`), coal avatar |
 | Tool call / result / error / group | `fv-tools` → `fv-tool` | `well`; error rows `failed-soft` |
 | Routing notice | `fv-notice` | none; `meta` in `text-3` |
 | Failed / cancelled run | `fv-run` | `failed-soft` / `surface-3` |

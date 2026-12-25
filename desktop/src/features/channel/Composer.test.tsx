@@ -40,7 +40,7 @@ function quote(seq: number, text: string): ReplyDraft {
 const reviewer: Agent = {
   agent_id: "reviewer-id", handle: "reviewer", name: "Reviewer", description: "Reviews drafts", harness: "custom",
   model: "", system_prompt: "", allowed_tools: [], default_cwd: null, permission_mode: "",
-  created_at: "", updated_at: "", avatar: { style: "critters", seed: "reviewer" }, hue: 0,
+  created_at: "", updated_at: "", avatar: { style: "ember", seed: "reviewer" }, hue: 0,
   extra_args: [], command: [], retired_at: null, dm_channel_id: null,
 };
 

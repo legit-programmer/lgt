@@ -172,6 +172,21 @@
   --radius-xl: 20px;
   --radius-full: 999px;
 
+  /* Agent faces: dark coals lit in the agent's hue, the same in both themes. */
+  --coal-top: #30261f;
+  --coal-base: #1f1713;
+  --coal-lit: #fff8ec;
+  --glow-violet: #a990f6;
+  --glow-sky: #7fb7ff;
+  --glow-pink: #f38fb4;
+  --glow-green: #63d39b;
+  --glow-lime: #b9dd5c;
+  --glow-plum: #cd8fdc;
+  --glow-indigo: #8e97f7;
+  --glow-sand: #dcbc8c;
+  /* A coal gone cold, after a failed run. */
+  --glow-out: #7a7068;
+
   /* Over the live camera feed while scanning; the same in both themes. */
   --scan-ink: #ffffff;
   --scan-dim: rgb(0 0 0 / 0.55);

@@ -12,7 +12,7 @@ from typing import Any, Iterator
 
 from .models import (
     DEFAULT_AVATAR_STYLE, Agent, Attachment, Channel, Event, QueueItem, Run, Session,
-    WorkspaceError, new_id, utc_now,
+    WorkspaceError, distinct_avatar_seed, new_id, utc_now,
 )
 from .run_errors import duration_ms as calculate_duration_ms, normalize_error
 
@@ -284,17 +284,29 @@ class Store:
             count = self.conn.execute("SELECT count(*) FROM agents WHERE hue IS NOT NULL").fetchone()[0]
             for row in rows:
                 self.conn.execute("UPDATE agents SET hue = ?, avatar = ? WHERE agent_id = ?",
-                                  (count % 8, _dump({"style": DEFAULT_AVATAR_STYLE, "seed": row["agent_id"]}), row["agent_id"]))
+                                  (count % 8, _dump({"style": "critters", "seed": row["agent_id"]}), row["agent_id"]))
                 count += 1
             # Version 1: the default avatar style moved from bottts to critters. Runs
             # once, so an avatar later set to bottts on purpose is left alone.
             version = self.conn.execute("PRAGMA user_version").fetchone()[0]
             if version < 1:
                 self.conn.execute(
-                    """UPDATE agents SET avatar = json_set(avatar, '$.style', ?)
-                       WHERE json_extract(avatar, '$.style') = 'bottts'""",
-                    (DEFAULT_AVATAR_STYLE,),
+                    """UPDATE agents SET avatar = json_set(avatar, '$.style', 'critters')
+                       WHERE json_extract(avatar, '$.style') = 'bottts'"""
                 )
+            # Version 3: every critter becomes an Ember. Seeds move on where two agents
+            # would share a body shape. Agents are configuration, so the log is untouched.
+            if version < 3:
+                taken: list[str] = []
+                for row in self.conn.execute(
+                    """SELECT agent_id, json_extract(avatar, '$.seed') AS seed FROM agents
+                       WHERE json_extract(avatar, '$.style') = 'critters'
+                       ORDER BY retired_at IS NOT NULL, created_at, rowid""",
+                ).fetchall():
+                    seed = distinct_avatar_seed(row["seed"], taken)
+                    taken.append(seed)
+                    self.conn.execute("UPDATE agents SET avatar = ? WHERE agent_id = ?",
+                                      (_dump({"style": DEFAULT_AVATAR_STYLE, "seed": seed}), row["agent_id"]))
             has_search_index = self.conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'search_fts'"
             ).fetchone() is not None
@@ -305,8 +317,8 @@ class Store:
             # Version 2 repairs search rows left behind by text-only edits of deleted messages.
             if not has_search_index or version < 2:
                 self._rebuild_search()
-            if version < 2:
-                self.conn.execute("PRAGMA user_version = 2")
+            if version < 3:
+                self.conn.execute("PRAGMA user_version = 3")
 
     def close(self) -> None:
         self.conn.close()
@@ -340,7 +352,12 @@ class Store:
         with self.transaction():
             existing = self.conn.execute("SELECT hue, created_at FROM agents WHERE agent_id = ?", (agent.agent_id,)).fetchone()
             hue = existing["hue"] if existing else self.conn.execute("SELECT count(*) FROM agents").fetchone()[0] % 8
-            avatar = agent.avatar or {"style": DEFAULT_AVATAR_STYLE, "seed": agent.agent_id}
+            avatar = agent.avatar
+            if not existing and avatar == {"style": DEFAULT_AVATAR_STYLE, "seed": agent.agent_id}:
+                # Nobody chose this one, so give it a shape its teammates don't have.
+                taken = [row["seed"] for row in self.conn.execute(
+                    "SELECT json_extract(avatar, '$.seed') AS seed FROM agents WHERE retired_at IS NULL")]
+                avatar = {**avatar, "seed": distinct_avatar_seed(agent.agent_id, taken)}
             self.conn.execute(
                 """INSERT INTO agents (
                        agent_id, handle, name, description, harness, model, reasoning_effort,

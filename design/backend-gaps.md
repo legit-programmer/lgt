@@ -136,7 +136,7 @@ The gateway accepts only same-origin loopback requests. A Tauri or Electron orig
 
 | Field / route | Purpose |
 | --- | --- |
-| `avatar: {style, seed}` | The chosen DiceBear avatar. The seed defaults to `agent_id`, so renaming an agent keeps its face. |
+| `avatar: {style, seed}` | The chosen avatar: style `ember` and the seed it is drawn from. The seed defaults to `agent_id`, or a variant of it whose shape no teammate has, so renaming an agent keeps its face. |
 | `hue` | Assigned by the server in creation order from the eight agent hues and fixed for life. The client never computes it. |
 | `extra_args: list[str]` | "Extra CLI flags", validated per harness and passed to every run. |
 | Server-generated `agent_id` | `POST /agents` should not require the client to choose an ID. |

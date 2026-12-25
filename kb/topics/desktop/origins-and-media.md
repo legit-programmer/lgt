@@ -3,7 +3,7 @@ id: 20261008-origins-and-media
 title: Origins, CSP and media loading
 tags: [desktop, security, attachments]
 created: 2026-10-08
-updated: 2026-10-12
+updated: 2026-12-25
 related: [20261012-mobile-client, 20261008-gateway-http, 20261008-attachments, 20261008-running-locally, 20261008-desktop-architecture]
 summary: Which origins the backend must allow for each way of running the app, the Tauri CSP, and why attachment thumbnails and downloads are fetched with CORS into blob URLs.
 ---
@@ -28,7 +28,7 @@ Without the matching entry, requests get `403 local_only` (local mode) or `403 f
 | --- | --- |
 | `default-src` | `'self'` |
 | `connect-src` | `ipc:` plus HTTP(S) and WS(S), allowing the configured paired backend |
-| `img-src` | `'self'`, `data:` (DiceBear avatars), `blob:` (attachments), loopback |
+| `img-src` | `'self'`, `data:`, `blob:` (attachments), loopback |
 | `style-src` | `'self' 'unsafe-inline'` |
 | `font-src` | `'self' data:` (bundled fonts) |
 
