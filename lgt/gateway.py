@@ -20,12 +20,13 @@ from urllib.parse import urlsplit
 import anyio
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from lgt import artefacts
 from lgt.attachments import VIEWABLE_IMAGE_TYPES, AttachmentTooLarge
 from lgt.check_ups import MAX_MINUTES, MIN_MINUTES
+from lgt.connections import MAX_REQUEST_BYTES, MCP_PATH, ComposioError
 from lgt.device_auth import DeviceAuth
 from lgt.models import Agent, Attachment, Event, WorkspaceError, new_id, utc_now
 from lgt.services import COMMANDS, template_catalog
@@ -128,6 +129,14 @@ class CheckpointSummarizerChoice(_StrictModel):
 
 class WorkspaceSettingsPatch(_StrictModel):
     checkpoint_summarizer: CheckpointSummarizerChoice
+
+
+class ConnectionKey(_StrictModel):
+    key: str = Field(min_length=1, max_length=512, repr=False)
+
+
+class ConnectionPatch(_StrictModel):
+    access: Literal["read", "full"]
 
 
 class FinishedWorkPatch(_StrictModel):
@@ -550,6 +559,14 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     async def require_origin_and_credentials(request: Request, call_next):
         if request.method == "GET" and request.url.path.startswith("/artefact-preview/"):
             return await call_next(request)  # Exact capability validated by the route below.
+        if request.url.path == MCP_PATH:
+            # Agents' CLIs call this with a token for one run. No browser page may, whatever its origin.
+            token = request.headers.get("authorization", "").removeprefix("Bearer ")
+            if ("origin" in request.headers or not _scope_has_approved_origin(request.scope)
+                    or not orch.connections.accepts(token)):
+                # Not a 401: that would make a CLI look for a way to sign in.
+                return _http_error(403, "forbidden", "This address only serves running agents.")
+            return await call_next(request)
         allowed = getattr(orch.settings, "allowed_origins", ())
         if not _scope_has_approved_origin(request.scope, allowed, remote=remote):
             return _http_error(403, "forbidden_origin" if remote else "local_only", "This workspace accepts approved origins only.")
@@ -571,11 +588,11 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
             admin, device_id = authenticate(request.scope, token) if daemon is not None else (False, None)
             request.state.local_admin = admin
             request.state.device_id = device_id
-            administration = request.url.path == "/shutdown" or request.url.path == "/devices" or request.url.path.startswith("/devices/")
+            administration = request.url.path == "/shutdown" or request.url.path == "/devices" or request.url.path.startswith("/devices/") or request.url.path == "/connections/key"
             if daemon is not None and not admin and device_id is None:
                 response = _http_error(401, "unauthorized", "A valid workspace token is required.")
             elif administration and daemon is not None and not admin:
-                response = _http_error(403, "local_only", "Device administration and shutdown require the local daemon token over loopback.")
+                response = _http_error(403, "local_only", "Do this on the computer that runs the workspace.")
             else:
                 response = await call_next(request)
         if origin is not None:
@@ -745,6 +762,43 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     @app.post("/everything/messages/{seq}/proposals/{proposal_id}/decline", status_code=201)
     async def decline_proposal(seq: int, proposal_id: str):
         return _plain(await orch.everything.decline(seq, proposal_id))
+
+    @app.get("/connections")
+    async def get_connections(refresh: bool = False):
+        return await orch.connections.refresh() if refresh else orch.connections.state()
+
+    @app.put("/connections/key")
+    async def set_connection_key(body: ConnectionKey):
+        return await orch.connections.set_key(body.key)
+
+    @app.delete("/connections/key")
+    async def remove_connection_key():
+        return await orch.connections.remove_key()
+
+    @app.api_route(MCP_PATH, methods=["GET", "POST", "DELETE"], include_in_schema=False)
+    async def agent_connections(request: Request):
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_REQUEST_BYTES:
+                return _http_error(413, "too_large", "This request is too large.")
+        try:
+            status, headers, stream = await orch.connections.forward(request.method, request.headers, bytes(body))
+        except ComposioError as error:
+            return _http_error(502, "composio_unavailable", str(error))
+        return StreamingResponse(stream, status_code=status, headers=headers)
+
+    @app.post("/connections/{service_id}/connect", status_code=201)
+    async def connect_service(service_id: str):
+        return await orch.connections.connect(service_id)
+
+    @app.patch("/connections/{service_id}")
+    async def patch_service(service_id: str, body: ConnectionPatch):
+        return await orch.connections.set_access(service_id, body.access)
+
+    @app.delete("/connections/{service_id}")
+    async def disconnect_service(service_id: str):
+        return await orch.connections.disconnect(service_id)
 
     @app.get("/finished-work")
     async def get_finished_work():

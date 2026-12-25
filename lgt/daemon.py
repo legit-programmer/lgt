@@ -106,6 +106,7 @@ class DaemonServer(uvicorn.Server):
         await super().startup(sockets=sockets)
         if self.started and not self.should_exit:
             port = self.servers[0].sockets[0].getsockname()[1]
+            self.config.app.state.orchestrator.listening(port)
             self.daemon.publish(port)
 
     async def shutdown(self, sockets: list[Any] | None = None) -> None:

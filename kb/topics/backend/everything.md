@@ -4,7 +4,7 @@ title: Everything
 tags: [backend, desktop, routing, runs, context, ui]
 created: 2026-12-24
 updated: 2026-12-25
-related: [20261025-focus-mode, 20261008-routing, 20261008-dispatch-and-queue, 20261008-context-and-sessions, 20261008-live-state, 20261008-event-store, 20261008-harness-adapters, 20261008-screens, 20261008-timeline-model, 20261008-run-lifecycle, 20261012-mobile-client, 20261008-full-permission-agents, 20261208-message-steering]
+related: [20261025-focus-mode, 20261008-routing, 20261008-dispatch-and-queue, 20261008-context-and-sessions, 20261008-live-state, 20261008-event-store, 20261008-harness-adapters, 20261008-screens, 20261008-timeline-model, 20261008-run-lifecycle, 20261012-mobile-client, 20261008-full-permission-agents, 20261208-message-steering, 20261225-connections]
 summary: The one conversation that works across channels - setup, connected channels and summaries, the action block, reading threads, check-ups, delegated tasks, the @chief alias, proposals and questions, loop limits, and the messaging-style UI.
 ---
 

@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, AsyncIterator
 
 from . import tool_images
-from .models import Attachment, NormalizedEvent, Turn
+from .models import Attachment, ConnectionAccess, NormalizedEvent, Turn
 from .processes import OversizedLine, ProcessTree, read_lines, spawn_command
 
 
@@ -134,6 +135,19 @@ def structured_error(message: str, *, exit_code: int | None = None, cancelled: b
             "signal": -exit_code if exit_code is not None and exit_code < 0 else None}
 
 
+#: The MCP server name agents see, and the variable that holds a run's token.
+CONNECTIONS_SERVER = "connections"
+CONNECTIONS_TOKEN = "LGT_CONNECTIONS_TOKEN"
+
+
+def connection_env(access: ConnectionAccess) -> dict[str, str]:
+    """The run's environment: its token, and no web proxy between the CLI and this computer."""
+    env = {**os.environ, CONNECTIONS_TOKEN: access.token}
+    for name in ("NO_PROXY", "no_proxy"):
+        env[name] = ",".join(filter(None, (os.environ.get(name) or os.environ.get("NO_PROXY"), "127.0.0.1")))
+    return env
+
+
 class StreamingRunner:
     """One subprocess per turn; subclasses translate their native stream."""
 
@@ -142,6 +156,8 @@ class StreamingRunner:
     #: steering input. Input written before then is always processed: within
     #: the turn, or as a follow-up turn of the same process.
     keeps_stdin_open = False
+    #: This run's MCP settings, while the person's connected services are open to it.
+    _connections_file: Path | None = None
 
     def __init__(self, command: tuple[str, ...], *, tool_output_cap: int, line_limit: int,
                  cancel_grace_seconds: float, log_dir: str | Path) -> None:
@@ -161,6 +177,24 @@ class StreamingRunner:
 
     def stdin(self, turn: Turn) -> bytes | None:
         return None
+
+    def connection_settings(self, url: str) -> dict[str, Any] | None:
+        """The CLI's own settings for an MCP server at ``url``; None when it can't take one.
+
+        They go into a file for this run and name the token's variable, never the token.
+        """
+        return None
+
+    def env(self, turn: Turn) -> dict[str, str] | None:
+        return connection_env(turn.connections) if self._connections_file is not None else None
+
+    def _write_connections(self, turn: Turn) -> None:
+        self._connections_file = None
+        settings = self.connection_settings(turn.connections.url) if turn.connections is not None else None
+        if settings is not None:
+            path = (self.log_dir / f"{turn.run.run_id}.mcp.json").resolve()
+            path.write_text(json.dumps(settings), encoding="utf-8")
+            self._connections_file = path
 
     def translate(self, event: dict[str, Any]) -> list[NormalizedEvent]:
         raise NotImplementedError
@@ -194,8 +228,9 @@ class StreamingRunner:
         log_task: asyncio.Task[None] | None = None
         try:
             input_bytes = await asyncio.to_thread(self.stdin, turn)
+            self._write_connections(turn)
             argv = self.argv(turn)
-            self._tree = await spawn_command(list(argv), turn.channel.cwd,
+            self._tree = await spawn_command(list(argv), turn.channel.cwd, self.env(turn),
                                              line_limit=self.line_limit)
             proc = self._tree.process
             yield NormalizedEvent("process_started", {"pgid": proc.pid})
@@ -268,6 +303,8 @@ class StreamingRunner:
                 await self._tree.close()
             if log_task is not None:
                 await log_task
+            if self._connections_file is not None:
+                self._connections_file.unlink(missing_ok=True)
             self._tree = None
             self._finished.set()
         terminal["cancelled"] = self._cancelled or terminal["cancelled"]
@@ -322,11 +359,17 @@ class ClaudeRunner(StreamingRunner):
                      "--allowedTools", *turn.agent.allowed_tools, "--permission-mode", "dontAsk")
         else:
             args += ("--permission-mode", "bypassPermissions")
+            if self._connections_file is not None:
+                args += ("--mcp-config", str(self._connections_file))
         if turn.run.session_mode == "resume" and turn.session and turn.session.harness_session_id:
             args += ("--resume", turn.session.harness_session_id)
         return (*args, *getattr(turn.agent, "extra_args", []))
 
     keeps_stdin_open = True
+
+    def connection_settings(self, url: str) -> dict[str, Any]:
+        return {"mcpServers": {CONNECTIONS_SERVER: {
+            "type": "http", "url": url, "headers": {"Authorization": f"Bearer ${{{CONNECTIONS_TOKEN}}}"}}}}
 
     def stdin(self, turn: Turn) -> bytes:
         return self._user_line(turn.prompt, turn.attachments)

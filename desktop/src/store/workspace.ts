@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { api, ApiError } from "../api/client";
 import type {
   Agent, AgentStatus, ChannelSummary, ContextStats, HarnessLimits, Profile, QueueItem,
-  RunStatus, RunStatusPayload, ServerFrame, UsageRow, SavedMessage, WorkspaceEvent, WorkspaceSettings, FinishedWork, EverythingState,
+  RunStatus, RunStatusPayload, ServerFrame, UsageRow, SavedMessage, WorkspaceEvent, WorkspaceSettings, FinishedWork, EverythingState, ConnectionsState,
 } from "../api/types";
 
 export type Connection = "connecting" | "open" | "reconnecting" | "unreachable";
@@ -48,6 +48,8 @@ interface WorkspaceState {
   finishedWork: FinishedWork | null;
   /** Everything's settings, connected channels and open tasks; null until the server sends them. */
   everything: EverythingState | null;
+  /** Services connected through Composio; null until the server sends them. */
+  connections: ConnectionsState | null;
   /** Null until the socket supplies current, authorized bookmarks. */
   savedMessages: SavedMessage[] | null;
   agents: Record<string, Agent>;
@@ -121,6 +123,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   workspaceSettings: null,
   finishedWork: null,
   everything: null,
+  connections: null,
   savedMessages: null,
   agents: {},
   statuses: {},
@@ -276,6 +279,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       case "everything": {
         const { type: _type, ...everything } = frame;
         set({ everything });
+        return;
+      }
+      case "connections": {
+        const { type: _type, ...connections } = frame;
+        set({ connections });
         return;
       }
       case "saved_messages":

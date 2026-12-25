@@ -164,6 +164,10 @@ Absent requirements remain unknown; an empty array explicitly declares none. Cla
 | POST | `/bootstrap` | Atomically create `agent_templates` and #general in the supplied existing `cwd`, with explicit `primary_agent_template` from those templates. |
 | GET, PATCH | `/me` | Persistent local display name. PATCH accepts `{"display_name": "..."}`. |
 | GET, PATCH | `/workspace/settings` | Workspace preferences: the checkpoint summarizer and the configured checkpoint limits. PATCH accepts `{"checkpoint_summarizer": {"harness": "claude" \| "codex", "model": "..." \| null}}`; see [Configuration](#configuration). |
+| GET | `/connections?refresh=` | [Connected apps](#connected-apps). `refresh=true` asks Composio first. |
+| PUT, DELETE | `/connections/key` | Local administration: check and save the person's Composio project key (`{"key": "..."}`), or remove it. |
+| POST | `/connections/{service_id}/connect` | Start a sign-in. Returns `{url, connections}`; the person finishes at `url`. |
+| PATCH, DELETE | `/connections/{service_id}` | Set `{"access": "read" \| "full"}`, or disconnect the app. |
 | GET, PATCH | `/finished-work` | Workspace review inbox. PATCH accepts `{"enabled": true}` or `{"enabled": false}`; returns the full inbox state. |
 | POST | `/finished-work/{run_id}/review` | Mark an eligible terminal run reviewed (idempotent); returns the updated inbox state. |
 | POST | `/runs/{run_id}/cancel` | Cancel a run. |
@@ -307,7 +311,7 @@ Client commands use a `type` field:
 
 A `queue` frame carries a channel's full list of pending deliveries whenever it changes. An empty list means nothing is pending. After cursor replay (or a replay-overflow `resync`), the socket sends one authoritative `queue` frame for every subscribed channel, including channels with an empty queue. On a fresh connection these follow the cursor acknowledgement. New deliveries always target a specific agent.
 
-After replay, the server sends current `channel_summary`, `agent_status`, `context`, `usage`, available `harness_limits`, `me`, `workspace_settings`, `finished_work`, `saved_messages`, and [`everything`](#everything) frames. These snapshots are captured before replay is sent. Live changes use the same frame types. `channel_summary`, `agent_status`, and `context` flatten their HTTP object into the frame beside `type`. A `usage` frame carries a run's token counters or grouped `totals`; a limits update includes `harness` and `limits`. An `agent` frame announces creation, configuration changes, or retirement. Global agent, usage-limit, profile, and workspace-settings updates reach every connected window. A `{"type":"saved_messages","items":[...]}` frame after replay and after bookmark, edit/deletion, or metadata changes replaces the owner’s complete Saved list; it is resolved at socket send time, including an empty list. `workspace_settings` flattens the `GET /workspace/settings` object beside `type` and is published after each successful PATCH.
+After replay, the server sends current `channel_summary`, `agent_status`, `context`, `usage`, available `harness_limits`, `me`, `workspace_settings`, `finished_work`, `saved_messages`, [`everything`](#everything) and [`connections`](#connected-apps) frames. These snapshots are captured before replay is sent. Live changes use the same frame types. `channel_summary`, `agent_status`, and `context` flatten their HTTP object into the frame beside `type`. A `usage` frame carries a run's token counters or grouped `totals`; a limits update includes `harness` and `limits`. An `agent` frame announces creation, configuration changes, or retirement. Global agent, usage-limit, profile, and workspace-settings updates reach every connected window. A `{"type":"saved_messages","items":[...]}` frame after replay and after bookmark, edit/deletion, or metadata changes replaces the owner’s complete Saved list; it is resolved at socket send time, including an empty list. `workspace_settings` flattens the `GET /workspace/settings` object beside `type` and is published after each successful PATCH.
 
 A deletion uses `deleted: true` in `edit_message`. Commands produce durable event frames. Errors produce an error frame. Text deltas are live only. A subscriber whose live buffer overflows receives `resync` and closes with code `1013`.
 
@@ -499,6 +503,19 @@ Work from Everything never waits behind other work in its channel. If the agent 
 ### Alias
 
 The person can write `@<alias>` in any channel or DM. That message reaches Everything, which replies in its own channel. Its `routing_decision` has `method` and `reason_code` set to `everything` and an empty `agents` list, unless another agent is mentioned too. Agents reach Everything only from connected channels or while working on a task it gave them.
+
+## Connected apps
+
+`GET /connections`, the other `/connections` routes and the `connections` WebSocket frame share one shape:
+
+```json
+{"configured": true, "key_storage": "keychain", "error": null,
+ "services": [{"id": "gmail", "name": "Gmail", "description": "Mail in your Google account", "status": "connected", "access": "read"}]}
+```
+
+`key_storage` is `keychain`, `file`, or null without a key. `status` is `disconnected`, `waiting`, `connected` or `expired`. Services are `gmail`, `googledrive`, `outlook` and `one_drive`. The key is never returned. A refused key or a Composio failure is a `400` whose message can be shown as it is.
+
+`/connections/mcp` is for running agents only. It takes a per-run bearer token over loopback, refuses requests with an `Origin`, and answers `403` otherwise, `502 composio_unavailable` when Composio can't be reached, and `413` above 10 MiB. See `kb/topics/backend/connections.md`.
 
 ## Channel artefacts
 

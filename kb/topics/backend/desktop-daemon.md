@@ -4,7 +4,7 @@ title: Desktop daemon lifecycle
 tags: [backend, desktop, process, security, config]
 created: 2026-10-10
 updated: 2026-12-25
-related: [20261008-runtime-and-config, 20261008-desktop-architecture, 20261008-gateway-http, 20261008-websocket-protocol, 20261008-running-locally, 20261012-device-pairing, 20261225-tray-and-notifications]
+related: [20261008-runtime-and-config, 20261008-desktop-architecture, 20261008-gateway-http, 20261008-websocket-protocol, 20261008-running-locally, 20261012-device-pairing, 20261225-tray-and-notifications, 20261225-connections]
 summary: How the desktop discovers, starts, authenticates to, and shuts down its persistent local backend.
 ---
 

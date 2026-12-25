@@ -231,6 +231,15 @@ class Turn:
     skills: tuple[Skill, ...] = ()
     # The Everything agent talks and delegates; adapters withhold its tools.
     chat_only: bool = False
+    # Set when the person connected services this run may use; see lgt/connections.py.
+    connections: ConnectionAccess | None = None
+
+
+@dataclass(frozen=True)
+class ConnectionAccess:
+    """A run's way to the person's connected services: an MCP address and a token that ends with the run."""
+    url: str
+    token: str = field(repr=False)
 
 
 @dataclass(frozen=True)

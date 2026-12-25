@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { AppWindow, Bookmark, Inbox, Link, MonitorSmartphone, Palette, UserRound, Waypoints } from "lucide-react";
+import { AppWindow, Bookmark, Inbox, Link, MonitorSmartphone, Palette, Plug, UserRound, Waypoints } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { cliState, harnessTitle, modelTitle } from "../../lib/agents";
 import { api, ApiError, backendUrl, isRemoteConnection, isTauri } from "../../api/client";
@@ -10,6 +10,7 @@ import { isMobile } from "../../lib/platform";
 import { windowGlassAvailable } from "../../lib/windowGlass";
 import { SETTINGS_SECTIONS, useUi, type CloseAction, type SettingsSection } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
+import { AppsSettings } from "./AppsSettings";
 import { ConnectionDialog } from "./ConnectionDialog";
 import { DevicesSettings } from "./DevicesSettings";
 import { EverythingSettings } from "./EverythingSettings";
@@ -20,6 +21,7 @@ const SECTION_LABEL: Record<SettingsSection, string> = {
   appearance: "Appearance",
   window: "Window",
   everything: "Everything",
+  apps: "Connected apps",
   checkpoints: "Checkpoints",
   "finished-work": "Finished work",
   devices: "Devices",
@@ -31,6 +33,7 @@ const SECTION_ICON: Record<SettingsSection, ReactNode> = {
   appearance: <Palette />,
   window: <AppWindow />,
   everything: <Waypoints />,
+  apps: <Plug />,
   checkpoints: <Bookmark />,
   "finished-work": <Inbox />,
   devices: <MonitorSmartphone />,
@@ -77,6 +80,7 @@ export function SettingsScreen() {
             {section === "appearance" ? <AppearanceSettings /> : null}
             {section === "window" ? <WindowSettings /> : null}
             {section === "everything" ? <EverythingSettings /> : null}
+            {section === "apps" ? <AppsSettings localAdmin={localAdmin} /> : null}
             {section === "checkpoints" ? <CheckpointSettings /> : null}
             {section === "finished-work" ? <FinishedWorkSettings /> : null}
             {section === "devices" ? <DevicesSettings /> : null}

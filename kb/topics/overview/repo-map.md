@@ -39,6 +39,7 @@ summary: Every top-level folder and backend module with its responsibility, so y
 | `schema.sql`, `store.py` | SQLite schema, migrations, triggers, FTS search, summaries, usage | [event store](../backend/event-store.md) |
 | `orchestrator.py` | Mailboxes, queue pump, routing, dispatch, run execution, state frames, checkpoints | [dispatch](../backend/dispatch-and-queue.md), [run lifecycle](../backend/run-lifecycle.md) |
 | `context.py` | Prompt rendering, session resume or cold plan | [context](../backend/context-and-sessions.md) |
+| `connections.py`, `keychain.py` | Apps connected through Composio, the loopback MCP proxy, and where its key is kept | [connections](../backend/connections.md) |
 | `everything.py` | Everything: actions, delegated tasks, summaries, alias, proposals | [everything](../backend/everything.md) |
 | `threads.py` | Plain-text views of a channel or one of its threads, for Everything to read | [everything](../backend/everything.md) |
 | `check_ups.py` | When Everything looks at its work unasked: the timer, what is worth a look, and scheduled looks | [everything](../backend/everything.md) |

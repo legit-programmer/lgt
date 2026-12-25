@@ -19,7 +19,9 @@ from openai_codex import (
 from .attachments import VIEWABLE_IMAGE_TYPES
 from .cli_discovery import resolve_codex_binary
 from .models import Attachment, NormalizedEvent, Turn
-from .streaming_adapter import tool_call, tool_result, usage, structured_error
+from .streaming_adapter import (
+    CONNECTIONS_SERVER, CONNECTIONS_TOKEN, connection_env, tool_call, tool_result, usage, structured_error,
+)
 
 log = logging.getLogger(__name__)
 
@@ -265,6 +267,7 @@ class CodexAppServerRunner:
             cwd=turn.channel.cwd,
             launch_args_override=self._launch_args(turn.run.run_id),
             codex_bin=self.codex_bin,
+            env=connection_env(turn.connections) if turn.connections is not None else None,
         )
         client = self.client_factory(config)
         self._client = client
@@ -308,6 +311,11 @@ class CodexAppServerRunner:
                     "model": turn.agent.model,
                     "developer_instructions": instructions,
                 }
+                if turn.connections is not None:
+                    # A dotted key adds one server and leaves the person's own in place.
+                    common["config"] = {f"mcp_servers.{CONNECTIONS_SERVER}": {
+                        "url": turn.connections.url, "bearer_token_env_var": CONNECTIONS_TOKEN,
+                        "default_tools_approval_mode": "approve"}}
                 if turn.run.session_mode == "resume":
                     if turn.session is None or not turn.session.harness_session_id:
                         raise ValueError("resume run has no Codex thread ID")

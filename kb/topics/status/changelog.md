@@ -16,6 +16,8 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-12-25
 
+- Add **Settings → Connected apps**: connect Gmail, Google Drive, Outlook or OneDrive once with your own Composio key, and every Claude Code and Codex agent can use it. Apps start read only, and the key stays in the daemon. Tried against a stand-in for Composio only. See [Connected apps](../backend/connections.md).
+- Let the desktop and phone apps open web links. The opener permission had no addresses in its scope, so a click on a link did nothing.
 - Keep Lgt in the system tray when its window closes. The icon gets an amber dot while an agent needs you, its menu lists those questions, and a notification shows a new one while the window isn't in front; clicking it opens the conversation. Settings → Window turns notifications off. Starting Lgt again shows the open window. See [Tray icon and notifications](../desktop/tray-and-notifications.md).
 - Give agent statuses the `question` behind "needs you", also while the agent is busy again. Everything's question cards and proposals now count, and questions on tasks Everything handed out don't, because Everything passes them on. See [Live state frames](../backend/live-state.md).
 - Mark replies as read only while the desktop window has the focus, so a question in an open window behind others isn't marked read unseen.

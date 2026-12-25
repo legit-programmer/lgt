@@ -18,6 +18,7 @@ from typing import Any, Protocol, TypeVar
 from .attachments import AttachmentTooLarge, normalize_media_type, remove_files, safe_filename, write_stream
 from .broadcast import EventBus
 from .config import Settings
+from .connections import Connections
 from . import artefacts, tool_images
 from .context import ContextMeter, cold_plan, render_delta, render_steer, render_turn, rendered_size, resolve_session
 from .everything import EVERYTHING, Everything
@@ -82,6 +83,7 @@ class Orchestrator:
         artifact_exists: Callable[[str, str, str], bool], *, human_id: str,
         summarizer: Summarizer | None = None,
         harness_registry: Any = None,
+        connections: Connections | None = None,
     ) -> None:
         self.store = store
         self.settings = settings
@@ -122,6 +124,7 @@ class Orchestrator:
         self._semaphore = asyncio.Semaphore(settings.concurrent_runs)
         self._closing = False
         self._started = False
+        self.connections = connections or Connections(store, self.bus, data_dir=settings.data_dir)
         self.everything = Everything(self)
 
     def _mailbox(self, channel_id: str) -> ChannelMailbox:
@@ -136,6 +139,7 @@ class Orchestrator:
         if self._started:
             return
         self._started = True
+        self.connections.start()
         for agent in self.store.list_agents():
             if agent.dm_channel_id is None:
                 self._ensure_dm(agent)
@@ -187,6 +191,7 @@ class Orchestrator:
         for run in self.store.list_runs(active_only=True):
             await self.cancel_run(run.run_id)
         await asyncio.gather(*list(self._run_tasks.values()), return_exceptions=True)
+        await self.connections.close()
         for mailbox in self._mailboxes.values():
             await mailbox.close()
 
@@ -608,6 +613,7 @@ class Orchestrator:
         frames.append({"type": "workspace_settings", **self.workspace_settings()})
         frames.append({"type": "finished_work", **self.finished_work()})
         frames.append({"type": "everything", **self.everything.state()})
+        frames.append({"type": "connections", **self.connections.state()})
         return frames
 
     def _publish_saved_messages(self) -> None:
@@ -1466,6 +1472,8 @@ class Orchestrator:
                     Path(turn.channel.cwd).mkdir(parents=True, exist_ok=True)
                 if not turn.chat_only:
                     turn = replace(turn, prompt=turn.prompt + artefacts.instructions(turn.channel))
+                    if access := await self.connections.grant(turn):
+                        turn = replace(turn, connections=access, prompt=turn.prompt + self.connections.instructions())
                 self._turns[run_id] = turn
                 invocation = self.store.get_event(turn.channel.channel_id, turn.run.trigger_seq).payload.get("skill")
                 if invocation:
@@ -1514,6 +1522,7 @@ class Orchestrator:
                 await self._safe_cancel(runner, "runner failed")
             await self._call(turn.channel.channel_id, lambda: self._finish(turn, "failed", str(error), None))
         finally:
+            self.connections.revoke(run_id)
             self._runners.pop(run_id, None)
             self._run_tasks.pop(run_id, None)
             self._turns.pop(run_id, None)

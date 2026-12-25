@@ -4,7 +4,7 @@ title: Screens and features
 tags: [desktop, ui]
 created: 2026-10-08
 updated: 2026-12-25
-related: [20261008-timeline-model, 20261008-live-state, 20261008-design-system, 20261008-open-gaps, 20261013-skill-invocation, 20261021-artefacts, 20261025-focus-mode, 20261208-message-steering, 20261224-everything, 20261225-tray-and-notifications]
+related: [20261008-timeline-model, 20261008-live-state, 20261008-design-system, 20261008-open-gaps, 20261013-skill-invocation, 20261021-artefacts, 20261025-focus-mode, 20261208-message-steering, 20261224-everything, 20261225-tray-and-notifications, 20261225-connections]
 summary: Which desktop/src/features file implements each screen of Lgt Screens.pdf and the Settings page, which backend routes each uses, and which design elements are deliberately omitted.
 ---
 
@@ -34,7 +34,7 @@ The composer lists skills across Codex and Claude installations through `/` and 
 | Saved | `features/saved/SavedScreen.tsx`, `SaveMessageButton.tsx` in channel/thread message actions | `GET /saved-messages`, saved-message PUT/DELETE and complete `saved_messages` frames; jump to channel/seq (thread when folded, archived read-only) |
 | Ctrl/⌘ K palette | `features/palette/CommandPalette.tsx` | `/search`, `/unarchive` |
 | Finished work (opt-in, sidebar link, `#/finished-work`) | `features/finished-work/FinishedWorkScreen.tsx` | `GET/PATCH /finished-work`, `POST /finished-work/{run_id}/review`, authoritative snapshots; opens existing timeline at the result anchor |
-| Settings (sidebar gear, `#/settings/<section>`) | `features/settings/SettingsScreen.tsx`, `EverythingSettings.tsx`, `DevicesSettings.tsx`, `ConnectionDialog.tsx` | `PATCH /me`, `GET`/`PATCH /workspace/settings`, `/harnesses`, `/connection`, `/devices`, `/everything` |
+| Settings (sidebar gear, `#/settings/<section>`) | `features/settings/SettingsScreen.tsx`, `EverythingSettings.tsx`, `AppsSettings.tsx`, `DevicesSettings.tsx`, `ConnectionDialog.tsx` | `PATCH /me`, `GET`/`PATCH /workspace/settings`, `/harnesses`, `/connection`, `/devices`, `/everything`, `/connections` |
 
 **Shortcuts** (one `keydown` handler in `App.tsx`): Ctrl/⌘ K opens the palette; Ctrl/⌘ B shows or hides the left sidebar; Ctrl/⌘ Alt B shows or hides the right panel; Alt ← / → go back and forward. The B shortcuts match the physical key (`event.code`), because Alt changes `event.key` on some layouts. The sidebar and panel buttons name their shortcut in a tooltip and in `aria-keyshortcuts`.
 
@@ -45,6 +45,7 @@ The sidebar gear opens a page with a section list and one section at a time:
 - **Appearance:** theme and, on the Windows shell, the frosted window. These are this window's local preferences (`store/ui.ts`), the same ones the sidebar and channel menu toggle.
 - **Window:** desktop app only. Whether to notify when an agent needs you, and what closing the window does. Both are this window's local preferences. See [tray icon and notifications](tray-and-notifications.md).
 - **Everything:** agent, alias, backend, model, reasoning, check-ups and connected channels for [Everything](../backend/everything.md), or a button to set it up (`EverythingSettings.tsx`, `PATCH /everything`). A backend that isn't installed isn't offered. Picking one starts on its default model; **Same as the agent** goes back.
+- **Connected apps:** the person's Composio key, and Gmail, Google Drive, Outlook and OneDrive with what agents may do in each (`AppsSettings.tsx`, `/connections`); see [Connected apps](../backend/connections.md). The key field shows only on the workspace computer. The sign-in page opens in the person's browser through `lib/external.ts`, and a link to it stays in the row. On a phone the access choice sits on its own line under the app.
 - **Checkpoints:** the summary model. CLI cards for Claude Code and Codex, then the selected CLI's catalog models plus `default · <configured model>`. Each click sends `PATCH /workspace/settings` and shows the server's answer; a rejected choice keeps the saved one and shows the error. Below it, the configured limits and default mode, read-only. The channel's bookmark popover links here.
 - **Finished work:** workspace-wide inbox toggle, off by default. Reviewed runs stay reviewed after restart or toggling. The sidebar lists the awaiting-review count when enabled; clicking a row’s result opens its conversation without marking the run reviewed. The per-channel Runs panel is separate and unchanged.
 - **Devices:** only for the local administrator (`/connection`), the former devices dialog.

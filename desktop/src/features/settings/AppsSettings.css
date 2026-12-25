@@ -1,0 +1,86 @@
+/* Settings → Connected apps. */
+.apps-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-200) var(--space-300);
+  padding: var(--space-400) 0;
+  border-bottom: 1px solid var(--stroke-2);
+}
+
+.app-row:first-child {
+  padding-top: 0;
+}
+
+.app-row > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  color: var(--text-2);
+}
+
+.app-text {
+  display: grid;
+  flex: 1 1 0;
+  justify-items: start;
+  gap: var(--space-100);
+  min-width: 0;
+}
+
+.app-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-200);
+  font: var(--type-ui);
+}
+
+.app-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-100);
+  color: var(--text-1);
+  font: var(--type-ui);
+  text-decoration: underline;
+}
+
+.app-link svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* On its own line under the text, so it fits next to nothing on a phone. */
+.app-access {
+  margin: 0 100% 0 calc(20px + var(--space-300));
+}
+
+.apps-steps {
+  display: grid;
+  gap: var(--space-100);
+  margin: 0 0 var(--space-200);
+  padding-left: var(--space-500);
+  color: var(--text-2);
+  font: var(--type-body);
+}
+
+.apps-steps a {
+  color: var(--text-1);
+}
+
+@media (max-width: 760px) {
+  .app-link {
+    min-height: 44px;
+  }
+
+  .apps-key .settings-inline {
+    flex-wrap: wrap;
+  }
+}

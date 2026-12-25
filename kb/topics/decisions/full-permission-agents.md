@@ -3,8 +3,8 @@ id: 20261008-full-permission-agents
 title: "Decision: agents run with full permissions"
 tags: [decision, security, harness]
 created: 2026-10-08
-updated: 2026-12-24
-related: [20261008-harness-adapters, 20261008-gateway-http, 20261008-open-gaps, 20261010-desktop-daemon, 20261012-device-pairing, 20261013-skill-invocation, 20261224-everything]
+updated: 2026-12-25
+related: [20261008-harness-adapters, 20261008-gateway-http, 20261008-open-gaps, 20261010-desktop-daemon, 20261012-device-pairing, 20261013-skill-invocation, 20261224-everything, 20261225-connections]
 summary: Why every specialist run bypasses interactive approvals, what each harness is passed, how tool allowlists still restrict Claude, and the security consequences for the local API.
 ---
 
@@ -34,6 +34,8 @@ Runs are headless; no one is there to approve a prompt. The cwd is a home base, 
 
 - The API controls agents with full filesystem permissions. Manual development mode is guarded by loopback binding and the origin policy. Daemon mode requires credentials: an owner-private per-launch token for the local desktop, or a revocable device credential for paired clients. Processes running as the same OS user can read that file; the token is not a sandbox.
 - Remote listening is explicitly configurable and always authenticated. Device administration and shutdown require the launch token over actual loopback. Pairing grants full workspace access; clients share the same human identity. See [device pairing](../backend/device-pairing.md).
+
+- [Connected apps](../backend/connections.md) such as Gmail start read only, because these agents act on what strangers wrote without asking.
 
 ## Exception: Everything
 

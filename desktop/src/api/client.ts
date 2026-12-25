@@ -1,7 +1,7 @@
 import type {
   Artefact, ArtefactAttachment, ArtefactSource, Agent, AgentInput, AgentStatus, Attachment, ChannelSummary, Channel, Command, ContextStats,
   ConnectionInfo, Device, DevicePairing, Harness, HarnessModel, HarnessLimits, Member, Profile, QueueItem, Run, RunLog, SearchResults, Template,
-  UsageRow, SavedMessage, WorkspaceEvent, ReplyQuote, ReplyRequest, SendMessageRequest, SkillCatalog, SummarizerHarness, WorkspaceSettings, FinishedWork,
+  UsageRow, SavedMessage, WorkspaceEvent, ReplyQuote, ReplyRequest, SendMessageRequest, SkillCatalog, SummarizerHarness, WorkspaceSettings, FinishedWork, ConnectionsState,
   EverythingApproval, EverythingRuntime, EverythingState,
 } from "./types";
 import { sentence } from "../lib/format";
@@ -233,6 +233,12 @@ export const api = {
   workspaceSettings: () => get<WorkspaceSettings>("/workspace/settings"),
   setCheckpointSummarizer: (harness: SummarizerHarness, model: string | null) =>
     patch<WorkspaceSettings>("/workspace/settings", { checkpoint_summarizer: { harness, model } }),
+  connections: (refresh = false) => get<ConnectionsState>(`/connections${refresh ? "?refresh=true" : ""}`),
+  setConnectionKey: (key: string) => put<ConnectionsState>("/connections/key", { key }),
+  removeConnectionKey: () => del<ConnectionsState>("/connections/key"),
+  connectService: (id: string) => post<{ url: string; connections: ConnectionsState }>(`/connections/${enc(id)}/connect`),
+  setServiceAccess: (id: string, access: "read" | "full") => patch<ConnectionsState>(`/connections/${enc(id)}`, { access }),
+  disconnectService: (id: string) => del<ConnectionsState>(`/connections/${enc(id)}`),
 
   agents: () => get<Agent[]>("/agents"),
   agentModels: (agentId: string) => get<HarnessModel[]>(`/agents/${enc(agentId)}/models`),

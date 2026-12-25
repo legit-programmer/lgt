@@ -3,8 +3,8 @@ id: 20261008-harness-adapters
 title: Harness adapters
 tags: [backend, harness]
 created: 2026-10-08
-updated: 2026-12-24
-related: [20261008-run-lifecycle, 20261008-process-hosting, 20261008-full-permission-agents, 20261008-open-gaps, 20261013-skill-invocation, 20261025-focus-mode, 20261208-message-steering, 20261224-everything]
+updated: 2026-12-25
+related: [20261008-run-lifecycle, 20261008-process-hosting, 20261008-full-permission-agents, 20261008-open-gaps, 20261013-skill-invocation, 20261025-focus-mode, 20261208-message-steering, 20261224-everything, 20261225-connections]
 summary: The harness registry (discovery, catalogs, capability-based validation, runner factory) and the Codex, Claude, Gemini, and custom adapters that turn CLI output into normalized events.
 ---
 
@@ -98,6 +98,10 @@ With stream-json output the Claude CLI prints a `rate_limit_event` on each turn.
 - Tool `summary` strings use absolute paths.
 
 Both are tracked as D3 and D4 in [open gaps](../status/open-gaps.md).
+
+## Connected apps
+
+`Turn.connections` carries a run's address and token for the [apps the person connected](connections.md). `StreamingRunner.connection_settings` returns a CLI's MCP settings, which go into a per-run file; Codex takes them in its thread config. The token is only in the environment.
 
 ## Chat-only turns
 

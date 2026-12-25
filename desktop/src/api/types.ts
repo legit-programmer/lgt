@@ -304,6 +304,24 @@ export interface WorkspaceSettings {
   };
 }
 
+/** GET /connections and the connections frame: services the person connects once for every agent. */
+export interface ConnectionService {
+  id: string;
+  name: string;
+  description: string;
+  /** waiting: a sign-in page is open. expired: the service ended the connection. */
+  status: "disconnected" | "waiting" | "connected" | "expired";
+  access: "read" | "full";
+}
+
+export interface ConnectionsState {
+  configured: boolean;
+  /** Where the Composio key is kept; null without one. The key itself never leaves the backend. */
+  key_storage: "keychain" | "file" | null;
+  error: string | null;
+  services: ConnectionService[];
+}
+
 /** Server-owned review inbox, independent of unread counts and loaded timelines. */
 export interface FinishedWorkItem {
   run_id: string;
@@ -675,6 +693,7 @@ export type ServerFrame =
   | ({ type: "workspace_settings" } & WorkspaceSettings)
   | ({ type: "finished_work" } & FinishedWork)
   | ({ type: "everything" } & EverythingState)
+  | ({ type: "connections" } & ConnectionsState)
   | ({ type: "agent" } & Agent)
   | { type: "cursor"; last_id: number }
   | { type: "resync"; channels: string[]; last_id?: number }

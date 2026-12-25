@@ -1481,6 +1481,8 @@ class Everything:
                  "agents": [{"handle": agent.handle, "description": agent.description}
                             for agent in self.store.list_agents()],
                  "harnesses": self._harnesses(), "respond_to_seqs": assigned}
+        if services := self.orch.connections.describe():
+            state["services_your_agents_can_use"] = services
         history = self._history(channel, plan, end_seq, set(assigned))
         checks = self.check_ups.settings()["enabled"]
         instructions = INSTRUCTIONS.format(

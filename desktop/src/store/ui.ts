@@ -14,7 +14,7 @@ export type View =
   | { kind: "settings"; section?: SettingsSection };
 
 /** The sections of the Settings screen (features/settings/SettingsScreen.tsx). */
-export const SETTINGS_SECTIONS = ["profile", "appearance", "window", "everything", "checkpoints", "finished-work", "devices", "connection"] as const;
+export const SETTINGS_SECTIONS = ["profile", "appearance", "window", "everything", "apps", "checkpoints", "finished-work", "devices", "connection"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /**
