@@ -97,6 +97,16 @@ export function plainText(markdown: string): string {
     .trim();
 }
 
+/** A search hit's text from just before its first matching word, so a one-line row shows why it matched. */
+export function excerpt(text: string, query: string): string {
+  const lower = text.toLowerCase();
+  const found = query.toLowerCase().split(/[\s"]+/).filter(Boolean).map((word) => lower.indexOf(word)).filter((at) => at >= 0);
+  const first = found.length ? Math.min(...found) : 0;
+  if (first <= 32) return text;
+  const start = text.indexOf(" ", first - 24) + 1;
+  return `…${text.slice(start > 0 && start <= first ? start : first)}`;
+}
+
 /** Shorten a path for chips: C:\Users\me\code\lgt -> ~\code\lgt when under home. */
 export function shortPath(path: string): string {
   const normalized = path.replace(/\//g, "\\");

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -315,10 +316,11 @@ class Store:
                     "CREATE VIRTUAL TABLE search_fts USING fts5(kind, channel_id UNINDEXED, seq UNINDEXED, text)"
                 )
             # Version 2 repairs search rows left behind by text-only edits of deleted messages.
-            if not has_search_index or version < 2:
+            # Version 4 gives each search row its event's id, so one is found without reading them all.
+            if not has_search_index or version < 4:
                 self._rebuild_search()
-            if version < 3:
-                self.conn.execute("PRAGMA user_version = 3")
+            if version < 4:
+                self.conn.execute("PRAGMA user_version = 4")
 
     def close(self) -> None:
         self.conn.close()
@@ -623,28 +625,27 @@ class Store:
                    WHERE channel_id = ?""",
                 (seq + 1, rendered_chars, channel_id),
             )
-            self._index_event(channel_id, seq, kind, payload)
+            self._index_event(event_id, channel_id, seq, kind, payload)
             row = self.conn.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
             return _event(row)
 
-    def _index_event(self, channel_id: str, seq: int, kind: str, payload: dict[str, Any]) -> None:
+    def _index_event(self, event_id: int, channel_id: str, seq: int, kind: str, payload: dict[str, Any]) -> None:
         if kind == "message":
-            self.conn.execute("INSERT INTO search_fts(kind, channel_id, seq, text) VALUES (?, ?, ?, ?)",
-                              (kind, channel_id, seq, payload.get("text", "")))
+            self.conn.execute("INSERT INTO search_fts(rowid, kind, channel_id, seq, text) VALUES (?, ?, ?, ?, ?)",
+                              (event_id, kind, channel_id, seq, payload.get("text", "")))
         elif kind == "tool_call":
             summary = payload.get("summary") or payload.get("label") or ""
-            self.conn.execute("INSERT INTO search_fts(kind, channel_id, seq, text) VALUES (?, ?, ?, ?)",
-                              (kind, channel_id, seq, summary))
+            self.conn.execute("INSERT INTO search_fts(rowid, kind, channel_id, seq, text) VALUES (?, ?, ?, ?, ?)",
+                              (event_id, kind, channel_id, seq, summary))
         elif kind == "message_edit":
             target = payload.get("target_seq")
-            self.conn.execute("DELETE FROM search_fts WHERE kind = 'message' AND channel_id = ? AND seq = ?",
-                              (channel_id, target))
-            if not self._message_deleted(channel_id, target, through_seq=seq):
-                original = self.conn.execute(
-                    "SELECT payload FROM events WHERE channel_id = ? AND seq = ? AND kind = 'message'",
-                    (channel_id, target),
-                ).fetchone()
-                if original:
+            original = self.conn.execute(
+                "SELECT id, payload FROM events WHERE channel_id = ? AND seq = ? AND kind = 'message'",
+                (channel_id, target),
+            ).fetchone()
+            if original:
+                self.conn.execute("DELETE FROM search_fts WHERE rowid = ?", (original["id"],))
+                if not self._message_deleted(channel_id, target, through_seq=seq):
                     latest_text = self.conn.execute(
                         """SELECT json_extract(payload, '$.text') AS text FROM events
                            WHERE channel_id = ? AND kind = 'message_edit'
@@ -655,13 +656,13 @@ class Store:
                     ).fetchone()
                     text = (latest_text["text"] if latest_text else
                             _load(original["payload"]).get("text", ""))
-                    self.conn.execute("INSERT INTO search_fts(kind, channel_id, seq, text) VALUES ('message', ?, ?, ?)",
-                                      (channel_id, target, text))
+                    self.conn.execute("INSERT INTO search_fts(rowid, kind, channel_id, seq, text) VALUES (?, 'message', ?, ?, ?)",
+                                      (original["id"], channel_id, target, text))
 
     def _rebuild_search(self) -> None:
         self.conn.execute("DELETE FROM search_fts")
-        for row in self.conn.execute("SELECT channel_id, seq, kind, payload FROM events ORDER BY id"):
-            self._index_event(row["channel_id"], row["seq"], row["kind"], _load(row["payload"]))
+        for row in self.conn.execute("SELECT id, channel_id, seq, kind, payload FROM events ORDER BY id"):
+            self._index_event(row["id"], row["channel_id"], row["seq"], row["kind"], _load(row["payload"]))
 
     def events(
         self,
@@ -868,6 +869,13 @@ class Store:
         if row is None:
             raise KeyError(run_id)
         return _run(row)
+
+    def latest_ended_runs(self, agent_id: str) -> list[Run]:
+        """An agent's latest run for each way a run can end, latest first."""
+        rows = [row for status in ("completed", "failed", "cancelled") for row in self.conn.execute(
+            """SELECT * FROM runs WHERE agent_id = ? AND status = ?
+               ORDER BY COALESCE(ended_at, started_at, '') DESC, run_id DESC LIMIT 1""", (agent_id, status))]
+        return sorted(map(_run, rows), key=lambda run: (run.ended_at or run.started_at or "", run.run_id), reverse=True)
 
     def list_runs(self, channel_id: str | None = None, active_only: bool = False, *,
                   agent_id: str | None = None, status: str | None = None,
@@ -1138,19 +1146,17 @@ class Store:
         unread = self.conn.execute(
             """SELECT count(*) FROM events AS e WHERE e.channel_id = ? AND e.seq > ?
                AND e.kind = 'message' AND NOT (e.author_kind = 'human' AND e.author_id = ?)
-               AND EXISTS (SELECT 1 FROM search_fts AS f WHERE f.channel_id = e.channel_id
-                           AND f.seq = e.seq AND f.kind = 'message')""",
+               AND EXISTS (SELECT 1 FROM search_fts AS f WHERE f.rowid = e.id)""",
             (channel_id, read_seq, human_id),
         ).fetchone()[0]
         last = self.conn.execute("SELECT ts FROM events WHERE channel_id = ? ORDER BY seq DESC LIMIT 1",
                                  (channel_id,)).fetchone()
         preview = None
         for row in self.conn.execute(
-            "SELECT seq, kind, author_id, payload FROM events WHERE channel_id = ? AND kind IN ('message', 'tool_call') ORDER BY seq DESC",
+            "SELECT id, seq, kind, author_id FROM events WHERE channel_id = ? AND kind IN ('message', 'tool_call') ORDER BY seq DESC",
             (channel_id,),
         ):
-            indexed = self.conn.execute("SELECT text FROM search_fts WHERE channel_id = ? AND seq = ? AND kind = ?",
-                                        (channel_id, row["seq"], row["kind"])).fetchone()
+            indexed = self.conn.execute("SELECT text FROM search_fts WHERE rowid = ?", (row["id"],)).fetchone()
             if indexed is None:
                 continue
             preview = {"seq": row["seq"], "kind": row["kind"], "author_id": row["author_id"],
@@ -1447,8 +1453,13 @@ class Store:
                kinds: list[str] | None = None, limit: int = 50) -> dict[str, list[dict[str, Any]]]:
         if limit <= 0 or not q.strip():
             return {"channels": [], "agents": [], "messages": []}
-        phrase = '"' + q.strip().replace('"', '""') + '"'
-        params: list[Any] = [phrase]
+        # Every word has to start a word of the message, in any order. Words in quotes stay together.
+        terms = [f'"{quoted}"' if quoted else f'"{word}"*'
+                 for quoted, word in re.findall(r'"([^"]+)"|([^\s"]+)', q)]
+        if not terms:
+            return {"channels": [], "agents": [], "messages": []}
+        exact = '"' + " ".join(q.replace('"', " ").split()) + '"'
+        params: list[Any] = [" ".join(terms)]
         clauses = ["search_fts MATCH ?"]
         if channel_id is not None:
             clauses.append("f.channel_id = ?")
@@ -1461,9 +1472,10 @@ class Store:
         rows = self.conn.execute(
             f"""SELECT f.channel_id, CAST(f.seq AS INTEGER) AS seq, f.kind, f.text,
                 e.author_id FROM search_fts AS f JOIN events AS e
-                ON e.channel_id = f.channel_id AND e.seq = f.seq
-                WHERE {' AND '.join(clauses)} ORDER BY e.id DESC LIMIT ?""",
-            (*params, limit),
+                ON e.id = f.rowid
+                WHERE {' AND '.join(clauses)}
+                ORDER BY f.rowid IN (SELECT rowid FROM search_fts WHERE search_fts MATCH ?) DESC, e.id DESC LIMIT ?""",
+            (*params, exact, limit),
         )
         messages = [dict(row) for row in rows]
         escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

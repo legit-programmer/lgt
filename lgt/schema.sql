@@ -185,6 +185,10 @@ CREATE INDEX IF NOT EXISTS events_global_cursor_idx ON events(id);
 CREATE INDEX IF NOT EXISTS events_run_kind_idx ON events(run_id, kind);
 CREATE INDEX IF NOT EXISTS events_channel_seq_idx ON events(channel_id, seq);
 CREATE INDEX IF NOT EXISTS runs_channel_status_idx ON runs(channel_id, status);
+-- What every published event asks for, so its cost doesn't grow with the workspace.
+CREATE INDEX IF NOT EXISTS runs_active_idx ON runs(channel_id) WHERE status NOT IN ('completed', 'failed', 'cancelled');
+CREATE INDEX IF NOT EXISTS runs_agent_ended_idx ON runs(agent_id, status, COALESCE(ended_at, started_at, ''), run_id);
+CREATE INDEX IF NOT EXISTS dispatch_queue_state_idx ON dispatch_queue(state, created_at, queue_id);
 CREATE INDEX IF NOT EXISTS dispatch_queue_order_idx ON dispatch_queue(created_at, queue_id);
 CREATE INDEX IF NOT EXISTS dispatch_queue_channel_state_idx ON dispatch_queue(channel_id, state, created_at, queue_id);
 

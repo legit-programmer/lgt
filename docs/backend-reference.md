@@ -158,7 +158,7 @@ Absent requirements remain unknown; an empty array explicitly declares none. Cla
 | GET | `/runs?agent_id=&channel_id=&status=&limit=` | Recent runs. Status is `active` or `terminal`; limit defaults to 100 and is capped at 500. |
 | GET | `/runs/{run_id}/log?tail=` | Last stderr lines. Tail defaults to 200 and is capped at 10000. |
 | GET | `/usage?group_by=&since=` | Token totals by `agent`, `channel`, or `day`. Since accepts an ISO date or timestamp. |
-| GET | `/search?q=&channel_id=&kinds=` | Matching channels, agents, and messages with sequence anchors. Kinds is a comma-separated filter. |
+| GET | `/search?q=&channel_id=&kinds=` | Matching channels, agents, and messages with sequence anchors. Every word of `q` must start a word of the message, in any order; words in double quotes stay together. Messages with the words exactly as typed come first, then the newest. Kinds is a comma-separated filter. |
 | GET | `/commands` | Server command registry: `/new`, `/cwd`, `/cancel`, and `/list`. |
 | GET | `/templates` | Starter presets filtered by detected harnesses, models, and tools. |
 | POST | `/bootstrap` | Atomically create `agent_templates` and #general in the supplied existing `cwd`, with explicit `primary_agent_template` from those templates. |

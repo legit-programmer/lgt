@@ -147,6 +147,44 @@ def test_summaries_read_cursor_edits_search_and_reopen(store):
     reopened.close()
 
 
+def test_search_finds_words_in_any_order_by_their_beginning(store):
+    def say(text):
+        return store.append_event("c", "message", "human", "h", {"text": text}).seq
+
+    def found(q):
+        return [row["seq"] for row in store.search(q)["messages"]]
+
+    apart = say("Zoomed out, the map is slow. See jump.lua")
+    together = say("Fix the slow zoom")
+    shots = say("Three screenshots of the zoo")
+    assert found("slow zoom") == [together, apart]
+    assert found("map slo") == [apart]
+    # The word as typed comes before words it only starts, whatever their age.
+    assert found("zoo") == [shots, together, apart]
+    assert found("screenshot") == [shots]
+    assert found('"slow zoom"') == [together]
+    assert found("jump.lu") == [apart]
+    assert found("slow missing") == []
+    # What a person types never becomes search syntax.
+    assert found("zoom OR") == found("text:zoom") == found("NEAR(zoom") == []
+    assert found("slow - zoom *") == [together, apart]
+    assert found('"slow') == found("slow") == [together, apart]
+    for nothing in ('""', '"', "***", "(", "' OR 1=1"):
+        assert found(nothing) == []
+
+
+def test_reopening_an_older_index_keeps_its_hits(store, tmp_path):
+    say = store.append_event("c", "message", "human", "h", {"text": "Clay bowl"})
+    store.conn.execute("DELETE FROM search_fts")
+    store.conn.execute("INSERT INTO search_fts(rowid, kind, channel_id, seq, text) VALUES (77, 'message', 'c', ?, 'Clay bowl')",
+                       (say.seq,))
+    store.conn.execute("PRAGMA user_version = 3")
+    store.close()
+    with closing(Store(tmp_path / "test.db")) as reopened:
+        assert [row["seq"] for row in reopened.search("bowl")["messages"]] == [say.seq]
+        assert reopened.channel_summary("c", "h")["preview"]["text_excerpt"] == "Clay bowl"
+
+
 def test_text_only_edit_keeps_deleted_message_out_of_search_and_preview(store, tmp_path):
     fallback = store.append_event("c", "message", "human", "h", {"text": "First sketch"})
     message = store.append_event("c", "message", "human", "h", {"text": "Clay bowl"})

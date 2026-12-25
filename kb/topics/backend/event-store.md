@@ -48,7 +48,7 @@ The original `channels_cwd_immutable` trigger is dropped; see [mutable channel c
 
 ## Appending
 
-`Store.append_event` runs under `BEGIN IMMEDIATE`. It allocates `seq` from `channels.next_seq` and predicts the `AUTOINCREMENT` id, so a human root event can carry its own `chain_id`. Events not authored by the human must pass the `chain_id` of the event that caused them. The orchestrator wraps every append in `_append`, which also maintains the checkpoint size counter and the search index.
+`Store.append_event` runs under `BEGIN IMMEDIATE`. It allocates `seq` from `channels.next_seq` and predicts the `AUTOINCREMENT` id, so a human root event can carry its own `chain_id`. Events not authored by the human must pass the `chain_id` of the event that caused them. The orchestrator wraps every append in `_append`, which also maintains the checkpoint size counter. A `ContextMeter` (`lgt/context.py`) per channel adds each event to that counter instead of reading the log back; only an edit, checkpoint, reset or rolled back transaction makes it count again. The store maintains the search index.
 
 ## Event kinds
 
@@ -70,9 +70,9 @@ The original `channels_cwd_immutable` trigger is dropped; see [mutable channel c
 
 ## Migrations
 
-`Store._migrate` adds missing columns with `ALTER TABLE`, normalizes old run errors and durations, assigns hues and avatars to agents that lack them, and builds `search_fts` when needed. Database version 2 rebuilds existing search indexes once from the immutable log. Version 3 turns stored `critters` avatars into Embers with distinct shapes.
+`Store._migrate` adds missing columns with `ALTER TABLE`, normalizes old run errors and durations, assigns hues and avatars to agents that lack them, and builds `search_fts` when needed. Database version 2 rebuilds existing search indexes once from the immutable log. Version 3 turns stored `critters` avatars into Embers with distinct shapes. Version 4 rebuilds the search index once more, so that each row's `rowid` is its event's `id`.
 
-Search indexes the latest text of each visible message. The latest edit that explicitly sets `deleted` controls visibility, and `deleted: false` restores the message with its latest text. Sidebar previews use the same index.
+Search indexes the latest text of each visible message. The latest edit that explicitly sets `deleted` controls visibility, and `deleted: false` restores the message with its latest text. Sidebar previews and unread counts use the same index and look rows up by `rowid`; never filter `search_fts` by `channel_id` or `seq`, which FTS5 can only do by reading every row.
 
 Ownership columns migrate additively. Existing channels start without an assigned primary and allow handoffs; their first eligible selection/assignment establishes ownership without editing old events. Legacy runs and deliveries with null task attribution fall back to their recipient as owner. New writes update the projection and append the ownership event in the same mailbox transaction.
 
@@ -85,7 +85,8 @@ The additive `focus_mode` migration preserves the append-only log and defaults e
 - `channel_summary`: a channel's members, preview, unread count and active runs.
 - `finished_work`: terminal ordinary human-started runs in open member conversations, excluding reviewed IDs.
 - `usage`: token totals by agent, channel or day.
-- `search`: matches across channels, agents and messages.
+- `search`: matches across channels, agents and messages. Every word must start a word of the message, in any order; words in double quotes stay together. Messages with the words exactly as typed come first, then the newest.
+- `latest_ended_runs`: an agent's last completed, failed and cancelled run, for its status.
 
 ## Everything
 

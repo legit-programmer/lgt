@@ -19,7 +19,7 @@ from .attachments import AttachmentTooLarge, normalize_media_type, remove_files,
 from .broadcast import EventBus
 from .config import Settings
 from . import artefacts, tool_images
-from .context import cold_plan, render_delta, render_steer, render_turn, rendered_size, resolve_session
+from .context import ContextMeter, cold_plan, render_delta, render_steer, render_turn, rendered_size, resolve_session
 from .everything import EVERYTHING, Everything
 from .models import (
     PENDING_QUEUE_STATES, Agent, Attachment, Channel, Event, NormalizedEvent, QueueItem,
@@ -111,6 +111,7 @@ class Orchestrator:
         # Queue items being steered into a running turn, by queue_id -> run_id.
         # The pump must not dispatch them while the harness answers.
         self._steering: dict[int, str] = {}
+        self._meters: dict[str, ContextMeter] = {}
         self._published_queues: dict[str, list[dict[str, Any]]] = {}
         self._published_summaries: dict[str, dict[str, Any]] = {}
         self._published_statuses: dict[str, dict[str, Any]] = {}
@@ -411,6 +412,13 @@ class Orchestrator:
     def _append(self, channel_id: str, kind: str, author_kind: str, author_id: str,
                 payload: dict[str, Any], **metadata: Any) -> Event:
         event = self.store.append_event(channel_id, kind, author_kind, author_id, payload, **metadata)
+        meter = self._meters.get(channel_id)
+        # A gap or a repeated seq means the log moved without the meter, as after a rolled back transaction.
+        if meter and (event.seq != meter.seq + 1 or kind in {"message_edit", "context_checkpoint", "context_reset"}):
+            meter = None
+            del self._meters[channel_id]
+        if meter:
+            meter.add(event)
         if kind == "context_reset":
             self.store.set_checkpoint_counter(channel_id, 0)
         elif kind in {
@@ -418,11 +426,9 @@ class Orchestrator:
             "cwd_changed", "member_added", "member_removed",
             "ownership_changed", "agent_transfer", "everything_inbox", "everything_response",
         }:
-            events = self.store.events(channel_id)
-            plan = cold_plan(events)
-            self.store.set_checkpoint_counter(
-                channel_id, rendered_size(self.store, channel_id, plan.start_seq, event.seq),
-            )
+            if meter is None:
+                meter = self._meters[channel_id] = ContextMeter(self.store, channel_id)
+            self.store.set_checkpoint_counter(channel_id, meter.size)
         return event
 
     def _publish(self, event: Event) -> None:
@@ -447,19 +453,17 @@ class Orchestrator:
 
     def agent_statuses(self) -> list[dict[str, Any]]:
         statuses = []
-        runs = self.store.list_runs()
-        queued = self.store.queue()
+        running = self.store.list_runs(active_only=True)
+        waiting = {item.agent_id for state in PENDING_QUEUE_STATES for item in self.store.queue(state=state)}
         for agent in self.store.list_agents():
-            history = [run for run in runs if run.agent_id == agent.agent_id]
-            active = [run for run in history if run.status not in TERMINAL_STATUSES]
-            terminal = sorted((run for run in history if run.status in TERMINAL_STATUSES),
-                              key=lambda run: (run.ended_at or run.started_at or "", run.run_id), reverse=True)
-            failed = next((run for run in terminal if run.status == "failed"), None)
+            active = [run for run in running if run.agent_id == agent.agent_id]
+            ended = self.store.latest_ended_runs(agent.agent_id)
+            latest = next(iter(ended), None)
+            failed = next((run for run in ended if run.status == "failed"), None)
             working = [run for run in active if run.status in {"starting", "running"}]
-            pending = any(item.agent_id == agent.agent_id and item.state in PENDING_QUEUE_STATES for item in queued)
-            state = ("working" if working else "queued" if active or pending else
-                     "failed" if terminal and terminal[0].status == "failed" else
-                     self._reply_state(terminal[0]) if terminal else "idle")
+            state = ("working" if working else "queued" if active or agent.agent_id in waiting else
+                     "failed" if latest and latest.status == "failed" else
+                     self._reply_state(latest) if latest else "idle")
             activity = next((self._activities[run.run_id] for run in reversed(working)
                              if run.run_id in self._activities), None)
             statuses.append({

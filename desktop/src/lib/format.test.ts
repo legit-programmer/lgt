@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { splitArgs } from "../features/agents/AgentForm";
-import { bytes, clock, duration, middleTruncate, plainText, relativePaths, relativeTime, sentence, shortPath, tokens } from "./format";
+import { excerpt, bytes, clock, duration, middleTruncate, plainText, relativePaths, relativeTime, sentence, shortPath, tokens } from "./format";
 
 describe("format", () => {
   it("formats durations, clocks, tokens and sizes like the design", () => {
@@ -57,4 +57,11 @@ describe("plainText", () => {
 it("starts a backend message with a capital", () => {
   expect(sentence("an agent already uses @maple")).toBe("An agent already uses @maple");
   expect(sentence("")).toBe("");
+});
+
+it("starts a search excerpt just before the first match", () => {
+  const text = "We looked at the photo list and the notes before, and then the slow zoom came up again";
+  expect(excerpt(text, "zoom slow")).toBe("…before, and then the slow zoom came up again");
+  expect(excerpt("The slow zoom", "zoom")).toBe("The slow zoom");
+  expect(excerpt(text, "elsewhere")).toBe(text);
 });

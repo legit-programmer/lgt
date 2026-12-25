@@ -17,6 +17,8 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 ## 2026-12-25
 
 - Show each agent's Ember, CLI and model in the "Primary agent" menu of Everything's proposals, like every other agent menu.
+- Keep long channels fast. Publishing an event no longer reads the channel's whole log, every run and the whole search index: in a channel with 11,000 events it went from about 640 ms to 4 ms. The database moves to version 4, which rebuilds the search index once. See [Event store](../backend/event-store.md).
+- Make search find messages by the beginning of their words, in any order. "slow zoom" finds "the zoom is slow", "screenshot" finds "screenshots", and quotes keep words together. A hit's excerpt starts at the match.
 - Keep track of work that quitting cuts off. Runs stopped by quitting end with error code `interrupted`, Everything asks on the next start whether to pick its tasks up again and gives an answer it still owed, and the sidebar's Quit asks first while agents are working. See [Run lifecycle](../backend/run-lifecycle.md).
 - Give every agent an **Ember** for an avatar: a dark coal whose glow and eyes show what the agent is doing. Existing agents switch on the first start, and DiceBear is gone from the app. See [Ember design system](../desktop/design-system.md).
 - Make the desktop UI say and draw the same thing the same way: one bubble for the person's messages, one set of words and glyphs for runs and for CLIs, one name for Everything, one header layout for channels and DMs, one frame for every page, one width for run cards, and amber for every selection. See [Ember design system](../desktop/design-system.md).
