@@ -28,7 +28,7 @@ from .models import (
 )
 from .store import Store
 from .transfers import ends_with_question, message_transfers, parse_inline_transfers, parse_transfer, without_code
-from .run_errors import duration_ms, failure_text, normalize_error
+from .run_errors import INTERRUPTED, ORPHANED, duration_ms, failure_text, normalize_error
 from .replies import reply_snapshot
 from .skills import Skill, skill_instructions
 from .summarizer import SUMMARIZER_HARNESSES
@@ -106,7 +106,8 @@ class Orchestrator:
         self._pending_messages: dict[str, dict[str, Any]] = {}
         self._last_messages: dict[str, tuple[int, str | None]] = {}
         self._tool_counts: dict[str, Counter[str]] = defaultdict(Counter)
-        self._cancelled: set[str] = set()
+        # Runs being stopped, by run_id -> why.
+        self._cancelled: dict[str, Any] = {}
         # Queue items being steered into a running turn, by queue_id -> run_id.
         # The pump must not dispatch them while the harness answers.
         self._steering: dict[int, str] = {}
@@ -156,7 +157,7 @@ class Orchestrator:
     def _orphan(self, run: Run) -> None:
         trigger = self.store.get_event(run.channel_id, run.trigger_seq)
         ended = utc_now()
-        error = normalize_error("orphaned", run.exit_code)
+        error = normalize_error(ORPHANED, run.exit_code)
         elapsed = duration_ms(run.started_at, ended)
         with self.store.transaction():
             self.store.update_run(run.run_id, status="failed", error=error, ended_at=ended, duration_ms=elapsed)
@@ -1445,7 +1446,7 @@ class Orchestrator:
             # Everything answers the user even while delegated work fills every slot.
             async with nullcontext() if turn.channel.everything else self._semaphore:
                 if run_id in self._cancelled:
-                    await self._call(turn.channel.channel_id, lambda: self._finish(turn, "cancelled", "user cancelled", None))
+                    await self._call(turn.channel.channel_id, lambda: self._finish(turn, "cancelled", self._stop_reason(run_id), None))
                     return
                 await self._call(turn.channel.channel_id, lambda: self._status(turn, "starting"))
                 if turn.channel.cwd_managed:
@@ -1494,7 +1495,7 @@ class Orchestrator:
         except asyncio.CancelledError:
             if runner is not None:
                 await self._safe_cancel(runner, "user cancelled")
-            await self._call(turn.channel.channel_id, lambda: self._finish(turn, "cancelled", "user cancelled", None))
+            await self._call(turn.channel.channel_id, lambda: self._finish(turn, "cancelled", self._stop_reason(run_id), None))
         except Exception as error:
             if runner is not None:
                 await self._safe_cancel(runner, "runner failed")
@@ -1503,7 +1504,7 @@ class Orchestrator:
             self._runners.pop(run_id, None)
             self._run_tasks.pop(run_id, None)
             self._turns.pop(run_id, None)
-            self._cancelled.discard(run_id)
+            self._cancelled.pop(run_id, None)
 
     async def _safe_cancel(self, runner: Runner, reason: str) -> None:
         try:
@@ -1603,7 +1604,9 @@ class Orchestrator:
         elif output.kind == "run_finished":
             cancelled = data.get("cancelled") or run.run_id in self._cancelled
             status = "cancelled" if cancelled else "completed" if data.get("ok") else "failed"
-            self._finish(turn, status, data.get("error"), data.get("exit_code"), data.get("final_message"))
+            # The CLI only knows that it was stopped, not that Lgt was quitting.
+            error = INTERRUPTED if self._cancelled.get(run.run_id) is INTERRUPTED else data.get("error")
+            self._finish(turn, status, error, data.get("exit_code"), data.get("final_message"))
 
     def _append_output(self, turn: Turn, output: NormalizedEvent) -> None:
         """Commit an admitted message/tool, including completion-only routing."""
@@ -1824,13 +1827,16 @@ class Orchestrator:
         if status == "completed":
             self._maybe_checkpoint(turn)
 
+    def _stop_reason(self, run_id: str) -> Any:
+        return self._cancelled.get(run_id, "user cancelled")
+
     async def cancel_run(self, run_id: str) -> None:
         run = self.store.get_run(run_id)
         if run.channel_id not in {c.channel_id for c in self.store.list_channels(self.human_id)}:
             raise WorkspaceError("the local human is not a member of this run's channel")
         if run.status in TERMINAL_STATUSES:
             return
-        self._cancelled.add(run_id)
+        self._cancelled[run_id] = INTERRUPTED if self._closing else "user cancelled"
         turn = self._turns.get(run_id)
         runner = self._runners.get(run_id)
         if runner is not None:
@@ -1840,10 +1846,10 @@ class Orchestrator:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         if self.store.get_run(run_id).status not in TERMINAL_STATUSES and turn is not None:
-            await self._call(run.channel_id, lambda: self._finish(turn, "cancelled", "user cancelled", None))
+            await self._call(run.channel_id, lambda: self._finish(turn, "cancelled", self._stop_reason(run_id), None))
         self._run_tasks.pop(run_id, None)
         self._turns.pop(run_id, None)
-        self._cancelled.discard(run_id)
+        self._cancelled.pop(run_id, None)
 
     async def mutate_artefact(self, channel_id: str, path: str, name: str | None) -> None:
         def mutate() -> None:

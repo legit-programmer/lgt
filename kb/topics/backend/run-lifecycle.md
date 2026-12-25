@@ -3,7 +3,7 @@ id: 20261008-run-lifecycle
 title: Run lifecycle
 tags: [backend, runs]
 created: 2026-10-08
-updated: 2026-12-24
+updated: 2026-12-25
 related: [20261008-dispatch-and-queue, 20261008-harness-adapters, 20261008-context-and-sessions, 20261008-live-state, 20261025-focus-mode, 20261208-message-steering, 20261224-everything]
 summary: Run statuses and the events they emit, how runner output becomes log events, cancellation, failure normalization, and orphan recovery after a crash.
 ---
@@ -51,17 +51,17 @@ The queued status event also records `inbox_trigger_seq`, the latest ordinary hu
 
 ## Errors (`lgt/run_errors.py`)
 
-- `normalize_error` maps a raw error to `{code, message, exit_code, signal}`. Codes are `oom`, `orphaned`, `auth`, `timeout`, `signal`, `cancelled` and `harness`. An exit code of 137 alone is never treated as out of memory.
+- `normalize_error` maps a raw error to `{code, message, exit_code, signal}`. Codes are `oom`, `auth`, `timeout`, `permission`, `signal`, `cancelled` and `harness`. Two more say that Lgt itself ended: `interrupted` when it was quit and `orphaned` when it crashed (`CUT_OFF_CODES`). An exit code of 137 alone is never treated as out of memory.
 - `failure_text` builds a line such as "codex exited 137 (out of memory) after 2m 31s".
 - `gateway._event_payload` also enriches older or terminal `run_status` events served over HTTP from the run row.
 
 ## Cancellation (`cancel_run`)
 
-1. Adds the run to `_cancelled`.
+1. Records why in `_cancelled`: the person's stop, or `INTERRUPTED` while the orchestrator is closing.
 2. Calls `runner.cancel()`: Codex interrupts the turn, and streaming runners terminate the process tree after `cancel_grace_seconds`.
 3. Cancels the task and finishes the run as `cancelled` if it isn't terminal yet.
 
-Removing a member, archiving a channel, retiring an agent and shutdown all go through `cancel_run`. The terminal payload doesn't record which of them caused the cancellation; see gap D5 in `design/backend-gaps.md`.
+Removing a member, archiving a channel, retiring an agent and shutdown all go through `cancel_run`. Quitting leaves the run `cancelled` with error code `interrupted`, so [Everything](everything.md) can offer to pick the work up. The terminal payload doesn't tell the other causes apart; see gap D5 in `design/backend-gaps.md`.
 
 ## Orphan recovery
 

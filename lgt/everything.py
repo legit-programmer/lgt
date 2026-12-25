@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from .check_ups import CHECKED_AT_KEY, MAX_SCHEDULED, CheckUps, minutes_between
 from .context import SessionPlan, cold_plan, render_delta
 from .models import TERMINAL_STATUSES, Agent, Channel, Event, Run, Turn, WorkspaceError, new_id, utc_now
+from .run_errors import CUT_OFF_CODES
 from .threads import clip, render_log, thread_chain
 from .transfers import without_code
 
@@ -58,7 +59,7 @@ _ACTION_PHASES = {"delegate": "delegating", "follow_up": "delegating", "summariz
 # Actions that lead to another automatic round.
 _ROUND_ACTIONS = {"delegate", "follow_up", "summarize", "read", "check_later"}
 # Inbox entries that carry an outcome the user should hear about.
-_OUTCOMES = {"report", "task_finished", "task_failed"}
+_OUTCOMES = {"report", "task_finished", "task_failed", "task_interrupted"}
 _UNSET: Any = object()
 # How long a run may take to start, or to accept a message once running, before a briefing replaces it.
 START_PATIENCE_SECONDS = 30
@@ -208,6 +209,9 @@ joins a turn already running.
 - For an inbox entry, decide what is needed. If an agent asks something you can answer, answer with follow_up. \
 If only the user can decide, ask the user. If the work is complete, tell the user the result in a sentence or two. \
 If a result is incomplete or wrong, send a follow_up instead of reporting success.
+- A task_interrupted entry means Lgt was closed while the agent was working, so the work is unfinished. Tell the user \
+what was cut off and ask whether to pick it up again; cover several of them in one message. Only when they say yes, \
+send a follow_up that asks the agent to check what is already done and finish the rest.
 - If no connected channel fits, propose a new channel with fitting agents. If the user's request is ambiguous in a \
 way that changes who gets the work or what they do, ask first with two to four options.
 - If a summary is missing or too old to answer from, request a new one with summarize and tell the user you are \
@@ -273,6 +277,9 @@ class Everything:
         # Runs stopped to make room for a briefing: run_id -> the new task's title,
         # and the stopped run that each (channel, agent) still has to be told about.
         self._replaced: dict[str, str] = {}
+        # Tasks whose agent stopped because Lgt did, until the agent hears about them.
+        self._cut_off: list[dict[str, Any]] = []
+        self._recovered = False
         self._interrupted: dict[tuple[str, str], str] = {}
         self.check_ups = CheckUps(self)
 
@@ -557,11 +564,44 @@ class Everything:
         self._spawn(self.check_ups.watch())
         if self.channel() is None:
             return
+        self._recovered = True
+        self._spawn(self._report_cut_off(self._unsent_answer()))
         self._deliver_all([task["task_id"] for task in reversed(self.store.everything_tasks(open_only=True))
                            if task["status"] == "pending"])
         for channel_id, row in self.store.everything_connections().items():
             if row["summary_status"] in {"pending", "running"}:
                 self.request_summary(channel_id)
+
+    def _unsent_answer(self) -> str | None:
+        """Who the agent was answering when Lgt was quit, as in ``_owed``."""
+        channel_id = self.require().channel_id
+        run = next(iter(self.store.list_runs(channel_id, status="terminal", newest_first=True, limit=1)), None)
+        if run is None or (run.error or {}).get("code") != "interrupted":
+            return None
+        delivered: set[int] = {run.trigger_seq}
+        for event in self.store.events(channel_id, from_seq=run.trigger_seq):
+            if event.run_id == run.run_id and event.kind == "run_status":
+                delivered.update(event.payload.get("delivery_seqs", ()))
+            elif event.kind == "delivery_steered" and event.payload.get("run_id") == run.run_id:
+                delivered.add(event.payload["target_seq"])
+        return self._owed([self.store.get_event(channel_id, seq) for seq in delivered])
+
+    async def _report_cut_off(self, owed: str | None = None) -> None:
+        """Tell the agent in one entry what Lgt's end cut off: tasks, and an answer it still owes."""
+        tasks, self._cut_off = self._cut_off, []
+        texts: list[str] = []
+        payload: dict[str, Any] = {"type": "task_interrupted" if tasks else "answer_interrupted"}
+        if tasks:
+            names = ", ".join(f"\"{task['title']}\" in {self.channel_label(task['channel_id'])}" for task in tasks)
+            texts.append(f"{tasks[0]['error']}, so it is not finished: {names}.")
+            payload |= {"task_id": tasks[0]["task_id"], "task_ids": [task["task_id"] for task in tasks]}
+        if owed:
+            texts.append("Your last answer was never sent, and nothing in it happened. "
+                         "Answer the messages that are still open.")
+            payload["owes_reply"] = owed
+        if texts:
+            await self.notify({**payload, "text": " ".join(texts)},
+                              hop=max((task["depth"] for task in tasks), default=0) + 1)
 
     async def close(self) -> None:
         while self._background:
@@ -940,16 +980,19 @@ class Everything:
             status = {"completed": "finished", "failed": "failed"}.get(last.status if last else "", "cancelled")
             error = last.error if last else None
             detail = error.get("message") if isinstance(error, dict) else error
+            cut_off = isinstance(error, dict) and error.get("code") in CUT_OFF_CODES
             title = self._replaced.get(last.run_id) if last and status == "cancelled" else None
             replaced = f"Stopped to start \"{title}\"" if title else None
             updated = self.store.update_everything_task(task["task_id"], status=status,
-                                                        error=detail if status == "failed" else replaced)
+                                                        error=detail if status == "failed" or cut_off else replaced)
             # Its report wakes the agent, so a look planned for the running work is moot.
             self.store.delete_everything_checks(task_id=task["task_id"])
             message = self.last_message(task)
             said = message if message and message.seq > task["message_seq"] else None
             inbox = None
-            if status == "failed":
+            if cut_off:
+                self._cut_off.append(updated)
+            elif status == "failed":
                 inbox = {"type": "task_failed", "text": f"The agent's run failed: {detail or 'unknown error'}"}
             elif status == "finished" and (said is None or said.seq != task["reported_seq"]):
                 # The agent finished without addressing Everything, so its last message is the report.
@@ -957,8 +1000,10 @@ class Everything:
                          else "The agent finished without a message."}
                 if said:
                     inbox["author"] = said.payload.get("author_handle", said.author_id)
-            # A cancelled task was stopped by the user, who needs no message about it.
+            # Any other cancelled task was stopped by the user, who needs no message about it.
             self._spawn(self._task_changed(updated, inbox))
+        if self._cut_off and self._recovered:
+            self._spawn(self._report_cut_off())
 
     def isolate(self, channel_id: str, events: list[Event]) -> int:
         """How many leading deliveries may share a run.

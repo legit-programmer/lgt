@@ -3,7 +3,7 @@ import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import { isRemoteConnection, quitWorkspace } from "../api/client";
 import { useUi, type CloseAction } from "../store/ui";
-import { reportError } from "../store/workspace";
+import { reportError, useWorkspace } from "../store/workspace";
 import "./ClosePrompt.css";
 
 /*
@@ -13,7 +13,8 @@ import "./ClosePrompt.css";
  * remembered choice; "ask" shows this prompt. A paired remote workspace isn't
  * this computer's to stop, so the window just closes.
  *
- * The sidebar's Quit button is separate and always stops the workspace.
+ * The sidebar's Quit button stops the workspace. It asks first, with QuitPrompt,
+ * only while agents are working.
  */
 
 type Choice = Exclude<CloseAction, "ask">;
@@ -25,6 +26,51 @@ async function closeWith(choice: Choice) {
   }
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("quit_client");
+}
+
+/** Asks before quitting cuts off the work of the named agents. */
+export function QuitPrompt({ open, onOpenChange, working }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  working: string[];
+}) {
+  const [busy, setBusy] = useState(false);
+  const hasEverything = useWorkspace((s) => !!s.everything?.channel_id);
+  const choose = async (choice: Choice) => {
+    setBusy(true);
+    try {
+      await closeWith(choice);
+    } catch (error) {
+      reportError(error);
+      setBusy(false);
+      onOpenChange(false);
+    }
+  };
+  return (
+    <Dialog.Root open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fv-dialog-overlay" />
+        <Dialog.Content className="fv-dialog fv-glass">
+          <Dialog.Title className="fv-dialog-title">
+            {working.length ? `Quit while ${working.length === 1 ? `${working[0]} is` : `${working.length} agents are`} working?` : "Quit Lgt?"}
+          </Dialog.Title>
+          <Dialog.Description className="fv-dialog-desc">
+            Quitting cuts that work off.{hasEverything ? " When you open Lgt again, Everything asks whether to pick up the tasks it handed out." : ""}
+            {" "}You can also let it finish in the background.
+          </Dialog.Description>
+          <div className="fv-dialog-actions">
+            <Dialog.Close asChild><button type="button" className="fv-btn fv-btn--ghost" disabled={busy}>Cancel</button></Dialog.Close>
+            <button type="button" className="fv-btn fv-btn--danger" disabled={busy} onClick={() => void choose("quit")}>
+              Quit and stop agents
+            </button>
+            <button type="button" className="fv-btn fv-btn--primary" disabled={busy} onClick={() => void choose("background")}>
+              Keep running in background
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
 }
 
 export function ClosePromptHost() {

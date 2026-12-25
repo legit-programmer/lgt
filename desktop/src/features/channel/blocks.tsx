@@ -475,11 +475,12 @@ export function RunEnd({ event, ctx }: { event: WorkspaceEvent<RunStatusPayload>
       </div>
     );
   }
+  const cutOff = payload.error?.code === "interrupted";
   return (
     <div className="fv-run" title={payload.error?.message} data-seq={event.seq}>
       <Square />
       <AgentChip agent={agent} />
-      <span>run stopped{payload.duration_ms !== null && payload.duration_ms !== undefined ? ` after ${duration(payload.duration_ms)}` : ""}</span>
+      <span>run {cutOff ? "cut off" : "stopped"}{payload.duration_ms !== null && payload.duration_ms !== undefined ? ` after ${duration(payload.duration_ms)}` : ""}{cutOff ? ", when Lgt was quit" : ""}</span>
     </div>
   );
 }

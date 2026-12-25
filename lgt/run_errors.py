@@ -19,6 +19,12 @@ def duration_ms(started_at: str | None, ended_at: str) -> int | None:
 MESSAGE_LIMIT = 500
 
 
+# Work cut off because Lgt itself ended: by quitting it, or by a crash.
+CUT_OFF_CODES = frozenset({"interrupted", "orphaned"})
+INTERRUPTED = {"code": "interrupted", "message": "Lgt was quit while this was running"}
+ORPHANED = {"code": "orphaned", "message": "Lgt stopped unexpectedly while this was running"}
+
+
 def short_message(message: str) -> str:
     return message if len(message) <= MESSAGE_LIMIT else message[:MESSAGE_LIMIT].rstrip() + "… [truncated]"
 
@@ -40,8 +46,6 @@ def normalize_error(error: Any, exit_code: int | None = None) -> dict[str, Any]:
     if not code:
         if "out of memory" in lowered or "oom" in lowered:
             code = "oom"
-        elif "orphan" in lowered:
-            code = "orphaned"
         elif "auth" in lowered or "sign in" in lowered or "not logged" in lowered or "unauthorized" in lowered:
             code = "auth"
         elif "timeout" in lowered or "timed out" in lowered:

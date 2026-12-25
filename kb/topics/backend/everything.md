@@ -65,6 +65,8 @@ The entry comes with the new part of each thread. The agent then decides: `quiet
 
 Each task posts its briefing in the target channel as an `everything`-authored message with its own event chain. The chain's active runs and pending deliveries are the task's status (`settle`), which also covers work the agent delegates further. Deliveries from different chains don't share a run (`isolate`), except that a briefing may join what waits before it. Every status change logs an `everything_task` event. A task the person cancels doesn't wake the agent.
 
+Work cut off because Lgt was quit or crashed is different. On the next start `settle` closes each such task with that reason, and `_report_cut_off` names them all in one `task_interrupted` entry, so the agent asks the person once whether to pick them up; nothing restarts by itself. An answer the agent still owed when Lgt was quit joins that entry as `owes_reply`, or arrives alone as `answer_interrupted`.
+
 ### A busy agent
 
 A briefing never waits behind other work in its channel (`_expedite`). Only Everything's messages do this; the person's and the agents' own messages queue as before.
@@ -79,7 +81,7 @@ A steered or joined briefing runs in another chain. `carry` stores that chain in
 
 ## Hearing back
 
-What the agent needs to know arrives as `everything_inbox` events, which queue a delivery but aren't conversation: `report`, `mention`, `task_finished`, `task_failed`, `summary`, `read`, `check_up`, `action_error`. A `note` is history only and wakes nobody.
+What the agent needs to know arrives as `everything_inbox` events, which queue a delivery but aren't conversation: `report`, `mention`, `task_finished`, `task_failed`, `task_interrupted`, `answer_interrupted`, `summary`, `read`, `check_up`, `action_error`. A `note` is history only and wakes nobody.
 
 - **Agents** write the alias in their reply. That works only in connected channels or on a task Everything gave them; otherwise a `system` event says it wasn't notified.
 - **The person** can use the alias in any channel or DM. Only that message is shared. The channel's primary isn't dispatched unless another agent is mentioned too.

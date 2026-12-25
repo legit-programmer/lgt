@@ -1,9 +1,14 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { Agent, AgentStatus, ChannelSummary } from "../../api/types";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { Sidebar } from "./Sidebar";
+
+const quitWorkspace = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../../api/client", async (original) => ({
+  ...(await original<typeof import("../../api/client")>()), isTauri: () => true, quitWorkspace,
+}));
 
 const initial = useWorkspace.getState();
 const ui = useUi.getState();
@@ -70,4 +75,19 @@ it("keeps a channel row on one line whether it is open, working or quiet", () =>
   act(() => useWorkspace.setState({ channels: { design: { ...room,
     active_runs: [{ run_id: "r1", agent_id: "scout", status: "running" }] } as unknown as ChannelSummary } }));
   expect(screen.getByRole("button", { name: "#design, 1 working · scout" }).textContent).toContain("working");
+});
+
+it("asks before quitting only while agents are working", async () => {
+  const status = { agent_id: "scout", state: "working", active_runs: [{ run_id: "r", channel_id: "design", started_at: null }] } as unknown as AgentStatus;
+  useWorkspace.setState({ agents: { scout: { agent_id: "scout", handle: "scout", name: "Scout", description: "" } as Agent },
+    statuses: { scout: status }, channels: {} });
+  render(<Sidebar />);
+  fireEvent.click(screen.getByRole("button", { name: "Quit Lgt" }));
+  expect(screen.getByRole("dialog", { name: "Quit while scout is working?" })).toBeTruthy();
+  expect(quitWorkspace).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  act(() => useWorkspace.setState({ statuses: { scout: { ...status, state: "idle", active_runs: [] } } }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Quit Lgt" })));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(quitWorkspace).toHaveBeenCalledOnce();
 });

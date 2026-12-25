@@ -48,7 +48,7 @@ Claude `tool_result` events carry `duration_ms: null`. The design shows per-tool
 
 ### D5. Who cancelled a run
 
-A cancelled `run_status` doesn't say what cancelled it. Possible causes are the person, removing the agent, archiving the channel, retiring the agent, or shutdown. The design reads "run cancelled by you after 48s"; the UI shows "run cancelled after 48s". Needed: `cancelled_by: "human" | "member_removed" | "channel_archived" | "agent_retired" | "shutdown"` on the terminal payload.
+A cancelled `run_status` doesn't say what cancelled it. Possible causes are the person, removing the agent, archiving the channel, retiring the agent, or shutdown. The design reads "run cancelled by you after 48s"; the UI shows "run cancelled after 48s". A run stopped because Lgt was quit carries error code `interrupted`; the other causes still look alike. Needed: `cancelled_by: "human" | "member_removed" | "channel_archived" | "agent_retired" | "shutdown"` on the terminal payload.
 
 ### D6. Cancelling a single tool call
 

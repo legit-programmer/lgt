@@ -583,6 +583,75 @@ async def test_restart_delivers_pending_tasks_and_settles_interrupted_ones(tmp_p
         ws.store.close()
 
 
+def reopen(ws):
+    """The same workspace after its backend ended, with fresh CLIs."""
+    ws.factory = ControlledFactory()
+    ws.orch = Orchestrator(ws.store, ws.orch.settings, ws.factory, lambda *_: True, human_id="local",
+                           summarizer=ws.summarizer, harness_registry=Registry())
+    return ws.orch
+
+
+async def test_quitting_tells_everything_what_was_cut_off(ws):
+    await ws.setup(ws.docs, ws.roblox)
+    (await ws.ask("Do both")).finish(act("On it.", delegate(ws, "Fix jump", "Fix it"),
+                                         {"type": "delegate", "channel": ws.docs, "title": "Write docs", "prompt": "Go"}))
+    worker = await running(ws, ws.roblox)
+    await running(ws, ws.docs)
+    await ws.orch.cancel_run(ws.runs(ws.docs)[-1].turn.run.run_id)
+    await eventually(lambda: task(ws, "Write docs")["status"] == "cancelled")
+    await ws.orch.close()
+    assert ws.store.get_run(worker.turn.run.run_id).error["code"] == "interrupted"
+    await reopen(ws).start()
+    prompt = (await ws.next_run(ws.home, 1)).turn.prompt
+    assert task(ws, "Fix jump")["error"] == "Lgt was quit while this was running"
+    # Only the quit cut this one off. The user stopped the other.
+    entry, = ws.events(ws.home, "everything_inbox")
+    assert entry.payload["type"] == "task_interrupted" and entry.payload["task_ids"] == [task(ws, "Fix jump")["task_id"]]
+    assert "Fix jump" in entry.payload["text"] and "Write docs" not in entry.payload["text"]
+    assert "[inbox: task_interrupted" in prompt
+    # Nothing restarts by itself.
+    assert not ws.runs(ws.roblox) and not ws.runs(ws.docs)
+    ws.runs(ws.home)[0].finish("The jump fix was cut off. Pick it up again?")
+    (await ws.ask("Yes", 2)).finish(act("On it.", {
+        "type": "follow_up", "task": task(ws, "Fix jump")["task_id"], "prompt": "Finish the rest"}))
+    assert "Finish the rest" in (await ws.next_run(ws.roblox, 1)).turn.prompt
+
+
+async def test_everything_hears_about_all_cut_off_work_at_once(ws):
+    await ws.setup(ws.docs, ws.roblox)
+    (await ws.ask("Do both")).finish(act("On it.", delegate(ws, "Fix jump", "Fix it"),
+                                         {"type": "delegate", "channel": ws.docs, "title": "Write docs", "prompt": "Go"}))
+    await running(ws, ws.roblox)
+    await running(ws, ws.docs)
+    await ws.ask("And the weather?", 2)
+    await ws.orch.close()
+    await reopen(ws).start()
+    prompt = (await ws.next_run(ws.home, 1)).turn.prompt
+    entry, = ws.events(ws.home, "everything_inbox")
+    assert '"Fix jump" in #roblox' in entry.payload["text"] and '"Write docs" in #docs' in entry.payload["text"]
+    assert entry.payload["owes_reply"] == "user" and "And the weather?" in prompt
+    await asyncio.sleep(0.05)
+    assert len(ws.runs(ws.home)) == 1
+
+
+async def test_quitting_during_an_answer_answers_after_reopening(ws):
+    await ws.setup(ws.docs)
+    (await ws.ask("First")).finish("One.")
+    await eventually(lambda: not ws.store.list_runs(ws.home, active_only=True))
+    await ws.ask("Second", 2)
+    await ws.orch.close()
+    await reopen(ws).start()
+    again = await ws.next_run(ws.home, 1)
+    assert "Second" in again.turn.prompt and "[inbox: answer_interrupted" in again.turn.prompt
+    again.finish("Two.")
+    await eventually(lambda: not ws.store.list_runs(ws.home, active_only=True))
+    # Answered, so another restart leaves it alone.
+    await ws.orch.close()
+    await reopen(ws).start()
+    await asyncio.sleep(0.05)
+    assert not ws.runs(ws.home)
+
+
 async def test_http_contract(ws):
     app = create_app(ws.orch)
     async with app.router.lifespan_context(app):

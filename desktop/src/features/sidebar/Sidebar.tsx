@@ -4,6 +4,7 @@ import { isRemoteConnection, isTauri, quitWorkspace } from "../../api/client";
 import type { Agent, AgentStatus, ChannelSummary } from "../../api/types";
 import { AgentAvatar, PersonAvatar } from "../../components/Avatar";
 import { EverythingMark } from "../../components/EverythingMark";
+import { QuitPrompt } from "../../components/ClosePrompt";
 import { StatusBadge } from "../../components/Status";
 import { activeAgents } from "../../lib/agents";
 import { plainText, plural, relativeTime } from "../../lib/format";
@@ -31,7 +32,16 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
   const [editingProfile, setEditingProfile] = useState(false);
   const [quitting, setQuitting] = useState(false);
 
+  const [askingToQuit, setAskingToQuit] = useState(false);
+  // A paired workspace keeps running on its own computer, so quitting here stops nothing.
+  const cutOff = isRemoteConnection() ? [] : Object.values(statuses).filter((status) => status.active_runs?.length)
+    .map((status) => agentsById[status.agent_id]?.handle ?? "an agent");
+
   const quit = async () => {
+    if (cutOff.length) {
+      setAskingToQuit(true);
+      return;
+    }
     setQuitting(true);
     try {
       await quitWorkspace();
@@ -159,6 +169,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
             <Power />
           </button>
         ) : null}
+        <QuitPrompt open={askingToQuit} onOpenChange={setAskingToQuit} working={cutOff} />
       </div>
     </aside>
   );
