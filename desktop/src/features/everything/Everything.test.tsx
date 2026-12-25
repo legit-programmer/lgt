@@ -130,10 +130,14 @@ it("shows a task's details on the first tap where nothing can hover, and opens i
     const chip = screen.getByRole("button", { name: /Fix login/ });
     fireEvent.click(chip);
     expect(open).not.toHaveBeenCalled();
-    expect(chip.classList.contains("is-tapped")).toBe(true);
+    expect(chip.classList.contains("is-grown")).toBe(true);
+    // Lifting the finger also leaves the button, just before the click.
+    const lift = new MouseEvent("pointerout", { bubbles: true });
+    Object.defineProperty(lift, "pointerType", { value: "touch" });
+    fireEvent(chip, lift);
     fireEvent.click(chip);
     expect(open).toHaveBeenCalledWith("c1", 7);
-    expect(chip.classList.contains("is-tapped")).toBe(false);
+    expect(chip.classList.contains("is-grown")).toBe(false);
   } finally {
     vi.unstubAllGlobals();
   }

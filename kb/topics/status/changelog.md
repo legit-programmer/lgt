@@ -18,6 +18,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 - Add two agent statuses, **done** and **needs you**. An agent shows one of them after it replies, until you read the reply; "needs you" means the reply ends with a question for you. See [Live state frames](../backend/live-state.md).
 - Fix what looked broken in the desktop UI: Steer and Cancel no longer cover a queued message on a phone, toasts sit above the composer instead of on Send, the person's avatar keeps its circle in the light theme, and counts read "1 tool" and "1 line". Saved messages, sidebar previews and search hits show plain words instead of Markdown marks (`plainText` in `lib/format.ts`), and backend errors start with a capital.
+- Set Everything's task capsules side by side under the bubble, in a fill of their own. Beside others, a capsule's details open below the row.
 - Show work Everything handed over as a slim capsule under its message, instead of a card that looked foreign to the chat. It grows on hover, focus or tap to say what the work is and who has it.
 - Make Everything's side panel calm: each connected channel is a short row whose summary opens on request as Markdown, with its actions in a menu. New summaries are written with headings and bullets instead of one block of text.
 - Replace the system dropdowns with the app's own menus in Everything, its proposals, the new-channel dialog and onboarding. Agents show their avatar, CLI and model. See [Ember design system](../desktop/design-system.md).

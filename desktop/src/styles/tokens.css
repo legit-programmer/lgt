@@ -17,6 +17,8 @@
   /* Bubbles in Everything: the person's, and its replies. */
   --chat-me: #5a4c43;
   --chat-them: #29231f;
+  /* The capsules of work it handed over: a step off its bubble, so they read as attached to it. */
+  --chat-task: #40362f;
 
   /* Text holds 4.5:1 on every surface and on well. */
   --text-1: #f4ede6;
@@ -99,6 +101,8 @@
   /* Bubbles in Everything: the person's, and its replies. */
   --chat-me: #ddcfc0;
   --chat-them: #ffffff;
+  /* The capsules of work it handed over: a step off its bubble, so they read as attached to it. */
+  --chat-task: #e4d9cd;
 
   --text-1: #221b16;
   --text-2: #554940;
