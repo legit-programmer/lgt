@@ -3,7 +3,7 @@ id: 20261008-design-system
 title: Ember design system
 tags: [desktop, design]
 created: 2026-10-08
-updated: 2026-12-20
+updated: 2026-12-25
 related: [20261008-screens, 20261008-desktop-architecture]
 summary: The Ember rules from design/README.md and how they are implemented in tokens.css, components.css and app.css, including agent hues, status glyphs and glass usage.
 ---
@@ -47,6 +47,7 @@ summary: The Ember rules from design/README.md and how they are implemented in t
   - **Glass is cheap; repaints are not.** Measured 2026-10-15 with Windows GPU counters while an agent worked: glass at idle cost Lgt about 1% GPU. The animated text shimmer and the smoothly fading working dots repainted every frame, which made Windows recomposite the Acrylic each time (Lgt 21%, and 30% even opaque). The shimmer is now static and the dots step (`steps(2, jump-none)`), bringing glass to about 4%. Keep continuous, per-frame animations off the window. An earlier attempt (`8b592f5`, `b62515b`, reverted 2026-10-09) blamed the blur itself.
 - **Top bar:** a 44px row (`--size-topbar`, two rows for conversations at viewport widths up to 600px in the review prototype) that is both title bar and app chrome, replacing the grey native frame on Windows and the old in-pane headers. The lead zone continues the sidebar column's `--surface-1`, and the rest sits on the window ground. Beside the channel name only the primary indicator is a pill; the agent count and cwd are plain grey `topbar-quiet` text. A hairline divider (`.titlebar-controls::before`) separates the app's actions from the caption buttons. Caption buttons are 46px wide, as Windows users expect; close hovers to `--failed` with `--on-failed`.
 - **Controls:** every control is a pill at `--size-control` (34px) with a gradient, a top sheen and a shadow. Tool rows are compact at `--size-tool-row`.
+- **Dropdowns (owner request, 2026-12-25):** never use a native `<select>`, whose list ignores the theme. `components/Select.tsx` has two: `Select` holds one choice and is shaped like an input (`.fv-select`), and `AddMenu` is a button that adds a listed thing. Both open the app's own glass menu, which starts at the current choice, marks it with a check, stays inside the window and scrolls when long. `agentOption` gives an agent its avatar, CLI and model. On phones the rows are 44px.
 - **Type:** Figtree for prose and UI, IBM Plex Mono for anything machine-owned (paths, tools, agent names, numbers). Section labels and UI copy use sentence case.
 - **Sidebar selection:** the selected row uses `--surface-4` and a bold `--text-1` label. Keyboard focus has its own `--focus` outline. The phone drawer uses the same selected row treatment.
 - **Motion:** only the stepped working dots and the caret move, and both stop under `prefers-reduced-motion`. Don't add animations that repaint every frame; see the window glass note above.

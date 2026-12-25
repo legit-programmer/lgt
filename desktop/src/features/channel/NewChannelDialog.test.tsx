@@ -37,16 +37,20 @@ describe("new channel setup", () => {
     fireEvent.click(screen.getByRole("button", { name: /builder/ }));
     expect(create.disabled).toBe(true);
 
-    const primary = screen.getByLabelText("Primary agent") as HTMLSelectElement;
-    fireEvent.change(primary, { target: { value: "a1" } });
+    const primary = screen.getByLabelText("Primary agent");
+    const choosePrimary = async (name: RegExp) => {
+      fireEvent.keyDown(primary, { key: "Enter" });
+      fireEvent.click(await screen.findByRole("menuitemradio", { name }));
+    };
+    await choosePrimary(/builder/);
     expect(create.disabled).toBe(false);
 
-    fireEvent.click(screen.getByRole("button", { name: /builder/ }));
-    expect(primary.value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: /builder agent/ }));
+    expect(primary.getAttribute("aria-label")).toBe("Primary agent: Choose who leads this conversation");
     expect(create.disabled).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: /reviewer/ }));
-    fireEvent.change(primary, { target: { value: "a2" } });
+    await choosePrimary(/reviewer/);
     fireEvent.click(create);
 
     await waitFor(() => expect(mocks.createChannel).toHaveBeenCalledWith({

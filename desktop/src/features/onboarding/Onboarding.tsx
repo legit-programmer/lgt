@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { Harness, Template } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
+import { Select } from "../../components/Select";
 import { harnessLabel, hueStyle } from "../../lib/agents";
 import { pickFolder } from "../../lib/folder";
 import { useUi } from "../../store/ui";
@@ -114,13 +115,11 @@ export function Onboarding() {
             </div>
             <div className="fv-field">
               <label htmlFor="onboarding-primary">Agent that leads the conversation</label>
-              <select id="onboarding-primary" className="fv-input" value={primaryTemplateId}
-                onChange={(e) => setPrimaryTemplateId(e.target.value)} disabled={!chosen.length} required>
-                <option value="">Choose a primary agent</option>
-                {(templates.data ?? []).filter((template) => chosen.includes(template.id)).map((template) => (
-                  <option key={template.id} value={template.id}>{template.id}</option>
-                ))}
-              </select>
+              <Select id="onboarding-primary" label="Agent that leads the conversation" value={primaryTemplateId}
+                disabled={!chosen.length} placeholder="Choose a primary agent" onChange={setPrimaryTemplateId}
+                options={(templates.data ?? []).filter((template) => chosen.includes(template.id)).map((template) => (
+                  { value: template.id, label: template.id, detail: `${harnessLabel(template.harness)} · ${template.model}` }
+                ))} />
               <span className="fv-hint">The primary handles unmentioned messages and can hand work to other agents.</span>
             </div>
           </li>

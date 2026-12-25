@@ -2116,7 +2116,10 @@ button.fv-attachment {
   }
 
   .composer-recipient,
-  .composer-recipient-menu .fv-menu-item {
+  .composer-recipient-menu .fv-menu-item,
+  .fv-select-menu .fv-menu-item,
+  .fv-touch-menu .fv-menu-item,
+  .fv-add-menu {
     min-height: 44px;
   }
 

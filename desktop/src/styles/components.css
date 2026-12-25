@@ -234,6 +234,60 @@ select {
   font: var(--type-mono);
 }
 
+/* A button that opens a menu (components/Select.tsx), shaped like the inputs it sits between. */
+.fv-select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-200);
+  min-width: 0;
+  padding-block: var(--space-150);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fv-select:hover:not(:disabled),
+.fv-select[data-state="open"] {
+  background: var(--surface-3);
+}
+
+.fv-select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.fv-select-label,
+.fv-select-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fv-select-label {
+  flex: 0 1 auto;
+}
+
+.fv-select-detail {
+  flex: 0 10 auto;
+}
+
+.fv-select-placeholder {
+  color: var(--text-2);
+}
+
+.fv-select-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+.fv-add-menu {
+  justify-self: start;
+  align-self: flex-start;
+}
+
 .fv-textarea {
   min-height: 160px;
   resize: vertical;
@@ -1256,6 +1310,30 @@ button.fv-tool:hover {
 .fv-menu-item[data-disabled] {
   opacity: 0.5;
   cursor: default;
+}
+
+/* As wide as the control it opens from, and never taller than the space beside it. */
+.fv-select-menu {
+  width: max-content;
+  min-width: max(220px, var(--radix-dropdown-menu-trigger-width));
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: min(340px, var(--radix-dropdown-menu-content-available-height));
+  /* Denser than other menus: it covers form text, which must not read through where blur is weak or missing. */
+  background: color-mix(in srgb, var(--surface-2) 94%, transparent);
+}
+
+.fv-select-menu .fv-menu-item > svg {
+  flex: none;
+}
+
+.fv-select-check {
+  display: grid;
+  flex: none;
+  margin-left: auto;
+}
+
+.fv-menu-item .fv-select-check svg {
+  color: var(--accent-text);
 }
 
 .fv-menu-item--danger,
