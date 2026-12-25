@@ -284,6 +284,7 @@ select {
 }
 
 .fv-add-menu {
+  flex: none;
   justify-self: start;
   align-self: flex-start;
 }

@@ -16,6 +16,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-12-25
 
+- Make Everything's side panel calm: each connected channel is a short row whose summary opens on request as Markdown, with its actions in a menu. New summaries are written with headings and bullets instead of one block of text.
 - Replace the system dropdowns with the app's own menus in Everything, its proposals, the new-channel dialog and onboarding. Agents show their avatar, CLI and model. See [Ember design system](../desktop/design-system.md).
 
 ## 2026-12-24

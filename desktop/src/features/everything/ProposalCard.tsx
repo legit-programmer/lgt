@@ -4,6 +4,8 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import type { Agent, EverythingNewAgent, EverythingProposal, EverythingResponsePayload } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
+import { ProviderLogo } from "../../components/ProviderLogo";
+import { AddMenu, Select, agentOption } from "../../components/Select";
 import { activeAgents, harnessLabel, hueStyle } from "../../lib/agents";
 import { pickFolder } from "../../lib/folder";
 
@@ -122,22 +124,17 @@ function ProposalForm({ seq, proposal, agents }: Pick<ProposalCardProps, "seq" |
           ))}
         </div>
         {isChannel && others.length ? (
-          <select className="fv-select" aria-label="Add another agent" value="" onChange={(event) => {
-            setShownIds([...shownIds, event.target.value]);
-            setMemberIds([...memberIds, event.target.value]);
-          }}>
-            <option value="">Add another agent…</option>
-            {others.map((agent) => <option key={agent.agent_id} value={agent.agent_id}>{agent.handle}</option>)}
-          </select>
+          <AddMenu label="Add another agent" options={others.map(agentOption)} onAdd={(agentId) => {
+            setShownIds([...shownIds, agentId]);
+            setMemberIds([...memberIds, agentId]);
+          }} />
         ) : null}
       </div>
       {isChannel ? (
         <div className="fv-field">
           <label htmlFor={`${id}-primary`}>Primary agent</label>
-          <select id={`${id}-primary`} className="fv-select" value={lead} onChange={(event) => setPrimary(event.target.value)}>
-            <option value="">Choose who leads this channel</option>
-            {handles.map((handle) => <option key={handle} value={handle}>{handle}</option>)}
-          </select>
+          <Select id={`${id}-primary`} label="Primary agent" value={lead} placeholder="Choose who leads this channel"
+            options={handles.map((handle) => ({ value: handle, label: handle }))} onChange={setPrimary} />
         </div>
       ) : null}
       <div className="fv-field">
@@ -199,20 +196,17 @@ function DraftAgent({ id, agent, included, optional, onInclude, onChange }: {
           </div>
           <div className="fv-field">
             <label htmlFor={`${id}-harness`}>CLI</label>
-            <select id={`${id}-harness`} className="fv-select" value={agent.harness} onChange={(event) => {
-              const next = installed.find((item) => item.harness === event.target.value);
-              onChange({ harness: event.target.value, model: (next?.models.find((model) => model.default) ?? next?.models[0])?.id ?? "" });
-            }}>
-              {installed.some((item) => item.harness === agent.harness) ? null : <option value={agent.harness}>{harnessLabel(agent.harness)}</option>}
-              {installed.map((item) => <option key={item.harness} value={item.harness}>{harnessLabel(item.harness)}</option>)}
-            </select>
+            <Select id={`${id}-harness`} label="CLI" value={agent.harness} placeholder={harnessLabel(agent.harness)}
+              options={installed.map((item) => ({ value: item.harness, label: harnessLabel(item.harness), icon: <ProviderLogo harness={item.harness} /> }))}
+              onChange={(harness) => {
+                const next = installed.find((item) => item.harness === harness);
+                onChange({ harness, model: (next?.models.find((model) => model.default) ?? next?.models[0])?.id ?? "" });
+              }} />
           </div>
           <div className="fv-field">
             <label htmlFor={`${id}-model`}>Model</label>
-            <select id={`${id}-model`} className="fv-select" value={agent.model} onChange={(event) => onChange({ model: event.target.value })}>
-              {models.some((model) => model.id === agent.model) ? null : <option value={agent.model}>{agent.model || "Choose a model"}</option>}
-              {models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
-            </select>
+            <Select id={`${id}-model`} label="Model" value={agent.model} placeholder={agent.model || "Choose a model"}
+              options={models.map((model) => ({ value: model.id, label: model.label }))} onChange={(model) => onChange({ model })} />
           </div>
           <div className="fv-field chat-draft-wide">
             <label htmlFor={`${id}-description`}>Description</label>

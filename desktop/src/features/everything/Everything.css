@@ -386,9 +386,9 @@
 
 .everything-channel {
   display: grid;
-  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-100);
-  padding-block: var(--space-250);
+  padding-block: var(--space-300);
 }
 
 .everything-channel + .everything-channel {
@@ -398,7 +398,11 @@
 .everything-channel-head {
   display: flex;
   align-items: center;
-  width: 100%;
+}
+
+/* The glyph, not its hit area, lines up with the text's right edge. */
+.everything-channel-head .fv-icon-btn {
+  margin-right: calc(var(--space-150) * -1);
 }
 
 .everything-channel-name {
@@ -435,17 +439,98 @@
   white-space: nowrap;
 }
 
-.everything-purpose,
 .everything-summary {
-  margin: 0;
   color: var(--text-2);
-  font-size: 13px;
+  font: 400 13px/1.55 var(--font-sans);
   overflow-wrap: anywhere;
 }
 
-.everything-summary {
-  width: 100%;
-  white-space: pre-wrap;
+/* At rest a row shows what the channel is for; the rest is behind Show summary. */
+.everything-summary.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.everything-summary > * {
+  margin: 0 0 var(--space-250);
+}
+
+.everything-summary > :last-child {
+  margin-bottom: 0;
+}
+
+.everything-summary :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--space-300) 0 var(--space-100);
+  color: var(--text-1);
+  font: var(--type-label);
+}
+
+.everything-summary :is(ul, ol) {
+  padding-left: 1.3em;
+}
+
+.everything-summary ul {
+  list-style: disc;
+}
+
+.everything-summary li + li {
+  margin-top: var(--space-100);
+}
+
+.everything-summary li::marker {
+  color: var(--text-3);
+}
+
+.everything-summary :is(strong, a) {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.everything-summary code {
+  font: 400 0.92em/1.4 var(--font-mono);
+}
+
+.everything-channel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-200);
+  min-height: 24px;
+}
+
+.everything-summary-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-100);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-2);
+  font: var(--type-label);
+  cursor: pointer;
+}
+
+.everything-summary-toggle:hover {
+  color: var(--text-1);
+}
+
+.everything-summary-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+
+.everything-summary-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.everything-channel-error {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-200);
 }
 
 .everything-empty {
@@ -530,7 +615,9 @@
   .chat-answer .fv-icon-btn,
   .chat-card .pick-row,
   .everything-setup .pick-row,
-  .everything-channel-name {
+  .everything-channel-name,
+  .everything-summary-toggle,
+  .everything-channel-error .fv-btn {
     min-height: 44px;
   }
 

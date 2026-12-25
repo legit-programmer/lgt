@@ -88,7 +88,8 @@ it("needs a leader before a channel can be created, and shows why the server ref
   const create = screen.getByRole("button", { name: "Create channel" });
   fireEvent.click(screen.getByRole("button", { name: "Include sona" }));
   expect(create).toHaveProperty("disabled", true);
-  fireEvent.change(screen.getByLabelText("Primary agent"), { target: { value: "mara" } });
+  fireEvent.keyDown(screen.getByLabelText("Primary agent"), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "mara" }));
   expect(create).toHaveProperty("disabled", false);
   fireEvent.click(create);
   expect((await screen.findByRole("alert")).textContent).toBe("@sona is already taken");
@@ -135,15 +136,39 @@ it("sets up with an agent, no channel preselected, and the chosen alias", async 
 
 it("connects, refreshes and disconnects channels from its panel", async () => {
   mount(<EverythingPanel state={state()} onOpenChannel={vi.fn()} />);
-  expect([...screen.getByLabelText("Connect a channel").querySelectorAll("option")].map((option) => option.textContent))
-    .toEqual(["Connect a channel…", "#design"]);
-  fireEvent.change(screen.getByLabelText("Connect a channel"), { target: { value: "c2" } });
+  fireEvent.keyDown(screen.getByRole("button", { name: "Connect a channel" }), { key: "Enter" });
+  const design = await screen.findByRole("menuitem");
+  expect(design.textContent).toBe("design");
+  fireEvent.click(design);
   await waitFor(() => expect(api.connectEverything).toHaveBeenCalledWith("c2"));
-  fireEvent.click(screen.getByRole("button", { name: "Update the summary of backend" }));
+  const actions = screen.getByRole("button", { name: "Actions for backend" });
+  fireEvent.keyDown(actions, { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Update summary" }));
   await waitFor(() => expect(api.summarizeForEverything).toHaveBeenCalledWith("c1"));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Disconnect backend" })).toHaveProperty("disabled", false));
-  fireEvent.click(screen.getByRole("button", { name: "Disconnect backend" }));
+  await waitFor(() => expect(actions).toHaveProperty("disabled", false));
+  fireEvent.keyDown(actions, { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
   await waitFor(() => expect(api.disconnectEverything).toHaveBeenCalledWith("c1"));
+});
+
+it("shows what a connected channel is for, and its full summary on request", () => {
+  const summary = "Auth work.\n\n### Open\n- **mara** has the login fix";
+  mount(<EverythingPanel state={state({ channels: [{ ...state().channels[0], summary }] })} onOpenChannel={vi.fn()} />);
+  expect(screen.getByText("Auth work.")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Open" })).toBeNull();
+  const toggle = screen.getByRole("button", { name: "Show the summary of backend" });
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("heading", { name: "Open" })).toBeTruthy();
+  expect(screen.getByText(/has the login fix/)).toBeTruthy();
+});
+
+it("offers another try when a summary failed", async () => {
+  mount(<EverythingPanel state={state({ channels: [{ ...state().channels[0], summary: "", summary_status: "failed", summary_error: "The CLI timed out" }] })}
+    onOpenChannel={vi.fn()} />);
+  expect(screen.getByText("The CLI timed out")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(api.summarizeForEverything).toHaveBeenCalledWith("c1"));
 });
 
 it("pins Everything in the sidebar and keeps it out of the channel list", () => {

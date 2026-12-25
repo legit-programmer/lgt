@@ -3,7 +3,7 @@ id: 20261224-everything
 title: Everything
 tags: [backend, desktop, routing, runs, context, ui]
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 related: [20261008-routing, 20261008-dispatch-and-queue, 20261008-context-and-sessions, 20261008-live-state, 20261008-event-store, 20261008-harness-adapters, 20261008-screens, 20261008-timeline-model, 20261008-run-lifecycle, 20261012-mobile-client, 20261008-full-permission-agents, 20261208-message-steering]
 summary: The one conversation that works across channels - setup, connected channels and summaries, the action block, delegated tasks, the @chief alias, proposals and questions, loop limits, and the messaging-style UI.
 ---
@@ -26,7 +26,7 @@ Its turns set `Turn.chat_only`, so the CLI gets no tools ([full permissions](../
 
 ## Channels and summaries
 
-The person connects channels; none are connected at first. Channels it creates with approval are connected automatically. Connecting requests a summary from the workspace checkpoint summarizer, never from the channel's agents. Summaries run two at a time, start from the previous one, and call no model when nothing is new. The agent asks for a fresh one with `summarize`.
+The person connects channels; none are connected at first. Channels it creates with approval are connected automatically. Connecting requests a summary from the workspace checkpoint summarizer, never from the channel's agents. Summaries run two at a time, start from the previous one, and call no model when nothing is new. The agent asks for a fresh one with `summarize`. The prompt (`_summary_input`) asks for skimmable Markdown: one sentence on what the channel is for, then short headings with bullets.
 
 ## Actions
 
@@ -71,7 +71,7 @@ What the agent needs to know arrives as `everything_inbox` events, which queue a
 - Receipts: the person's latest message shows **Delivered**, then **Seen** with the time once the run that picked it up is running. The typing bubble starts then too. Its text comes from `activity.phase` in the `everything` frame (`Everything._activity` follows the trigger and the streamed reply), worded by `activityLines`; a long step moves on to a second line, such as "Looking through your channels". A message waiting behind another reply keeps **Delivered** and a Cancel button.
 - `TaskChip.tsx`: one chip per task, under each message that started or continued it. Live activity comes from the `everything` frame, the final status from the log.
 - `ChannelPanel.tsx`: a chip opens its channel beside the chat, with a live timeline, threads and composer (`useConversation`).
-- `EverythingPanel.tsx`: connected channels, summaries, agent and alias.
+- `EverythingPanel.tsx`: connected channels, agent and alias. A channel row shows two lines on what the channel is for (its purpose, or the summary's first paragraph) and when the summary was updated. **Show summary** opens the rest as Markdown; summaries written before 2026-12-25 are plain paragraphs. The ⋯ menu holds **Open channel**, **Update summary** and **Disconnect**, and a failed summary shows its error with **Try again**.
 - `QuestionCard.tsx`, `ProposalCard.tsx`: the cards.
 
 The sidebar pins it above the other rows and leaves it out of Channels. Composers elsewhere suggest the alias, in DMs too.
