@@ -126,7 +126,7 @@ describe("taskView", () => {
     [task({ status: "pending" }), undefined, { state: "queued" }],
     [task({ status: "finished" }), undefined, { state: "success", label: "Done" }],
     [task({ status: "failed", error: "No such agent" }), undefined, { state: "failed", detail: "No such agent" }],
-    [task({ status: "cancelled" }), undefined, { state: "idle", label: "Stopped" }],
+    [task({ status: "cancelled" }), undefined, { state: "stopped", label: "Stopped" }],
   ])("describes %o", (logged, open, expected) => {
     expect(taskView(logged, open)).toMatchObject(expected);
   });

@@ -45,7 +45,8 @@ export function clock(ms: number): string {
 /** A finished duration: 0.1s, 48s, 1m 52s, 2h 4m. */
 export function duration(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return "";
-  if (ms < 1000) return `${(Math.max(ms, 0) / 1000).toFixed(1)}s`;
+  if (ms < 50) return "<0.1s";
+  if (ms < 1000) return `${(ms / 1000).toFixed(1)}s`;
   if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
   const seconds = Math.round(ms / 1000);
   if (seconds < 60) return `${seconds}s`;

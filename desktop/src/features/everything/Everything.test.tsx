@@ -21,7 +21,7 @@ const api = vi.hoisted(() => ({
 vi.mock("../../api/client", () => ({ api, ApiError: class extends Error {}, isRemoteConnection: () => false, isTauri: () => false, quitWorkspace: vi.fn() }));
 vi.mock("../../components/TopBar", () => ({ TopBarSlot: () => null }));
 
-const agent = (id: string, handle: string) => ({ agent_id: id, handle, name: handle, description: "", hue: 0, avatar: null,
+const agent = (id: string, handle: string) => ({ agent_id: id, handle, name: handle, description: "", hue: 0, avatar: null, harness: "claude", model: "sonnet",
   retired_at: null, created_at: id, dm_channel_id: null }) as unknown as Agent;
 const channel = (id: string, name: string, extra: Partial<ChannelSummary> = {}) => ({ channel_id: id, kind: "channel", name, archived_at: null,
   members: [], active_runs: [], unread_count: 0, preview: null, last_activity_at: "2026-12-24T10:00:00Z", created_at: "2026-12-24T10:00:00Z",

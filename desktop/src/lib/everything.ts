@@ -206,7 +206,7 @@ export function activityLines({ phase, channel_name: channel }: EverythingActivi
 }
 
 export interface TaskView {
-  state: "working" | "queued" | "success" | "failed" | "idle";
+  state: "working" | "queued" | "success" | "failed" | "stopped";
   label: string;
   /** What is happening now, or why it failed. */
   detail: string | null;
@@ -232,6 +232,6 @@ export function taskView(task: EverythingTaskPayload, live: EverythingLiveTask |
     case "failed":
       return { state: "failed", label: "Failed", detail: task.error, agentIds: fallback };
     case "cancelled":
-      return { state: "idle", label: "Stopped", detail: task.error, agentIds: fallback };
+      return { state: "stopped", label: "Stopped", detail: task.error, agentIds: fallback };
   }
 }

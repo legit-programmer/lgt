@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import type { SkillEntry } from "../../api/types";
 import { ProviderLogo } from "../../components/ProviderLogo";
-import { harnessLabel } from "../../lib/agents";
+import { harnessTitle } from "../../lib/agents";
 import { useUi } from "../../store/ui";
 import { reportError } from "../../store/workspace";
 
@@ -33,7 +33,7 @@ export function SkillDialog({ skill, channelId, kind, onChoose, onClose, onRefre
       <Dialog.Content className="fv-dialog fv-glass">
         <Dialog.Title className="fv-dialog-title"><ProviderLogo harness={skill.harness} /> /{skill.name}</Dialog.Title>
         <Dialog.Description className="fv-dialog-desc">
-          {skill.description}<br />{harnessLabel(skill.harness)} · {skill.plugin_id ?? skill.scope}
+          {skill.description}<br />{harnessTitle(skill.harness)} · {skill.plugin_id ?? skill.scope}
         </Dialog.Description>
         <p className="fv-meta">{skill.required_tools === null ? "Permission requirements are unknown. The agent's tool policy applies during execution."
           : `Declared required tools: ${skill.required_tools.join(", ") || "none"}.`}</p>
@@ -49,7 +49,7 @@ export function SkillDialog({ skill, channelId, kind, onChoose, onClose, onRefre
                 Change backend or tools
               </button>
               {agent.reason_code === "harness_mismatch" ? <button className="fv-btn fv-btn--sm" disabled={!skill.enabled}
-                onClick={() => edit(agent.agent_id, skill.harness)}>Switch to {harnessLabel(skill.harness)}</button> : null}
+                onClick={() => edit(agent.agent_id, skill.harness)}>Switch to {harnessTitle(skill.harness)}</button> : null}
             </>}
           </div>)}
           {kind === "channel" ? <>
@@ -59,7 +59,7 @@ export function SkillDialog({ skill, channelId, kind, onChoose, onClose, onRefre
               </button>)}
             <button className="fv-btn fv-btn--sm" disabled={!skill.enabled} onClick={() => {
               onClose(); navigate({ kind: "agent-new", returnTo, harness: skill.harness, addToChannelId: channelId });
-            }}>Create a {harnessLabel(skill.harness)} agent</button>
+            }}>Create a {harnessTitle(skill.harness)} agent</button>
           </> : null}
         </div>
         <div className="fv-dialog-actions"><Dialog.Close asChild><button className="fv-btn fv-btn--ghost">Close</button></Dialog.Close></div>

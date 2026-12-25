@@ -2,7 +2,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronDown, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Agent } from "../api/types";
-import { harnessLabel } from "../lib/agents";
+import { cliTitle } from "../lib/agents";
 import { AgentAvatar } from "./Avatar";
 
 export interface SelectOption {
@@ -14,7 +14,7 @@ export interface SelectOption {
 }
 
 export function agentOption(agent: Agent): SelectOption {
-  return { value: agent.agent_id, label: agent.handle, detail: `${harnessLabel(agent.harness)} · ${agent.model}`, icon: <AgentAvatar agent={agent} /> };
+  return { value: agent.agent_id, label: agent.handle, detail: cliTitle(agent), icon: <AgentAvatar agent={agent} /> };
 }
 
 function OptionText({ option }: { option: SelectOption }) {

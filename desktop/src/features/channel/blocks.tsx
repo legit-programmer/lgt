@@ -14,7 +14,7 @@ import { EverythingMark } from "../../components/EverythingMark";
 import { Collapsible } from "../../components/Collapsible";
 import { Markdown } from "../../components/Markdown";
 import { Elapsed, StatusBadge, WorkingDots } from "../../components/Status";
-import { hueStyle } from "../../lib/agents";
+import { authorName, hueStyle } from "../../lib/agents";
 import { bytes, clockTime, dayTime, displayPath, duration, plural, relativePaths } from "../../lib/format";
 import {
   lastLine, threadCounts, toolGroupSummary, toolName, type DelegatedBlock, type HumanBlock, type RunBlock, type ThreadInfo, type ToolEntry,
@@ -45,13 +45,12 @@ export interface BlockContext {
   onReply: (seq: number, selection?: string) => void;
 }
 
-export function MessageContent({ message, text, ctx, collapsible, inThread, latestReply }: {
+export function MessageContent({ message, text, ctx, collapsible, inThread }: {
   message: WorkspaceEvent<MessagePayload>; text: string; ctx: BlockContext;
   /** Cap a long body with a fade and Show more (the person's own messages). */
   collapsible?: boolean;
   /** Threads have no Reply gutter; their save control sits inline. */
   inThread?: boolean;
-  latestReply?: boolean;
 }) {
   const body = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<string | null>(null);
@@ -62,7 +61,6 @@ export function MessageContent({ message, text, ctx, collapsible, inThread, late
   }, []);
   return (
     <div className="fv-reply-message" data-seq={message.seq} data-message-seq={message.seq}>
-      {latestReply ? <div className="fv-meta fv-latest-reply">Latest reply</div> : null}
       {message.payload.reply ? <ReplyQuoteView quote={message.payload.reply} displayName={ctx.displayName} /> : null}
       <div ref={body} className="fv-message-text">
         {collapsible
@@ -80,7 +78,7 @@ export function MessageContent({ message, text, ctx, collapsible, inThread, late
       </button> : null}
       <div className={`fv-reply-actions${selection ? " has-selection" : ""}`}>
         {!ctx.archived && !inThread ? <button className="fv-btn fv-btn--ghost fv-btn--sm" aria-label={`Reply to message #${message.seq}`}
-          onClick={() => ctx.onReply(message.seq)}><Reply /> Reply</button> : null}
+          onClick={() => ctx.onReply(message.seq)} title="Reply"><Reply /> <span className="action-label">Reply</span></button> : null}
         {(message.author_kind === "human" || message.author_kind === "agent") ? (
           <SaveMessageButton channelId={message.channel_id} seq={message.seq} />
         ) : null}
@@ -219,7 +217,7 @@ export function DelegatedMessage({ block, ctx }: { block: DelegatedBlock; ctx: B
       <EverythingMark />
       <div style={{ minWidth: 0 }}>
         <div className="fv-msg-head">
-          <span className="fv-msg-author">{payload.author_handle ?? "Everything"}</span>
+          <span className="fv-msg-author">Everything</span>
           {block.queuedFor.length ? (
             <span className="fv-chip fv-chip--queued">
               <Clock /> {`queued → ${block.queuedFor.map((id) => ctx.agents[id]?.handle ?? "agent").join(", ")}`}
@@ -237,7 +235,7 @@ export function DelegatedMessage({ block, ctx }: { block: DelegatedBlock; ctx: B
 
 // Agent run segments --------------------------------------------------------
 
-export function RunSegment({ block, ctx, latestReplySeq }: { block: RunBlock; ctx: BlockContext; latestReplySeq?: number }) {
+export function RunSegment({ block, ctx }: { block: RunBlock; ctx: BlockContext }) {
   const agent = ctx.agents[block.agentId];
   const run = block.runId ? ctx.runs[block.runId] : undefined;
   const partial = useWorkspace((s) => (block.live && block.runId ? s.partials[block.runId]?.text : undefined));
@@ -282,8 +280,7 @@ export function RunSegment({ block, ctx, latestReplySeq }: { block: RunBlock; ct
         ) : null}
         <div className="fv-msg-body">
           {block.messages.map((message) => (
-            <MessageContent key={message.seq} message={message} text={message.payload.text} ctx={ctx}
-              latestReply={message.seq === latestReplySeq} />
+            <MessageContent key={message.seq} message={message} text={message.payload.text} ctx={ctx} />
           ))}
           {live && partial && !thread ? (
             <div className="partial-text">
@@ -482,7 +479,7 @@ export function RunEnd({ event, ctx }: { event: WorkspaceEvent<RunStatusPayload>
     <div className="fv-run" title={payload.error?.message} data-seq={event.seq}>
       <Square />
       <AgentChip agent={agent} />
-      <span>run cancelled{payload.duration_ms !== null && payload.duration_ms !== undefined ? ` after ${duration(payload.duration_ms)}` : ""}</span>
+      <span>run stopped{payload.duration_ms !== null && payload.duration_ms !== undefined ? ` after ${duration(payload.duration_ms)}` : ""}</span>
     </div>
   );
 }
@@ -504,6 +501,7 @@ export function Divider({ event, variant }: { event: WorkspaceEvent; variant: "r
 }
 
 export function Notice({ event, ctx }: { event: WorkspaceEvent; ctx: BlockContext }) {
+  const everythingAlias = useWorkspace((s) => s.everything?.alias);
   const payload = event.payload as Record<string, unknown>;
   const handle = (id: unknown, fallback: unknown) => (typeof id === "string" && ctx.agents[id]?.handle) || String(fallback ?? "agent");
   switch (event.kind) {
@@ -539,7 +537,7 @@ export function Notice({ event, ctx }: { event: WorkspaceEvent; ctx: BlockContex
       return (
         <div className="fv-notice">
           <CornerDownRight />
-          <span>{payload.author_handle ? `@${String(payload.author_handle)}` : "you"} steered a message into {handle(String(payload.agent_id), "agent")}'s current turn</span>
+          <span>{payload.author_handle ? authorName(String(payload.author_handle), everythingAlias) : "you"} steered a message into {handle(String(payload.agent_id), "agent")}'s current turn</span>
         </div>
       );
     case "delivery_cancelled": {

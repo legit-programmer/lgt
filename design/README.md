@@ -4,7 +4,7 @@ Lgt is a desktop workspace where a person talks to a team of AI agents, each bac
 
 - **Messages first, machinery second.** Human and agent prose sits on `surface-2` in `body`. Tool calls, results and notices sit in `well` in `mono`/`meta` and `text-3`. Never make a tool row louder than the message it belongs to.
 - **Status is never colour alone.** Every status pairs a glyph, a word and a colour: hollow ring + "idle" (`idle`), three-dot triangle + "working 0:42" with a skeleton shimmer (`working`, plain white / ink), filled square + "failed" (`failed`), clock + "queued → reviewer" (`queued`), check + "done" (`success`), disc + "needs you" (`accent`).
-- **One accent.** `accent` amber means "act here": primary buttons, send, toggles that are on, unread markers, the streaming caret. It marks no status except "needs you", and never becomes an agent colour.
+- **One accent.** `accent` amber means "act here": primary buttons, send, switches that are on, the selected choice, unread markers, the streaming caret. It marks no status except "needs you", and never becomes an agent colour.
 - **Soft to touch, calm to read.** Every control is a pill (`radius-full`) at `size-control` (34px) with a two-stop gradient (`button-hi` → `button-lo`, or `accent-hi` → `accent-lo` for primary), a 1px `button-sheen` top highlight and `shadow-button` / `shadow-primary` beneath. Containers round up as they grow: `radius-md` rows and inputs, `radius-lg` menus and wells, `radius-xl` the composer and dialogs. Tool rows stay compact at `size-tool-row` (26px). No motion except the working dots, the working text shimmer and the streaming caret; all stop under `prefers-reduced-motion` (the three dots stay as a still triangle and the text sits at full `working`).
 
 ## Glass: where it goes and where it does not
@@ -23,7 +23,7 @@ Stay **solid**: the left sidebar (`surface-1`), the right detail panel (`surface
 - Grounds step up in order: `surface-0` window → `surface-1` sidebar → `surface-2` pane → `surface-3` raised → `surface-4` hover. `well` is recessed: tool rows, code, paths, inputs.
 - Text: `text-1` for prose and names, `text-2` for secondary copy and labels, `text-3` for meta. All three hold 4.5:1 on every surface and on `well` in both themes.
 - Lines: `stroke-1` hairlines between messages, `stroke-2` for headers and divider rules, `stroke-control` (3:1+) for input, toggle and secondary-button borders.
-- The person's own messages tint with `accent-soft`; mentions and links use `accent-text`. Put `on-accent` on every `accent` fill — never white.
+- The person's own messages sit in a `chat-me` bubble; mentions and links use `accent-text`. Put `on-accent` on every `accent` fill — never white.
 - Focus: a solid 2px `focus` ring with 2px offset on every interactive element.
 
 ## Agent identity
@@ -40,7 +40,7 @@ Figtree for prose and UI, IBM Plex Mono for anything the machine owns (load Figt
 
 - `body` for all message prose. `title` for the channel name and panel titles. `display` only on empty states.
 - `agent-name` for agent names everywhere. `mono` for paths, tool names, tool inputs, inline code and slash commands. `meta` for times, sizes, durations and CLI labels.
-- `label` for section labels: UPPERCASE Figtree 600 with 0.9px tracking, e.g. DIRECT MESSAGES, CHANNELS, CONVERSATION. Menus group items under these labels with a `fv-menu-sep` rule between groups. UI copy is sentence case; never Title Case buttons.
+- `label` for section labels: sentence case Figtree 600, e.g. Direct messages, Channels. Menus group items under these labels with a `fv-menu-sep` rule between groups. UI copy is sentence case; never Title Case buttons.
 
 ## Message blocks
 
@@ -48,7 +48,7 @@ The timeline is built from these blocks only (see each component):
 
 | Block | Component | Ground |
 | --- | --- | --- |
-| Human message | `fv-msg fv-msg--human` | `accent-soft`, circle avatar |
+| Human message | `fv-msg fv-msg--human` | `chat-me` bubble on the right, circle avatar |
 | Agent message | `fv-msg` with `fv-name` + `fv-cli` | none (flat on `surface-2`), square avatar |
 | Tool call / result / error / group | `fv-tools` → `fv-tool` | `well`; error rows `failed-soft` |
 | Routing notice | `fv-notice` | none; `meta` in `text-3` |

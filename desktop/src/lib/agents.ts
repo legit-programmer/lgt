@@ -16,18 +16,6 @@ export function hueStyle(agent: Pick<Agent, "hue"> | null | undefined): CSSPrope
   return { "--h": hueVar(agent?.hue) } as CSSProperties;
 }
 
-export const HARNESS_LABEL: Record<string, string> = {
-  claude: "claude",
-  claude_code: "claude",
-  codex: "codex",
-  gemini: "gemini",
-  custom: "custom",
-};
-
-export function harnessLabel(harness: string): string {
-  return HARNESS_LABEL[harness] ?? harness;
-}
-
 const HARNESS_TITLE: Record<string, string> = {
   claude: "Claude", claude_code: "Claude", codex: "Codex", gemini: "Gemini", custom: "Custom",
 };
@@ -36,18 +24,29 @@ export function harnessTitle(harness: string): string {
   return HARNESS_TITLE[harness] ?? harness;
 }
 
-/** "Claude · Sonnet" for cards: the catalog's model label as written, or the raw model id. */
-export function cliTitle(agent: Agent, harnesses?: Harness[]): string {
-  const catalog = harnesses?.find((h) => h.harness === agent.harness);
-  const model = catalog?.models.find((m) => m.id === agent.model);
-  return `${harnessTitle(agent.harness)} · ${model?.label ?? agent.model}`;
+/** A model without its catalog label: "sonnet" reads "Sonnet", and an exact id such as gpt-6.2-sol stays as it is. */
+export function modelTitle(model: string): string {
+  return /^[a-z]+$/.test(model) ? model.charAt(0).toUpperCase() + model.slice(1) : model;
 }
 
-/** "claude · sonnet" using the catalog's label when one is known. */
-export function cliLine(agent: Agent, harnesses?: Harness[]): string {
+/** "Claude · Sonnet": the catalog's model label as written, or the model id. */
+export function cliTitle(agent: Pick<Agent, "harness" | "model">, harnesses?: Harness[]): string {
   const catalog = harnesses?.find((h) => h.harness === agent.harness);
   const model = catalog?.models.find((m) => m.id === agent.model);
-  return `${harnessLabel(agent.harness)} · ${(model?.label ?? agent.model).toLowerCase()}`;
+  return `${harnessTitle(agent.harness)} · ${model?.label ?? modelTitle(agent.model)}`;
+}
+
+/** How a CLI stands on this computer, in the same words on every screen. */
+export function cliState(harness: Pick<Harness, "found" | "error" | "auth">): { text: string; tone: string } {
+  if (!harness.found) return { text: "Not installed", tone: "fv-chip--failed" };
+  if (harness.error) return { text: "Needs a check", tone: "fv-chip--failed" };
+  if (harness.auth === "signed_out") return { text: "Sign in", tone: "fv-chip--failed" };
+  return { text: "Ready", tone: "fv-chip--success" };
+}
+
+/** Everything signs with its alias, which is only how you call it; an author is shown under the name on the sidebar. */
+export function authorName(handle: string, everythingAlias: string | undefined): string {
+  return handle === everythingAlias || handle === "everything" ? "Everything" : handle;
 }
 
 export function activeAgents(agents: Record<string, Agent>): Agent[] {

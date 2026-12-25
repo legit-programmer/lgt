@@ -7,7 +7,7 @@ import { api, ApiError } from "../../api/client";
 import type { Agent, AgentInput, Avatar, Harness, HarnessModel } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
 import { TopBarSlot } from "../../components/TopBar";
-import { harnessLabel, hueStyle } from "../../lib/agents";
+import { cliState, cliTitle, harnessTitle, hueStyle } from "../../lib/agents";
 import { pickFolder } from "../../lib/folder";
 import { displayPath, plural } from "../../lib/format";
 import { useUi } from "../../store/ui";
@@ -212,7 +212,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
 
   const model = catalog?.models.find((m) => m.id === form.model);
   const previewAgent = { name: form.handle || "new-agent", hue: agent?.hue ?? Object.keys(useWorkspace.getState().agents).length % 8, avatar: form.avatar };
-  const cliText = `${harnessLabel(form.harness || "cli")} · ${(model?.label ?? form.model) || "model"}`.toLowerCase();
+  const cliText = form.harness ? cliTitle({ harness: form.harness, model: form.model || "model" }, catalog ? [catalog] : undefined) : "Choose a CLI";
   const cwdText = form.defaultCwd ? displayPath(form.defaultCwd) : null;
 
   return (
@@ -299,7 +299,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
                     <div className="fv-segmented model-picker" role="group" aria-label="Model">
                       {catalog.models.map((m) => (
                         <button type="button" key={m.id} aria-pressed={form.model === m.id} onClick={() => update({ model: m.id, reasoningEffort: m.default_reasoning_effort ?? null })}>
-                          {m.label.toLowerCase()}
+                          {m.label}
                         </button>
                       ))}
                     </div>
@@ -312,10 +312,10 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
                 <div className="fv-field">
                   <span className="fv-field-label">Reasoning</span>
                   <div className="fv-segmented model-picker" role="group" aria-label="Reasoning">
-                    <button type="button" aria-pressed={form.reasoningEffort === null} onClick={() => update({ reasoningEffort: null })}>default</button>
+                    <button type="button" aria-pressed={form.reasoningEffort === null} onClick={() => update({ reasoningEffort: null })}>Default</button>
                     {model.reasoning_modes.map((mode) => (
                       <button type="button" key={mode.id} aria-pressed={form.reasoningEffort === mode.id} onClick={() => update({ reasoningEffort: mode.id })}>
-                        {mode.label.toLowerCase()}
+                        {mode.label}
                       </button>
                     ))}
                   </div>
@@ -366,7 +366,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
                   </>
                 ) : (
                   <span className="fv-hint">
-                    {catalog ? `${harnessLabel(catalog.harness)} doesn't enforce tool allowlists, so this agent can use every tool its CLI provides.` : "Choose a CLI first."}
+                    {catalog ? `${harnessTitle(catalog.harness)} doesn't enforce tool allowlists, so this agent can use every tool its CLI provides.` : "Choose a CLI first."}
                   </span>
                 )}
               </div>
@@ -453,22 +453,14 @@ function CliCard({ harness, selected, onSelect }: { harness: Harness; selected: 
     : harness.found
       ? [harness.path ? displayPath(harness.path, 34) : null, harness.version].filter(Boolean).join(" · ")
       : "not found on PATH");
-  const badge = custom
-    ? { text: "command", tone: "" }
-    : missing
-      ? { text: "install", tone: "fv-chip--failed" }
-      : harness.error
-        ? { text: "check CLI", tone: "fv-chip--failed" }
-      : harness.auth === "signed_out"
-        ? { text: "sign in", tone: "fv-chip--failed" }
-        : { text: "detected", tone: "fv-chip--success" };
+  const badge = custom ? { text: "Command", tone: "" } : cliState(harness);
   return (
     <button type="button" role="radio" aria-checked={selected} disabled={missing}
       className={`cli-card${selected ? " is-selected" : ""}`} onClick={onSelect} title={detail}>
       <span className="fv-radio" data-checked={selected} />
       <span className="cli-icon"><ProviderLogo harness={harness.harness} /></span>
       <span className="cli-text">
-        <span className="cli-name">{harnessLabel(harness.harness)}</span>
+        <span className="cli-name">{harnessTitle(harness.harness)}</span>
         <span className="cli-detail">{detail}</span>
       </span>
       <span className={`fv-chip ${badge.tone}`}>{badge.text}</span>

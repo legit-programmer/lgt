@@ -45,9 +45,6 @@ export function Timeline({ channelId, ctx, anchorSeq, empty, render }: TimelineP
   const events = useMemo(() => (timeline ? sortedEvents(timeline.events) : []), [timeline]);
   const blocks = useMemo(() => buildTimeline(events, runs, queue), [events, runs, queue]);
   const latestSeq = events.length ? events[events.length - 1].seq : 0;
-  const latestReplySeq = blocks.reduce((latest, block) => (
-    block.type === "run" && !block.live ? Math.max(latest, block.messages.at(-1)?.seq ?? 0) : latest
-  ), 0);
   const hasNewActivity = awayAt !== null && latestSeq > awayAt;
 
   // Keep the view pinned to the newest block while content grows (streaming).
@@ -166,7 +163,7 @@ export function Timeline({ channelId, ctx, anchorSeq, empty, render }: TimelineP
             ? <TimelineSkeleton rows={2} />
             : <div className="timeline-older fv-meta">Scroll up for earlier messages</div>
         ) : null}
-        {render ? render(events) : blocks.map((block) => <BlockView key={block.key} block={block} ctx={ctx} latestReplySeq={latestReplySeq} />)}
+        {render ? render(events) : blocks.map((block) => <BlockView key={block.key} block={block} ctx={ctx} />)}
       </div>
       {awayAt !== null ? (
         <div className="timeline-jump">
@@ -207,14 +204,14 @@ function TimelineSkeleton({ rows }: { rows: number }) {
   );
 }
 
-function BlockView({ block, ctx, latestReplySeq }: { block: Block; ctx: BlockContext; latestReplySeq: number }) {
+function BlockView({ block, ctx }: { block: Block; ctx: BlockContext }) {
   switch (block.type) {
     case "human":
       return block.deleted ? null : <HumanMessage block={block} ctx={ctx} />;
     case "delegated":
       return <DelegatedMessage block={block} ctx={ctx} />;
     case "run":
-      return <RunSegment block={block} ctx={ctx} latestReplySeq={latestReplySeq} />;
+      return <RunSegment block={block} ctx={ctx} />;
     case "routing":
       return <RoutingNotice event={block.event} ctx={ctx} />;
     case "run_end":

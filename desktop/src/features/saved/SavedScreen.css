@@ -3,9 +3,6 @@
   margin: 0 auto;
   padding: var(--space-400);
 }
-.fv-saved-heading {
-  margin: 0 0 var(--space-200);
-}
 .fv-saved-empty {
   margin-top: var(--space-400);
   color: var(--text-2);

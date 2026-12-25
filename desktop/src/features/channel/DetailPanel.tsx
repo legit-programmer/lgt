@@ -10,9 +10,9 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import type { Agent, ChannelSummary, ContextStats, HarnessLimits, LimitWindow, Run } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
-import { StatusBadge } from "../../components/Status";
+import { StatusBadge, runState } from "../../components/Status";
 import { activeAgents, cliTitle, hueStyle } from "../../lib/agents";
-import { clockTime, dayTime, duration, plural, relativeTime, shortPath, tokens } from "../../lib/format";
+import { clockTime, dayTime, duration, plural, relativeTime, displayPath, tokens } from "../../lib/format";
 import { useUi } from "../../store/ui";
 import { contextKey, reportError, useWorkspace } from "../../store/workspace";
 
@@ -80,7 +80,7 @@ function ChannelFacts({ channel, members }: { channel: ChannelSummary; members: 
         <dt>Folder</dt>
         <dd className="channel-facts-path" title={channel.cwd}>
           {channel.cwd_managed ? <span className="channel-facts-note">Managed by Lgt</span> : null}
-          <span className="fv-mono">{shortPath(channel.cwd)}</span>
+          <span className="fv-mono">{displayPath(channel.cwd, 34)}</span>
         </dd>
       </dl>
     </section>
@@ -251,7 +251,7 @@ function AgentFacts({ agent, channel, expanded, factsId }: {
           <dd>
             {run ? (
               <button className="agent-row-run" onClick={() => showRuns(agent.agent_id, run.run_id)}>
-                {capitalize(run.status)} · {run.started_at ? relativeTime(run.started_at) : "queued"} · {tokens(run.tokens_total)} tokens
+                {capitalize(runState(run.status))} · {run.started_at ? relativeTime(run.started_at) : "queued"} · {tokens(run.tokens_total)} tokens
               </button>
             ) : last.isSuccess ? "None here" : "–"}
           </dd>
@@ -318,16 +318,8 @@ function RunTab({ channel, members }: { channel: ChannelSummary; members: Agent[
   );
 }
 
-function runState(run: Run): "working" | "queued" | "failed" | "success" | "idle" {
-  if (run.status === "running" || run.status === "starting") return "working";
-  if (run.status === "queued") return "queued";
-  if (run.status === "failed") return "failed";
-  if (run.status === "completed") return "success";
-  return "idle";
-}
-
 function RunRow({ run, agent, onOpen }: { run: Run; agent: Agent | undefined; onOpen: () => void }) {
-  const state = runState(run);
+  const state = runState(run.status);
   return (
     <li>
       <button className="run-row" onClick={onOpen}>
@@ -337,12 +329,11 @@ function RunRow({ run, agent, onOpen }: { run: Run; agent: Agent | undefined; on
             <span className="fv-name" style={hueStyle(agent)}>{agent?.handle ?? "agent"}</span>
             <span className="fv-meta">{run.started_at ? relativeTime(run.started_at) : "queued"}</span>
           </span>
-          <span className="fv-meta fv-mono">
-            {tokens(run.tokens_in)} / {tokens(run.tokens_out)} tokens{run.duration_ms ? ` · ${duration(run.duration_ms)}` : ""}
+          <span className="fv-meta fv-mono" title="Time, then tokens in / out">
+            {run.duration_ms ? `${duration(run.duration_ms)} · ` : ""}{tokens(run.tokens_in)} / {tokens(run.tokens_out)}
           </span>
         </span>
-        <StatusBadge state={state} since={state === "working" ? run.started_at : undefined}
-          label={run.status === "cancelled" ? "cancelled" : undefined} />
+        <StatusBadge state={state} since={state === "working" ? run.started_at : undefined} />
       </button>
     </li>
   );
@@ -378,8 +369,7 @@ function RunDetail({ runId, onBack }: { runId: string; onBack: () => void }) {
           <div className="run-detail-head">
             <AgentAvatar agent={agent} />
             <span className="fv-name" style={hueStyle(agent)}>{agent?.handle ?? "agent"}</span>
-            <StatusBadge state={runState(data)} since={active ? data.started_at : undefined}
-              label={data.status === "cancelled" ? "cancelled" : undefined} />
+            <StatusBadge state={runState(data.status)} since={active ? data.started_at : undefined} />
             <span className="conversation-head-spacer" />
             {active ? <button className="fv-btn fv-btn--danger fv-btn--sm" onClick={stop} disabled={stopping}><Square /> Stop</button> : null}
           </div>

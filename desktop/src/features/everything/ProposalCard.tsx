@@ -6,7 +6,7 @@ import type { Agent, EverythingNewAgent, EverythingProposal, EverythingResponseP
 import { AgentAvatar } from "../../components/Avatar";
 import { ProviderLogo } from "../../components/ProviderLogo";
 import { AddMenu, Select, agentOption } from "../../components/Select";
-import { activeAgents, harnessLabel, hueStyle } from "../../lib/agents";
+import { activeAgents, cliTitle, harnessTitle, hueStyle } from "../../lib/agents";
 import { pickFolder } from "../../lib/folder";
 
 interface ProposalCardProps {
@@ -178,7 +178,7 @@ function DraftAgent({ id, agent, included, optional, onInclude, onChange }: {
         <span className="chat-draft-text">
           <span className="chat-draft-name"><strong>{agent.handle}</strong> <span className="fv-chip">New</span></span>
           <span className="fv-meta">{agent.description}</span>
-          <span className="fv-meta">{harnessLabel(agent.harness)} · {agent.model}</span>
+          <span className="fv-meta">{cliTitle(agent)}</span>
         </span>
         <button type="button" className="fv-btn fv-btn--ghost fv-btn--sm" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
           {open ? <ChevronDown /> : <ChevronRight />} Edit
@@ -196,8 +196,8 @@ function DraftAgent({ id, agent, included, optional, onInclude, onChange }: {
           </div>
           <div className="fv-field">
             <label htmlFor={`${id}-harness`}>CLI</label>
-            <Select id={`${id}-harness`} label="CLI" value={agent.harness} placeholder={harnessLabel(agent.harness)}
-              options={installed.map((item) => ({ value: item.harness, label: harnessLabel(item.harness), icon: <ProviderLogo harness={item.harness} /> }))}
+            <Select id={`${id}-harness`} label="CLI" value={agent.harness} placeholder={harnessTitle(agent.harness)}
+              options={installed.map((item) => ({ value: item.harness, label: harnessTitle(item.harness), icon: <ProviderLogo harness={item.harness} /> }))}
               onChange={(harness) => {
                 const next = installed.find((item) => item.harness === harness);
                 onChange({ harness, model: (next?.models.find((model) => model.default) ?? next?.models[0])?.id ?? "" });

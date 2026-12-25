@@ -34,7 +34,6 @@ export function CommandPalette() {
   const setNewChannelOpen = useUi((s) => s.setNewChannelOpen);
   const agentsById = useWorkspace((s) => s.agents);
   const channels = useWorkspace((s) => s.channels);
-  const alias = useWorkspace((s) => s.everything?.alias);
   const [query, setQuery] = useState("");
   const term = useDebounced(query.trim(), 180);
 
@@ -82,7 +81,7 @@ export function CommandPalette() {
     }
   };
   const messages = term ? results.data?.messages ?? [] : [];
-  const nameFor = (authorId: string) => (authorId === "local" ? "you" : authorId === "everything" ? alias ?? "Everything" : agentsById[authorId]?.handle ?? "agent");
+  const nameFor = (authorId: string) => (authorId === "local" ? "you" : authorId === "everything" ? "Everything" : agentsById[authorId]?.handle ?? "agent");
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>

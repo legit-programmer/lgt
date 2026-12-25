@@ -53,7 +53,7 @@ The sidebar gear opens a page with a section list and one section at a time:
 
 `components/TopBar.tsx` holds the sidebar toggle, back/forward and the "new" menu. Each screen portals its header into it through `TopBarSlot`:
 - **Channel:** `#name`, working count and cwd menu as plain grey text, the primary pill; search, panel toggle, more, then a divider before the caption buttons.
-- **DM:** avatar, handle, status, CLI and model, cwd, context stats; Fresh context, search, edit.
+- **DM:** avatar, handle, status, CLI and model, cwd, context stats as plain grey text, then the same actions as a channel in the same order. Edit and Fresh context are in the ⋯ menu, on phones too.
 - **Agent form:** "New agent" or "Edit …"; Retire.
 
 Both channel and DM headers include `FocusModeToggle.tsx`. It patches `focus_mode` and waits for saved server state; the mode defaults off and affects the next turn. Quiet replies include names/counts tool summaries. See [Focus mode](../backend/focus-mode.md).

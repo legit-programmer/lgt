@@ -11,7 +11,7 @@ import type { Agent, ChannelSummary } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
 import { StatusBadge } from "../../components/Status";
 import { TopBarSlot } from "../../components/TopBar";
-import { cliLine, hueStyle } from "../../lib/agents";
+import { cliTitle, hueStyle } from "../../lib/agents";
 import { pickFolder } from "../../lib/folder";
 import { useCompactLayout } from "../../lib/platform";
 import { windowGlassAvailable } from "../../lib/windowGlass";
@@ -166,7 +166,7 @@ function CwdButton({ channel }: { channel: ChannelSummary }) {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <button className="topbar-quiet topbar-quiet--mono header-chip" aria-label={`Working directory: ${channel.cwd}`} title={channel.cwd}>
+        <button className={`topbar-quiet header-chip${channel.cwd_managed ? "" : " topbar-quiet--mono"}`} aria-label={`Working directory: ${channel.cwd}`} title={channel.cwd}>
           {/* A managed folder's path is an internal id; the full path stays in the tooltip and the panel. */}
           <Folder /> <span className="chip-text">{channel.cwd_managed ? "Managed folder" : displayPath(channel.cwd)}</span>
         </button>
@@ -373,12 +373,12 @@ function DmHeader({ channel, agent }: { channel: ChannelSummary; agent: Agent })
       <AgentInference agent={agent}><AgentAvatar agent={agent} status={state} className="topbar-passive" /></AgentInference>
       <h1 className="fv-name topbar-heading" style={hueStyle(agent)}><AgentInference agent={agent}>{agent.handle}</AgentInference></h1>
       <span className="topbar-passive">
-        {activeHere ? <StatusBadge state="working" since={activeHere.started_at} /> : <StatusBadge state={state} />}
+        {activeHere ? <StatusBadge state="working" since={activeHere.started_at} plain /> : <StatusBadge state={state} plain />}
       </span>
-      <span className="fv-chip fv-chip--mono topbar-passive"><ProviderLogo harness={agent.harness} /> {cliLine(agent, harnesses.data)}</span>
+      <span className="topbar-quiet topbar-passive"><ProviderLogo harness={agent.harness} /> {cliTitle(agent, harnesses.data)}</span>
       <CwdButton channel={channel} />
       {stats ? (
-        <span className="fv-meta topbar-passive topbar-stats">
+        <span className="topbar-quiet topbar-passive topbar-stats">
           {plural(stats.messages_in_context, "message")} in context
           {stats.context_tokens !== null ? ` · ${tokens(stats.context_tokens)} tokens` : ""}
           {stats.model_context_window ? ` of ${tokens(stats.model_context_window)}` : ""}
@@ -389,14 +389,19 @@ function DmHeader({ channel, agent }: { channel: ChannelSummary; agent: Agent })
       <FocusModeToggle channel={channel} />
       <CheckpointModeButton key={channel.channel_id} channel={channel} />
       <ArtefactsButton />
-      <button className="fv-btn fv-btn--sm" aria-label="Fresh context" onClick={fresh}>
-        <RotateCcw /> <span className="topbar-label">Fresh context</span>
-      </button>
       <button className="fv-icon-btn" aria-label="Search" onClick={() => setPaletteOpen(true)}><Search /></button>
-      <button className="fv-icon-btn" aria-label={`Edit ${agent.handle}`}
-        onClick={() => navigate({ kind: "agent-edit", agentId: agent.agent_id, returnTo: view })}>
-        <Pencil />
-      </button>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild>
+          <button className="fv-icon-btn" aria-label="Conversation actions"><MoreHorizontal /></button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content className="fv-menu fv-glass" align="end" sideOffset={6}>
+            <DropdownMenu.Item className="fv-menu-item"
+              onSelect={() => navigate({ kind: "agent-edit", agentId: agent.agent_id, returnTo: view })}><Pencil /> Edit {agent.handle}</DropdownMenu.Item>
+            <DropdownMenu.Item className="fv-menu-item" onSelect={() => void fresh()}><RotateCcw /> Fresh context</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
     </TopBarSlot>
     </>
   );

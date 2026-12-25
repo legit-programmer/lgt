@@ -84,7 +84,7 @@ describe("skill discovery and invocation", () => {
     await selectSkill();
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByRole("button", { name: /Create/ })).toBeNull();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Switch to claude" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Switch to Claude" }));
     expect(useUi.getState().view).toEqual({ kind: "agent-edit", agentId: "coder", harness: "claude",
       returnTo: { kind: "channel", channelId } });
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("/review ");
@@ -96,7 +96,7 @@ describe("skill discovery and invocation", () => {
       recommended_agent_id: null, reason: "No compatible agent" }] };
     const channelId = setup();
     await selectSkill();
-    fireEvent.click(await screen.findByRole("button", { name: "Create a claude agent" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create a Claude agent" }));
     expect(useUi.getState().view).toEqual({ kind: "agent-new", harness: "claude", addToChannelId: channelId,
       returnTo: { kind: "channel", channelId } });
     expect(mocks.invokeSkill).not.toHaveBeenCalled();

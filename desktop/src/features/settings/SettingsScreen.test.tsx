@@ -56,8 +56,8 @@ it("saves the summarizer CLI and model and shows what the server saved", async (
   mocks.api.setCheckpointSummarizer.mockResolvedValueOnce(settings("codex", null));
   mount();
   const codex = await screen.findByRole("radio", { name: /Codex/ });
-  expect(screen.getByRole("radio", { name: /Claude Code/ }).getAttribute("aria-checked")).toBe("true");
-  expect(screen.getByRole("button", { name: "default · haiku" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("radio", { name: /Claude/ }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("button", { name: "Default · Haiku" }).getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByText(/tries Codex with its default model/)).not.toBeNull();
 
   fireEvent.click(codex);
@@ -81,7 +81,7 @@ it("keeps the saved choice and explains a rejected one", async () => {
   fireEvent.click(sonnet);
   expect(await screen.findByRole("alert")).not.toBeNull();
   expect(sonnet.getAttribute("aria-pressed")).toBe("false");
-  expect(screen.getByRole("button", { name: "default · haiku" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "Default · Haiku" }).getAttribute("aria-pressed")).toBe("true");
 });
 
 it("asks for a restart when the backend predates workspace settings", async () => {

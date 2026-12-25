@@ -56,3 +56,18 @@ it("says when an agent is done or needs the person", () => {
   act(() => show("done"));
   expect(screen.getByText("done")).toBeTruthy();
 });
+
+it("keeps a channel row on one line whether it is open, working or quiet", () => {
+  const room = { kind: "channel", name: "design", channel_id: "design", unread_count: 0, created_at: "2026-12-19", last_activity_at: "2026-12-19",
+    active_runs: [], preview: { author_id: "local", text_excerpt: "Try **green**" } } as unknown as ChannelSummary;
+  const scout = { agent_id: "scout", handle: "scout", name: "Scout", description: "", dm_channel_id: "dm" } as Agent;
+  useWorkspace.setState({ agents: { scout }, channels: { design: room } });
+  useUi.setState({ view: { kind: "channel", channelId: "design" } });
+  render(<Sidebar />);
+  const row = screen.getByRole("button", { name: "#design" });
+  expect(row.textContent).not.toContain("green");
+  expect(row.title).toContain("you: Try green");
+  act(() => useWorkspace.setState({ channels: { design: { ...room,
+    active_runs: [{ run_id: "r1", agent_id: "scout", status: "running" }] } as unknown as ChannelSummary } }));
+  expect(screen.getByRole("button", { name: "#design, 1 working · scout" }).textContent).toContain("working");
+});

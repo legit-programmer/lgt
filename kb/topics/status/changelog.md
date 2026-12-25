@@ -16,6 +16,8 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-12-25
 
+- Make the desktop UI say and draw the same thing the same way: one bubble for the person's messages, one set of words and glyphs for runs and for CLIs, one name for Everything, one header layout for channels and DMs, one frame for every page, one width for run cards, and amber for every selection. See [Ember design system](../desktop/design-system.md).
+- Quiet the UI: disabled primary buttons are grey, Focus on no longer looks like Send, sidebar channel rows keep one height, folder paths stay on one line, and the "Latest reply" label is gone. Code blocks have a Copy button, and task lists show only their checkboxes.
 - Add two agent statuses, **done** and **needs you**. An agent shows one of them after it replies, until you read the reply; "needs you" means the reply ends with a question for you. See [Live state frames](../backend/live-state.md).
 - Fix what looked broken in the desktop UI: Steer and Cancel no longer cover a queued message on a phone, toasts sit above the composer instead of on Send, the person's avatar keeps its circle in the light theme, and counts read "1 tool" and "1 line". Saved messages, sidebar previews and search hits show plain words instead of Markdown marks (`plainText` in `lib/format.ts`), and backend errors start with a capital.
 - Set Everything's task capsules side by side under the bubble, in a fill of their own. Beside others, a capsule's details open below the row.

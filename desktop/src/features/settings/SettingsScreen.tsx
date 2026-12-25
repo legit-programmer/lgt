@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { AppWindow, Bookmark, Inbox, Link, MonitorSmartphone, Palette, UserRound, Waypoints } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { cliState, harnessTitle, modelTitle } from "../../lib/agents";
 import { api, ApiError, backendUrl, isRemoteConnection, isTauri } from "../../api/client";
 import type { Harness, SummarizerHarness } from "../../api/types";
 import { ProviderLogo } from "../../components/ProviderLogo";
@@ -35,8 +36,6 @@ const SECTION_ICON: Record<SettingsSection, ReactNode> = {
   devices: <MonitorSmartphone />,
   connection: <Link />,
 };
-
-const SUMMARIZER_NAME: Record<SummarizerHarness, string> = { claude: "Claude Code", codex: "Codex" };
 
 /** Settings page (#/settings/<section>): workspace preferences from the server, plus this window's display preferences. */
 export function SettingsScreen() {
@@ -308,15 +307,15 @@ function CheckpointSettings() {
           <div className="fv-segmented model-picker" role="group" aria-label="Summary model">
             <button type="button" aria-pressed={chosen.model === null} disabled={saving}
               onClick={() => { if (chosen.model !== null) void choose(chosen.harness, null); }}>
-              {configured ? `default · ${configured.toLowerCase()}` : "default"}
+              {configured ? `Default · ${modelTitle(configured)}` : "Default"}
             </button>
             {selected?.models.map((m) => (
               <button type="button" key={m.id} aria-pressed={chosen.model === m.id} disabled={saving}
                 onClick={() => { if (chosen.model !== m.id) void choose(chosen.harness, m.id); }}>
-                {m.label.toLowerCase()}
+                {m.label}
               </button>
             ))}
-            {chosen.model && !model ? <button type="button" aria-pressed disabled>{chosen.model.toLowerCase()}</button> : null}
+            {chosen.model && !model ? <button type="button" aria-pressed disabled>{modelTitle(chosen.model)}</button> : null}
           </div>
           {selected?.error ? <span className="fv-error-text">{selected.error}</span> : null}
           <span className={offered ? "fv-hint" : "fv-error-text"}>
@@ -325,16 +324,16 @@ function CheckpointSettings() {
                 ? `${model.label} · ${model.description}`
                 : offered
                   ? `Uses ${chosen.model}.`
-                  : `${SUMMARIZER_NAME[chosen.harness]} no longer offers ${chosen.model}. Choose another model.`
+                  : `${harnessTitle(chosen.harness)} no longer offers ${chosen.model}. Choose another model.`
               : configured
-                ? `Uses ${configured}, the model set in your config file.`
-                : `Leaves the choice to the ${SUMMARIZER_NAME[chosen.harness]} CLI.`}
+                ? `Uses ${modelTitle(configured)}, the model set in your config file.`
+                : `Leaves the choice to the ${harnessTitle(chosen.harness)} CLI.`}
           </span>
         </div>
         <p className="fv-hint">
           {otherFound
-            ? `If ${SUMMARIZER_NAME[chosen.harness]} can't write a summary, Lgt tries ${SUMMARIZER_NAME[other]} with its default model.`
-            : `${SUMMARIZER_NAME[other]} isn't installed, so there's no fallback if ${SUMMARIZER_NAME[chosen.harness]} fails.`}
+            ? `If ${harnessTitle(chosen.harness)} can't write a summary, Lgt tries ${harnessTitle(other)} with its default model.`
+            : `${harnessTitle(other)} isn't installed, so there's no fallback if ${harnessTitle(chosen.harness)} fails.`}
         </p>
         {error ? <p className="fv-error-text" role="alert">{error}</p> : null}
       </section>
@@ -367,21 +366,15 @@ function SummarizerCard({ harness, selected, disabled, onSelect }: {
   disabled: boolean;
   onSelect: () => void;
 }) {
-  const detail = !harness.found ? "not found on this computer" : harness.version ?? harness.path ?? "detected";
-  const badge = !harness.found
-    ? { text: "install", tone: "fv-chip--failed" }
-    : harness.error
-      ? { text: "check CLI", tone: "fv-chip--failed" }
-      : harness.auth === "signed_out"
-        ? { text: "sign in", tone: "fv-chip--failed" }
-        : { text: "detected", tone: "fv-chip--success" };
+  const detail = !harness.found ? "not found on this computer" : harness.version ?? harness.path ?? "found on this computer";
+  const badge = cliState(harness);
   return (
     <button type="button" role="radio" aria-checked={selected} disabled={disabled}
       className={`cli-card${selected ? " is-selected" : ""}`} onClick={onSelect} title={harness.error ?? detail}>
       <span className="fv-radio" data-checked={selected} />
       <span className="cli-icon"><ProviderLogo harness={harness.harness} /></span>
       <span className="cli-text">
-        <span className="cli-name">{SUMMARIZER_NAME[harness.harness]}</span>
+        <span className="cli-name">{harnessTitle(harness.harness)}</span>
         <span className="cli-detail">{detail}</span>
       </span>
       <span className={`fv-chip ${badge.tone}`}>{badge.text}</span>

@@ -98,6 +98,11 @@
   font-size: 16px;
 }
 
+.page-title {
+  margin: 0;
+  font: var(--type-title);
+}
+
 .topbar-hash {
   width: 17px;
   height: 17px;
@@ -536,7 +541,6 @@ button.topbar-quiet:hover {
   flex: 1;
   min-width: 0;
   min-height: 0;
-  margin: var(--space-200);
   overflow: hidden;
 }
 
@@ -737,8 +741,7 @@ button.topbar-quiet:hover {
 
 /* The conversation sits straight on the window ground: no pane box around the
    timeline. It keeps fv-pane-glass for the pane-scoped well and line tokens. */
-.fv-pane-glass.conversation {
-  margin: 0;
+.fv-pane-glass:is(.conversation, .form-screen, .onboarding) {
   background: none;
   border: 0;
   border-radius: 0;
@@ -1075,7 +1078,7 @@ button.topbar-quiet:hover {
 .channel-facts-path .fv-mono {
   font: var(--type-meta-mono);
   color: var(--text-2);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .channel-facts-note {
@@ -1234,6 +1237,12 @@ button.topbar-quiet:hover {
   display: grid;
   flex: 1;
   min-width: 0;
+}
+
+.run-row-text > .fv-mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .run-row-top {
@@ -2101,12 +2110,6 @@ button.fv-attachment {
   }
 
   .conversation,
-  .form-screen,
-  .onboarding {
-    margin: 0;
-    border-radius: 0;
-  }
-
   .timeline {
     padding: var(--space-300) var(--space-200) var(--space-200);
   }

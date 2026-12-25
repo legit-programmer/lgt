@@ -17,8 +17,6 @@
   display: flex;
   align-items: baseline;
   gap: var(--space-200);
-  font-size: 1.15rem;
-  margin: 0;
 }
 
 .fv-finished-list {
@@ -39,7 +37,7 @@
   border: 1px solid var(--stroke-1);
   border-radius: var(--radius-md);
   padding: var(--space-300);
-  background: var(--surface-1);
+  background: var(--well);
 }
 
 .fv-finished-info {

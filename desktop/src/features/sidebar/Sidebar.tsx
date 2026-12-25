@@ -273,12 +273,13 @@ function ChannelRow({ channel, agents, active, now, onOpen }: ChannelRowProps) {
       title={`#${channel.name} — ${line}`}>
       <span className="channel-tile" aria-hidden="true"><Hash /></span>
       <span className="sidebar-row-text">
+        {/* One line in every state, so opening a channel never moves the rows below it; the last message is in the tooltip. */}
         <span className="sidebar-row-top">
           <span className="sidebar-row-name channel-name">{channel.name}</span>
+          {workingIds.length ? <StatusBadge state="working" label={workingIds.length > 1 ? `${workingIds.length} working` : undefined} plain /> : null}
           {channel.unread_count > 0 ? <Unread count={channel.unread_count} />
-            : <span className="fv-meta">{fresh ? "new" : relativeTime(channel.last_activity_at, now)}</span>}
+            : workingIds.length ? null : <span className="fv-meta">{fresh ? "new" : relativeTime(channel.last_activity_at, now)}</span>}
         </span>
-        {active || workingIds.length ? <span className="sidebar-row-line">{line}</span> : null}
       </span>
     </button>
   );

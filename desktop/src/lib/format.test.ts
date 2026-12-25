@@ -4,6 +4,7 @@ import { bytes, clock, duration, middleTruncate, plainText, relativePaths, relat
 
 describe("format", () => {
   it("formats durations, clocks, tokens and sizes like the design", () => {
+    expect(duration(12)).toBe("<0.1s");
     expect(duration(100)).toBe("0.1s");
     expect(duration(48_000)).toBe("48s");
     expect(duration(112_000)).toBe("1m 52s");

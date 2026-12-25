@@ -1,4 +1,4 @@
-import { Check, CheckCheck, CornerUpLeft, Pencil, RotateCcw, Settings2, Square, TriangleAlert } from "lucide-react";
+import { Check, CheckCheck, Pencil, Reply, RotateCcw, Settings2, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { api } from "../../api/client";
 import type { EverythingActivity, WorkspaceEvent } from "../../api/types";
@@ -131,7 +131,7 @@ function Bubble({ item, chat, ctx, onOpenChannel }: {
           {isMessage ? (
             <div className="chat-actions">
               <button className="fv-icon-btn fv-icon-btn--sm" title="Reply" aria-label={`Reply to message #${item.seq}`}
-                onClick={() => { setActionsOpen(false); ctx.onReply(item.seq); }}><CornerUpLeft /></button>
+                onClick={() => { setActionsOpen(false); ctx.onReply(item.seq); }}><Reply /></button>
               <SaveMessageButton channelId={ctx.channelId} seq={item.seq} />
               <span className="fv-meta">{clockTime(event.ts)}{item.edited ? " · edited" : ""}</span>
             </div>
