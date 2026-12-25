@@ -234,7 +234,8 @@ export interface Activity {
 
 export interface AgentStatus {
   agent_id: string;
-  state: "idle" | "working" | "queued" | "failed";
+  /** `done` and `needs_you` (the reply ends with a question) last until the person reads the reply. */
+  state: "idle" | "working" | "queued" | "failed" | "done" | "needs_you";
   active_runs: { run_id: string; channel_id: string; started_at: string | null }[];
   activity: Activity | null;
   last_failure: { run_id: string; error: RunError | null; at: string | null } | null;

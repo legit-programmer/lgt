@@ -1096,6 +1096,22 @@ class Store:
             return self.conn.execute("SELECT seq FROM read_cursors WHERE channel_id = ? AND human_id = ?",
                                      (channel_id, human_id)).fetchone()[0]
 
+    def read_seq(self, channel_id: str, human_id: str) -> int:
+        row = self.conn.execute("SELECT seq FROM read_cursors WHERE channel_id = ? AND human_id = ?",
+                                (channel_id, human_id)).fetchone()
+        return row["seq"] if row else 0
+
+    def final_reply(self, run_id: str) -> Event | None:
+        """The message a completed run ended with, as its terminal run_status recorded it."""
+        row = self.conn.execute(
+            """SELECT reply.* FROM events AS status
+               JOIN events AS reply ON reply.channel_id = status.channel_id
+                   AND reply.seq = json_extract(status.payload, '$.final_seq')
+               WHERE status.run_id = ? AND status.kind = 'run_status'
+               ORDER BY status.id DESC LIMIT 1""", (run_id,),
+        ).fetchone()
+        return _event(row) if row else None
+
     def channel_summary(self, channel_id: str, human_id: str) -> dict[str, Any]:
         channel = self.get_channel(channel_id)
         members = self.members(channel_id)

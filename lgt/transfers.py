@@ -67,3 +67,9 @@ def parse_transfer(text: str, structured: Any = None) -> dict[str, str] | None:
                    for key in ("target", "text"))):
         raise WorkspaceError("agent transfer requires mode, target and text")
     return value
+
+
+def ends_with_question(text: str) -> bool:
+    """Whether a message closes by asking something, leaving code and quotes aside."""
+    lines = [line.strip() for line in without_code(text).splitlines() if line.strip()]
+    return bool(lines) and lines[-1].rstrip("*_)\"'\u201d\u2019 ").endswith("?")

@@ -19,7 +19,7 @@ Context frames go through `_context_frames`, which skips (and logs) an agent who
 | Object | HTTP | Built by | Published when |
 | --- | --- | --- | --- |
 | Channel summary: `members`, `last_activity_at`, `preview {seq, kind, author_id, text_excerpt}`, `unread_count`, `active_runs`, `primary_agent_id`, `ownership_version`, `allow_handoff`, `routing_mode`, `active_task_agent_ids` | `GET /channels` | `Store.channel_summary` and `routing_state` | Any event in the channel (`_publish_summary`), or a read-cursor change |
-| Agent status: `state` (`idle`, `working`, `queued` or `failed`), `active_runs`, `activity {kind, summary, since}`, `last_failure` | `GET /agents/status` | `Orchestrator.agent_statuses` | After every publish, when changed (`_publish_agent_statuses`) |
+| Agent status: `state` (`idle`, `working`, `queued`, `failed`, `done` or `needs_you`), `active_runs`, `activity {kind, summary, since}`, `last_failure` | `GET /agents/status` | `Orchestrator.agent_statuses` | After every publish or read-cursor change, when changed (`_publish_agent_statuses`) |
 | Context: `mode`, `start_seq`, `messages_in_context`, `context_tokens`, `model_context_window`, `checkpoint_seq` | `GET /channels/{id}/context?agent_id=` | `Orchestrator.context_stats` | Usage updates, resets, checkpoints, cwd changes, edits |
 | Usage totals by agent | `GET /usage` | `Store.usage` | Every usage update |
 | Plan limits | `GET /harnesses/{h}/limits` | `Store.get_harness_limits` | Backend startup (`Orchestrator.refresh_limits`), or a harness `limits` event: Codex `account/rateLimits/updated`, or Claude's per-turn `rate_limit_event` (see [harness adapters](harness-adapters.md#claude-plan-limits)) |
@@ -30,6 +30,7 @@ Context frames go through `_context_frames`, which skips (and logs) an agent who
 
 ## Rules
 
+- **`done` and `needs_you` mean an unread reply** (`Orchestrator._reply_state`). They follow the agent's latest completed run: `needs_you` when its final reply ends with a question for the person (`transfers.ends_with_question`), `done` otherwise. Reading the reply returns the agent to `idle`, so neither one nags. The question test reads the text only; it can take a closing courtesy such as "Anything else?" for a question.
 - **Read cursors are server state** (`POST /channels/{id}/read {seq}`). They advance monotonically and survive restarts. Unread counts include agent messages after the cursor.
 - **Review is distinct from reading:** `POST /finished-work/{run_id}/review` persists a review and republishes the inbox, not an unread count. The workspace opts in via `PATCH /finished-work`; disabled is the default.
 - **Previews follow edits.** Deleted messages stay out of the sidebar preview until an explicit restore, which uses the latest text.

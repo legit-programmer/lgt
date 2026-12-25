@@ -162,7 +162,7 @@ Read cursors live in a new `read_cursors` table, so unread markers are the same 
 These drive the footer ("5 AGENTS · 2 WORKING"), each agent row's status dot and activity line ("Running pnpm lint…", "Writing PR note…"), and "Runs · 2 running".
 
 ```
-GET /agents/status -> [{agent_id, state: "idle"|"working"|"queued"|"failed",
+GET /agents/status -> [{agent_id, state: "idle"|"working"|"queued"|"failed"|"done"|"needs_you",
                         active_runs: [{run_id, channel_id, started_at}],
                         activity: {kind: "tool"|"writing", summary, since} | null,
                         last_failure: {run_id, error, at} | null}]

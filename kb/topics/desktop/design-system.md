@@ -22,13 +22,14 @@ summary: The Ember rules from design/README.md and how they are implemented in t
 
 ## Rules to keep
 
-- **One accent.** Amber `--accent` means "act here": primary buttons, Send, unread dots, the caret. It never marks status and is never an agent colour.
+- **One accent.** Amber `--accent` means "act here": primary buttons, Send, unread dots, the caret. It marks no status except "needs you", and is never an agent colour.
 - **Status is never colour alone.** It always pairs a glyph, a word and a colour:
   - a hollow ring for idle;
   - a three-dot triangle for working, with a static working-coloured label;
   - a filled square for failed;
   - a clock for queued;
-  - a check for done.
+  - a check for done;
+  - an amber disc for "needs you", the one status in the accent, because it asks the person to act.
   - These live in `components/Status.tsx`.
 - **Agents are rounded squares and people are circles** (`fv-avatar`, `fv-avatar--person`).
 - **Your messages (owner override, 2026-10-15):** no `accent-soft` and no outline, just a faint `--glass-pane-raised` fill, so they stand apart without being the strongest edge on the paneless timeline. Queued messages keep their dashed queued style.

@@ -586,6 +586,18 @@ select {
   background: var(--failed);
 }
 
+.fv-dot--needs-you::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.fv-dot--done {
+  color: var(--success);
+}
+
 .fv-dot--queued {
   color: var(--queued);
 }
@@ -679,8 +691,14 @@ select {
   background: var(--queued-soft);
 }
 
-.fv-status--success {
+.fv-status--success,
+.fv-status--done {
   color: var(--success);
+}
+
+/* The one status in the accent: it asks the person to act. */
+.fv-status--needs_you {
+  color: var(--accent-text);
 }
 
 .fv-status--plain {

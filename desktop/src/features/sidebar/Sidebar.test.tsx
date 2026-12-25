@@ -41,3 +41,18 @@ it("surfaces unread counts, agent status and selection after navigating to a fol
   expect(dms.getAttribute("aria-expanded")).toBe("false");
   expect(screen.getByRole("button", { name: /scout, working/ }).getAttribute("aria-current")).toBe("page");
 });
+
+it("says when an agent is done or needs the person", () => {
+  const dm = { kind: "dm", channel_id: "dm", active_runs: [], unread_count: 1,
+    created_at: "2026-12-19", last_activity_at: "2026-12-19" } as unknown as ChannelSummary;
+  const show = (state: AgentStatus["state"]) => useWorkspace.setState({
+    agents: { scout: { agent_id: "scout", handle: "scout", name: "Scout", description: "Testing", dm_channel_id: "dm" } as Agent },
+    statuses: { scout: { agent_id: "scout", state } as AgentStatus }, channels: { dm },
+  });
+  show("needs_you");
+  render(<Sidebar />);
+  expect(screen.getByRole("button", { name: "scout, needs you, 1 unread" })).toBeTruthy();
+  expect(screen.getByText("needs you")).toBeTruthy();
+  act(() => show("done"));
+  expect(screen.getByText("done")).toBeTruthy();
+});

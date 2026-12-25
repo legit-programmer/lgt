@@ -256,3 +256,35 @@ async def test_refresh_limits_stores_and_publishes_each_harness_snapshot(tmp_pat
     assert store.get_harness_limits("claude") == {"primary": {"used_percent": 7}}
     assert any(frame.get("type") == "harness_limits" and frame["harness"] == "claude"
                for frame in frames(subscription))
+
+
+@pytest.mark.asyncio
+async def test_finished_agent_is_done_or_needs_you_until_its_reply_is_read(workspace):
+    orch, store, factory, channel = workspace
+
+    def state():
+        return next(item["state"] for item in orch.agent_statuses() if item["agent_id"] == "alpha")
+
+    async def reply(text):
+        count = len(factory.started)
+        await orch.send_message(channel.channel_id, "work", ["alpha"])
+        await eventually(lambda: len(factory.started) == count + 1)
+        runner = factory.started[-1]
+        runner.emit("message", text=text)
+        runner.emit("run_finished", ok=True)
+        await eventually(lambda: store.get_run(runner.turn.run.run_id).status == "completed")
+
+    subscription = orch.bus.subscribe({channel.channel_id}, 1000)
+    await reply("The tiles load offline now.")
+    assert state() == "done"
+    await orch.mark_read(channel.channel_id, store.get_channel(channel.channel_id).next_seq - 1)
+    assert state() == "idle"
+    sent = [frame["state"] for frame in frames(subscription)
+            if frame["type"] == "agent_status" and frame["agent_id"] == "alpha"]
+    assert "done" in sent and sent[-1] == "idle"
+    orch.bus.unsubscribe(subscription)
+    await reply("Two levels are too big.\n\nShould I drop **level 15** or compress them?")
+    assert state() == "needs_you"
+    # A question that is only quoted or in code isn't one for the person.
+    await reply("Fixed the prompt:\n\n```\nReady?\n```")
+    assert state() == "done"

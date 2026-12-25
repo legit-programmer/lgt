@@ -15,7 +15,7 @@ export function WorkingDots() {
   );
 }
 
-/** The avatar-corner dot: ring idle, dots working, square failed, clock queued. */
+/** The avatar-corner dot: ring idle, dots working, square failed, clock queued, check done, amber disc needs you. */
 export function StatusDot({ state }: { state: State }) {
   if (state === "working") {
     return <span className="fv-dot fv-dot--working"><WorkingDots /></span>;
@@ -24,6 +24,8 @@ export function StatusDot({ state }: { state: State }) {
     return <span className="fv-dot fv-dot--queued"><Clock size={9} strokeWidth={2.5} /></span>;
   }
   if (state === "failed") return <span className="fv-dot fv-dot--failed" />;
+  if (state === "needs_you") return <span className="fv-dot fv-dot--needs-you" />;
+  if (state === "done" || state === "success") return <span className="fv-dot fv-dot--done"><Check size={10} strokeWidth={3} /></span>;
   return <span className="fv-dot fv-dot--idle" />;
 }
 
@@ -58,7 +60,10 @@ export function StatusBadge({ state, since, label, plain }: StatusBadgeProps) {
   if (state === "failed") {
     return <span className={className}><span className="fv-dot fv-dot--failed" style={{ boxShadow: "none", background: "transparent" }} />{label ?? "failed"}</span>;
   }
-  if (state === "success") {
+  if (state === "needs_you") {
+    return <span className={className}><span className="fv-dot fv-dot--needs-you" style={{ boxShadow: "none", background: "transparent" }} />{label ?? "needs you"}</span>;
+  }
+  if (state === "done" || state === "success") {
     return <span className={className}><Check />{label ?? "done"}</span>;
   }
   return <span className={className}><span className="fv-dot fv-dot--idle" style={{ boxShadow: "none", background: "transparent" }} />{label ?? "idle"}</span>;

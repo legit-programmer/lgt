@@ -16,6 +16,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-12-25
 
+- Add two agent statuses, **done** and **needs you**. An agent shows one of them after it replies, until you read the reply; "needs you" means the reply ends with a question for you. See [Live state frames](../backend/live-state.md).
 - Show work Everything handed over as a slim capsule under its message, instead of a card that looked foreign to the chat. It grows on hover, focus or tap to say what the work is and who has it.
 - Make Everything's side panel calm: each connected channel is a short row whose summary opens on request as Markdown, with its actions in a menu. New summaries are written with headings and bullets instead of one block of text.
 - Replace the system dropdowns with the app's own menus in Everything, its proposals, the new-channel dialog and onboarding. Agents show their avatar, CLI and model. See [Ember design system](../desktop/design-system.md).

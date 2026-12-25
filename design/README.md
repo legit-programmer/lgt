@@ -3,8 +3,8 @@ Lgt is a desktop workspace where a person talks to a team of AI agents, each bac
 ## Principles
 
 - **Messages first, machinery second.** Human and agent prose sits on `surface-2` in `body`. Tool calls, results and notices sit in `well` in `mono`/`meta` and `text-3`. Never make a tool row louder than the message it belongs to.
-- **Status is never colour alone.** Every status pairs a glyph, a word and a colour: hollow ring + "idle" (`idle`), three-dot triangle + "working 0:42" with a skeleton shimmer (`working`, plain white / ink), filled square + "failed" (`failed`), clock + "queued → reviewer" (`queued`), check + "done" (`success`).
-- **One accent.** `accent` amber means "act here": primary buttons, send, toggles that are on, unread markers, the streaming caret. It never marks status and never becomes an agent colour.
+- **Status is never colour alone.** Every status pairs a glyph, a word and a colour: hollow ring + "idle" (`idle`), three-dot triangle + "working 0:42" with a skeleton shimmer (`working`, plain white / ink), filled square + "failed" (`failed`), clock + "queued → reviewer" (`queued`), check + "done" (`success`), disc + "needs you" (`accent`).
+- **One accent.** `accent` amber means "act here": primary buttons, send, toggles that are on, unread markers, the streaming caret. It marks no status except "needs you", and never becomes an agent colour.
 - **Soft to touch, calm to read.** Every control is a pill (`radius-full`) at `size-control` (34px) with a two-stop gradient (`button-hi` → `button-lo`, or `accent-hi` → `accent-lo` for primary), a 1px `button-sheen` top highlight and `shadow-button` / `shadow-primary` beneath. Containers round up as they grow: `radius-md` rows and inputs, `radius-lg` menus and wells, `radius-xl` the composer and dialogs. Tool rows stay compact at `size-tool-row` (26px). No motion except the working dots, the working text shimmer and the streaming caret; all stop under `prefers-reduced-motion` (the three dots stay as a still triangle and the text sits at full `working`).
 
 ## Glass: where it goes and where it does not
