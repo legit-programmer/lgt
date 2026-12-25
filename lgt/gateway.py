@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from lgt import artefacts
 from lgt.attachments import VIEWABLE_IMAGE_TYPES, AttachmentTooLarge
+from lgt.check_ups import MAX_MINUTES, MIN_MINUTES
 from lgt.device_auth import DeviceAuth
 from lgt.models import Agent, Attachment, Event, WorkspaceError, new_id, utc_now
 from lgt.services import COMMANDS, template_catalog
@@ -139,14 +140,29 @@ class EverythingSetup(_StrictModel):
     alias: str = Field(default="chief", min_length=1, max_length=33)
 
 
+class EverythingRuntime(_StrictModel):
+    harness: Literal["codex", "claude", "gemini"]
+    model: str = Field(min_length=1)
+    reasoning_effort: str | None = Field(default=None, min_length=1)
+
+
+class EverythingCheckUps(_StrictModel):
+    enabled: bool
+    every_minutes: int = Field(ge=MIN_MINUTES, le=MAX_MINUTES)
+
+
 class EverythingPatch(_StrictModel):
     agent_id: str | None = Field(default=None, min_length=1)
     alias: str | None = Field(default=None, min_length=1, max_length=33)
+    # Null goes back to the agent's own CLI and model.
+    runtime: EverythingRuntime | None = None
+    check_ups: EverythingCheckUps | None = None
 
     @model_validator(mode="after")
     def require_change(self) -> EverythingPatch:
-        if self.agent_id is None and self.alias is None:
-            raise ValueError("provide agent_id or alias")
+        if (self.agent_id is None and self.alias is None and self.check_ups is None
+                and "runtime" not in self.model_fields_set):
+            raise ValueError("provide agent_id, alias, runtime or check_ups")
         return self
 
 
@@ -703,7 +719,8 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
 
     @app.patch("/everything")
     async def patch_everything(body: EverythingPatch):
-        return _plain(await orch.everything.update(body.agent_id, body.alias))
+        changes = body.model_dump(include=body.model_fields_set)
+        return _plain(await orch.everything.update(**changes))
 
     @app.put("/everything/channels/{channel_id}")
     async def connect_everything(channel_id: str):

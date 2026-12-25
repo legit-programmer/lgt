@@ -3,7 +3,7 @@ id: 20261008-runtime-and-config
 title: Runtime and configuration
 tags: [backend, config]
 created: 2026-10-08
-updated: 2026-12-24
+updated: 2026-12-25
 related: [20261008-explicit-configuration, 20261008-harness-adapters, 20261008-running-locally, 20261008-event-store, 20261010-desktop-daemon, 20261012-device-pairing, 20261224-everything]
 summary: How the backend starts (entry point, config loading, lock, harness scan, orchestrator start), every setting, and the data directory layout.
 ---
@@ -85,7 +85,7 @@ Two further rules:
 
 ## Everything's limit
 
-`everything_max_rounds` (default 8) is how many automatic rounds [Everything](everything.md) may take after one message from the person.
+`everything_max_rounds` (default 8) is how many automatic rounds [Everything](everything.md) may take after one message from the person. How often it checks on its work is a workspace setting in the app, not a config value.
 
 ## Related
 

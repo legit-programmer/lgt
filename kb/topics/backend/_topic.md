@@ -2,7 +2,7 @@
 
 The Python package in `lgt/`: storage, orchestration, harness adapters, and the HTTP and WebSocket gateway.
 
-- [Everything](everything.md) — the cross-channel conversation, delegated tasks, summaries and the `@chief` alias.
+- [Everything](everything.md) — the cross-channel conversation, delegated tasks, reading threads, check-ups, summaries and the `@chief` alias.
 - [Runtime and configuration](runtime-and-config.md) — startup sequence, settings, data directory.
 - [Event store](event-store.md) — schema, append-only log, event kinds, triggers, migrations, search.
 - [Dispatch and queue](dispatch-and-queue.md) — mailboxes, queue states, coalescing, dispatch.

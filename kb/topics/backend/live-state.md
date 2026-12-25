@@ -3,7 +3,7 @@ id: 20261008-live-state
 title: Live state frames
 tags: [backend, api]
 created: 2026-10-08
-updated: 2026-12-24
+updated: 2026-12-25
 related: [20261008-websocket-protocol, 20261008-event-store, 20261008-screens, 20261008-context-and-sessions, 20261224-everything]
 summary: The server-computed state behind the sidebar, status dots, activity lines, context header and usage — channel summaries, agent statuses, context stats, usage totals, plan limits, profile — and when each is published.
 ---
@@ -38,7 +38,7 @@ Context frames go through `_context_frames`, which skips (and logs) an agent who
 
 ## Everything
 
-The `everything` frame holds the alias, agent, connected channels with summary state, and open tasks with the agents busy on each. `Everything.publish` sends it only when it changed.
+The `everything` frame holds the alias, agent, chosen CLI and model, check-ups, connected channels with summary state, and open tasks with the agents busy on each. `Everything.publish` sends it only when it changed.
 
 ## Related
 

@@ -433,7 +433,7 @@ Everything is one special channel in which the person texts an agent that hands 
 | --- | --- |
 | `GET /everything` | The state below. `channel_id` and `agent_id` are null before setup. |
 | `POST /everything` | Set up (201). Body `{"agent_id": "…", "channel_ids": [], "alias": "chief"}`. Connects the channels and requests their summaries. |
-| `PATCH /everything` | Change `agent_id`, `alias`, or both. |
+| `PATCH /everything` | Change any of `agent_id`, `alias`, `runtime` and `check_ups`. |
 | `PUT, DELETE /everything/channels/{channel_id}` | Connect or disconnect an ordinary channel. |
 | `POST /everything/channels/{channel_id}/summary` | Request a new summary (202). No model runs when nothing is new. |
 | `POST /everything/messages/{seq}/proposals/{proposal_id}/approve` | Create what was proposed (201). |
@@ -441,12 +441,17 @@ Everything is one special channel in which the person texts an agent that hands 
 
 An alias has 1–32 letters, digits, `-` or `_`, and can't match an agent handle. While Everything exists, new agents can't use the alias or `everything` as a handle.
 
+`runtime` is the CLI and model for Everything alone: `{"harness": "claude", "model": "haiku", "reasoning_effort": null}`, with `harness` one of `codex`, `claude` and `gemini`, checked like an agent's. Null, the default, uses the agent's own. It applies from the next turn.
+
+`check_ups` is `{"enabled": true, "every_minutes": 30}` (the default), with 5 to 1440 minutes. That is the least time between two check-ups. Turning them off also drops the ones Everything scheduled.
+
 The approve body holds the person's edits: `name`, `cwd`, `agent_ids`, `new_agents` (`handle`, `name`, `description`, `harness`, `model`, `system_prompt`) and `primary` (a handle). An omitted field keeps the suggestion, and an empty `cwd` uses a managed folder. The whole body is checked before anything is created.
 
 State, also sent as the `everything` WebSocket frame in the snapshot and after each change:
 
 ```json
-{"channel_id":"…","alias":"chief","agent_id":"…",
+{"channel_id":"…","alias":"chief","agent_id":"…","runtime":null,
+ "check_ups":{"enabled":true,"every_minutes":30,"last_at":"…","running":false},
  "activity":{"phase":"reading","channel_name":"#backend"},
  "channels":[{"channel_id":"…","purpose":null,"summary":"…","summary_status":"ready","summary_error":null,"summary_updated_at":"…"}],
  "tasks":[{"task_id":"…","channel_id":"…","status":"running","agents":[{"agent_id":"…","run_id":"…","status":"running","activity":"Reading login.ts"}]}]}
@@ -454,7 +459,9 @@ State, also sent as the `everything` WebSocket frame in the snapshot and after e
 
 `summary_status` is `pending`, `running`, `ready` or `failed`. `tasks` lists open tasks only. A task agent's `activity` is null when there is nothing more specific than the status.
 
-The top-level `activity` is what Everything is doing on its current reply, or null when it isn't replying or its agent is still starting. `phase` is `thinking` (the person's message), `reading` (an update; `channel_name` when it came from one conversation), `retrying` (a rejected action), `writing`, or, while it writes an action, `delegating`, `summarizing`, `asking` or `proposing`. The reply's text isn't sent before it is complete.
+`check_ups.last_at` is the latest check-up, or null. `running` is true while Everything looks at its work unasked. That turn may end without a message, so `activity` stays null.
+
+The top-level `activity` is what Everything is doing on its current reply, or null when it isn't replying or its agent is still starting. `phase` is `thinking` (the person's message), `reading` (an update or a thread; `channel_name` when it came from one conversation), `retrying` (a rejected action), `writing`, or, while it writes an action, `delegating`, `summarizing`, `asking` or `proposing`. The reply's text isn't sent before it is complete.
 
 ### Messages and events
 
@@ -463,8 +470,23 @@ The top-level `activity` is what Everything is doing on its current reply, or nu
 - Answer a question with `POST /channels/{channel_id}/messages` and `answers_seq`, the question's seq. Each question takes one answer.
 - `everything_task`: a task after each status change: `task_id`, `source_seq`, `channel_id`, `channel_name`, `agent_id`, `title`, `status` (`pending`, `running`, `finished`, `failed`, `cancelled`), `error` and `message_seq`, the briefing's seq in its channel.
 - `everything_response`: a decision: `target_seq`, `proposal_id`, `decision` (`approved` or `declined`), `text`, and the created `channel_id` and `agent_ids`.
-- `everything_inbox`: something the agent was told: `type` (`report`, `mention`, `task_finished`, `task_failed`, `summary`, `action_error`), `text`, and where it came from. A `mention` is the person's own message from another conversation.
-- In the target channel the briefing is a `message` with `author_kind: "everything"`, `author_handle` set to the alias, and `payload.everything_task` (`task_id`, `title`).
+- `everything_inbox`: something the agent was told: `type` (`report`, `mention`, `task_finished`, `task_failed`, `summary`, `read`, `check_up`, `action_error`), `text`, and where it came from. A `note` records a turn that ended without a message. `read` and `check_up` name what was looked at (`reads`, `looks`), never its text. A `mention` is the person's own message from another conversation.
+- In the target channel the briefing is a `message` with `author_kind: "everything"`, `author_handle` set to the alias, and `payload.everything_task` (`task_id`, `title`, and `focus_mode` when Everything chose it for this thread).
+
+### Actions
+
+A reply ends with one `lgt-everything` JSON block. Its text is removed from the message.
+
+| Action | Fields |
+| --- | --- |
+| `delegate` | `channel`, `title`, `prompt`; optional `agent`, `focus` (focus mode for this thread; the channel's by default) and `check_after` (minutes until a look) |
+| `follow_up` | `task`, `prompt`; optional `focus` and `check_after` |
+| `read` | `task`, or `channel` with an optional `thread` (any message seq in it); optional `before` (a seq). At most 3 per message |
+| `check_later` | `minutes` (at most 7 days), `note`; optional `task` |
+| `quiet` | Ends the turn without a message. Refused when the person, or a result, needs an answer |
+| `summarize` | `channels` |
+| `ask` | `question`, `options` |
+| `propose_channel`, `propose_agent` | See the proposal fields above |
 
 ### Seen
 

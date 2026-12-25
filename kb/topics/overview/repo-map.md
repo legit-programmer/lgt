@@ -3,7 +3,7 @@ id: 20261008-repo-map
 title: Repo map
 tags: [overview]
 created: 2026-10-08
-updated: 2026-12-24
+updated: 2026-12-25
 related: [20261010-desktop-daemon, 20261008-system-overview, 20261008-desktop-architecture, 20261008-testing, 20261008-runtime-and-config, 20261008-glossary, 20261008-event-store, 20261008-dispatch-and-queue, 20261008-run-lifecycle, 20261008-context-and-sessions, 20261008-routing, 20261008-harness-adapters, 20261008-process-hosting, 20261008-attachments, 20261008-gateway-http, 20261008-websocket-protocol, 20261008-screens, 20261224-everything]
 summary: Every top-level folder and backend module with its responsibility, so you know which file to open for a given concern.
 ---
@@ -40,6 +40,8 @@ summary: Every top-level folder and backend module with its responsibility, so y
 | `orchestrator.py` | Mailboxes, queue pump, routing, dispatch, run execution, state frames, checkpoints | [dispatch](../backend/dispatch-and-queue.md), [run lifecycle](../backend/run-lifecycle.md) |
 | `context.py` | Prompt rendering, session resume or cold plan | [context](../backend/context-and-sessions.md) |
 | `everything.py` | Everything: actions, delegated tasks, summaries, alias, proposals | [everything](../backend/everything.md) |
+| `threads.py` | Plain-text views of a channel or one of its threads, for Everything to read | [everything](../backend/everything.md) |
+| `check_ups.py` | When Everything looks at its work unasked: the timer, what is worth a look, and scheduled looks | [everything](../backend/everything.md) |
 | `summarizer.py` | `CLISummarizer` for checkpoint summaries | [context](../backend/context-and-sessions.md) |
 | `harnesses.py` | `HarnessRegistry`: discovery, catalogs, agent validation, runner factory | [harness adapters](../backend/harness-adapters.md) |
 | `codex_adapter.py` | Codex app-server runner (official SDK) | [harness adapters](../backend/harness-adapters.md) |

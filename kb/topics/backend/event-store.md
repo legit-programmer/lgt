@@ -3,7 +3,7 @@ id: 20261008-event-store
 title: Event store
 tags: [backend, storage]
 created: 2026-10-08
-updated: 2026-12-24
+updated: 2026-12-25
 related: [20261008-glossary, 20261008-dispatch-and-queue, 20261008-live-state, 20261008-attachments, 20261008-mutable-channel-cwd, 20261025-focus-mode, 20261208-message-steering, 20261224-everything]
 summary: The SQLite schema, the append-only event log and its event kinds, triggers that enforce invariants, migrations, FTS search, and the summary and usage queries.
 ---
@@ -89,7 +89,7 @@ The additive `focus_mode` migration preserves the append-only log and defaults e
 
 ## Everything
 
-`channels.everything` marks the one Everything channel (partial unique index). `everything_channels` holds connections and summaries, and `everything_tasks` holds delegated tasks; both are mutable state. The log records `everything_task`, `everything_response` and `everything_inbox`. A message with `author_kind="everything"` starts a new chain in its channel.
+`channels.everything` marks the one Everything channel (partial unique index). `everything_channels` holds connections and summaries, and `everything_tasks` holds delegated tasks with their focus choice and latest look, and `everything_checks` holds scheduled check-ups; all are mutable state. Its alias, CLI and model, and check-up interval are the `everything` workspace setting. The log records `everything_task`, `everything_response` and `everything_inbox`. A message with `author_kind="everything"` starts a new chain in its channel.
 
 ## Related
 

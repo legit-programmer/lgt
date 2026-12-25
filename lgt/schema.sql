@@ -274,10 +274,26 @@ CREATE TABLE IF NOT EXISTS everything_tasks (
     message_seq INTEGER,
     reported_seq INTEGER NOT NULL DEFAULT 0,
     depth INTEGER NOT NULL DEFAULT 0,
+    -- Whether the task's runs use focus mode; NULL follows the channel.
+    focus_mode INTEGER CHECK (focus_mode IN (0, 1)),
+    -- The latest look at the work: when, through which message, and how many since the briefing.
+    looked_at TEXT,
+    looked_seq INTEGER NOT NULL DEFAULT 0,
+    looks INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS everything_tasks_channel_idx ON everything_tasks(channel_id, status);
+
+-- Check-ups the Everything agent scheduled for itself, with or without a task.
+CREATE TABLE IF NOT EXISTS everything_checks (
+    check_id TEXT PRIMARY KEY,
+    task_id TEXT REFERENCES everything_tasks(task_id),
+    note TEXT NOT NULL,
+    due_at TEXT NOT NULL,
+    depth INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
 
 -- Device credentials are independent of the append-only workspace event log.
 CREATE TABLE IF NOT EXISTS devices (

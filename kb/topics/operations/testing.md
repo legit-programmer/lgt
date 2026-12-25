@@ -3,7 +3,7 @@ id: 20261008-testing
 title: Testing
 tags: [ops, testing]
 created: 2026-10-08
-updated: 2026-12-24
+updated: 2026-12-25
 related: [20261012-mobile-client, 20261008-repo-map, 20261008-running-locally, 20261008-known-issues, 20261220-releases, 20261224-everything]
 summary: How to run the backend and desktop test suites, which test file covers which module, the fakes they use, and how UI changes were verified visually.
 ---
@@ -71,7 +71,7 @@ The startup overlay was also checked in headless Edge at 1440 x 900 (dark) and 1
 
 ## Everything
 
-`tests/test_everything.py` covers the backend, `lib/everything.test.ts` the conversation model, and `features/everything/Everything.test.tsx` the cards, chips, setup, panel and sidebar row.
+`tests/test_everything.py` covers the backend, `tests/test_everything_work.py` reading threads, check-ups (with a clock it moves by hand), focus per thread and the CLI and model choice, `lib/everything.test.ts` the conversation model, and `features/everything/Everything.test.tsx` the cards, chips, setup, panel and sidebar row.
 
 On 2026-12-24 the flow was checked in headless Edge at 1440 x 900, 1000 x 760 and 390 x 844 (touch), with custom harnesses replying from a script. Two Haiku turns confirmed that a real model follows the action format.
 

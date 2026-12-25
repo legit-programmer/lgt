@@ -1363,6 +1363,13 @@ class Orchestrator:
     def _dispatch(self, channel_id: str, agent_id: str, batch: list[QueueItem]) -> None:
         agent = self.store.get_agent(agent_id)
         channel = self.store.get_channel(channel_id)
+        if channel.everything:
+            agent = self.everything.runtime_agent(agent)
+        else:
+            focus = self.everything.focus_for(channel_id, [self.store.get_event(channel_id, q.event_seq) for q in batch])
+            if focus is not None:
+                # This turn's captured setting only; the channel keeps its own for everyone else.
+                channel = replace(channel, focus_mode=focus)
         end_seq = channel.next_seq - 1
         trigger_seq = max(q.event_seq for q in batch)
         plan = self._session_plan(agent, channel, end_seq)
@@ -1504,6 +1511,7 @@ class Orchestrator:
             self.store.update_run(run.run_id, pgid=data.get("pgid"))
             return
         if output.kind != "run_finished":
+            self.everything.check_ups.heard(run.run_id)
             self._status(turn, "running")
         if output.kind == "turn_completed":
             # A steered run answered once and went on to handle the steering

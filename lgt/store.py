@@ -237,7 +237,12 @@ class Store:
                 "everything": "INTEGER NOT NULL DEFAULT 0 CHECK (everything IN (0, 1))",
             },
             "dispatch_queue": {"task_owner_id": "TEXT REFERENCES agents(agent_id)"},
-            "everything_tasks": {"carrier_chain_id": "INTEGER"},
+            "everything_tasks": {
+                "carrier_chain_id": "INTEGER",
+                "focus_mode": "INTEGER CHECK (focus_mode IN (0, 1))",
+                "looked_at": "TEXT", "looked_seq": "INTEGER NOT NULL DEFAULT 0",
+                "looks": "INTEGER NOT NULL DEFAULT 0",
+            },
         }
         with self.transaction():
             for table, columns in additions.items():
@@ -1285,10 +1290,10 @@ class Store:
         with self.transaction():
             self.conn.execute(
                 """INSERT INTO everything_tasks(task_id, source_seq, channel_id, agent_id, title, prompt,
-                                                status, depth, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)""",
+                                                status, depth, focus_mode, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)""",
                 (task["task_id"], task["source_seq"], task["channel_id"], task.get("agent_id"),
-                 task["title"], task["prompt"], task["depth"], now, now))
+                 task["title"], task["prompt"], task["depth"], task.get("focus_mode"), now, now))
         return self.get_everything_task(task["task_id"])
 
     def get_everything_task(self, task_id: str) -> dict[str, Any]:
@@ -1320,9 +1325,30 @@ class Store:
     def update_everything_task(self, task_id: str, **fields: Any) -> dict[str, Any]:
         self._update_everything("everything_tasks", "task_id", task_id, {**fields, "updated_at": utc_now()},
                                 frozenset({"agent_id", "prompt", "status", "error", "chain_id", "carrier_chain_id",
-                                           "message_seq",
-                                           "reported_seq", "depth", "updated_at"}))
+                                           "message_seq", "reported_seq", "depth", "focus_mode",
+                                           "looked_at", "looked_seq", "looks", "updated_at"}))
         return self.get_everything_task(task_id)
+
+    def put_everything_check(self, note: str, due_at: str, depth: int, task_id: str | None = None) -> None:
+        """Schedule a check-up. A task keeps only its latest one."""
+        with self.transaction():
+            if task_id is not None:
+                self.delete_everything_checks(task_id=task_id)
+            self.conn.execute(
+                """INSERT INTO everything_checks(check_id, task_id, note, due_at, depth, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""", (new_id(), task_id, note, due_at, depth, utc_now()))
+
+    def everything_checks(self) -> list[dict[str, Any]]:
+        """Scheduled check-ups, soonest first."""
+        return [dict(row) for row in self.conn.execute(
+            "SELECT * FROM everything_checks ORDER BY due_at, check_id")]
+
+    def delete_everything_checks(self, *, check_id: str | None = None, task_id: str | None = None) -> None:
+        """Drop one check-up, a task's, or, with neither given, all of them."""
+        clause, params = ((" WHERE check_id = ?", (check_id,)) if check_id is not None
+                          else (" WHERE task_id = ?", (task_id,)) if task_id is not None else ("", ()))
+        with self.transaction():
+            self.conn.execute(f"DELETE FROM everything_checks{clause}", params)
 
     def _update_everything(self, table: str, key: str, value: str, fields: dict[str, Any],
                            allowed: frozenset[str]) -> None:

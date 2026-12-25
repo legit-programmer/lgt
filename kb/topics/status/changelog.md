@@ -19,6 +19,10 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 - Show work Everything handed over as a slim capsule under its message, instead of a card that looked foreign to the chat. It grows on hover, focus or tap to say what the work is and who has it.
 - Make Everything's side panel calm: each connected channel is a short row whose summary opens on request as Markdown, with its actions in a menu. New summaries are written with headings and bullets instead of one block of text.
 - Replace the system dropdowns with the app's own menus in Everything, its proposals, the new-channel dialog and onboarding. Agents show their avatar, CLI and model. See [Ember design system](../desktop/design-system.md).
+- Let Everything read the threads and messages of its connected channels, so it answers "how is it going?" from the work itself. The last part of each open thread is in every prompt; the `read` action fetches more without a message in between.
+- Let Everything check on work it handed out. It looks when a thread has news, goes silent, or a look it scheduled is due, at most every 30 minutes by default, and stays quiet unless the person would want to know.
+- Let Everything choose focus mode for each thread it starts, without changing the channel's setting.
+- Let Everything run on its own CLI, model and reasoning effort. `PATCH /everything` accepts `runtime` and `check_ups`.
 
 ## 2026-12-24
 

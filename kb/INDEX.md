@@ -32,7 +32,7 @@ Format: `id` — **Title** — `path` — description.
 - `20261008-system-overview` — **System overview** — `topics/overview/system-overview.md` — What Lgt is, its two halves (Python backend and Tauri desktop app), and how a message flows from the composer to an agent and back.
 
 ### backend
-- `20261224-everything` — **Everything** — `topics/backend/everything.md` — The one conversation that works across channels - setup, connected channels and summaries, the action block, delegated tasks, the @chief alias, proposals and questions, loop limits, and the messaging-style UI.
+- `20261224-everything` — **Everything** — `topics/backend/everything.md` — The one conversation that works across channels - setup, connected channels and summaries, the action block, reading threads, check-ups, delegated tasks, the @chief alias, proposals and questions, loop limits, and the messaging-style UI.
 - `20261025-focus-mode` — **Focus mode** — `topics/backend/focus-mode.md` — Per-channel and DM streaming, retained final replies/tool summaries, final-response selection, and native session reuse.
 - `20261021-artefacts` — **Channel artefacts** — `topics/backend/artefacts.md` — Filesystem discovery, announcements, isolated previews and channel viewer.
 - `20261013-skill-invocation` — **Skill discovery and invocation** — `topics/backend/skill-invocation.md` — Harness-owned installations, explicit executors in channels and DMs, native invocation, and declared/runtime permission checks.
