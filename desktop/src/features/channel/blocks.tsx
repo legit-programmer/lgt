@@ -15,7 +15,7 @@ import { Collapsible } from "../../components/Collapsible";
 import { Markdown } from "../../components/Markdown";
 import { Elapsed, StatusBadge, WorkingDots } from "../../components/Status";
 import { hueStyle } from "../../lib/agents";
-import { bytes, clockTime, dayTime, displayPath, duration, relativePaths } from "../../lib/format";
+import { bytes, clockTime, dayTime, displayPath, duration, plural, relativePaths } from "../../lib/format";
 import {
   lastLine, threadCounts, toolGroupSummary, toolName, type DelegatedBlock, type HumanBlock, type RunBlock, type ThreadInfo, type ToolEntry,
 } from "../../lib/timeline";
@@ -299,7 +299,7 @@ export function RunSegment({ block, ctx, latestReplySeq }: { block: RunBlock; ct
         {block.toolSummary ? (
           <div className="fv-tools"><div className="fv-tool">
             <Terminal />
-            <span className="fv-tool-name">ran {block.toolSummary.total} tools</span>
+            <span className="fv-tool-name">ran {plural(block.toolSummary.total, "tool")}</span>
             <span className="fv-tool-summary">{Object.entries(block.toolSummary.tools)
               .map(([name, count]) => count > 1 ? `${name} ×${count}` : name).join(" · ")}</span>
           </div></div>
@@ -341,7 +341,7 @@ function ToolList({ tools, live, cwd }: { tools: ToolEntry[]; live: boolean; cwd
         {live && tools.length > visible.length ? (
           <div className="fv-tool fv-tool-more">
             <span />
-            <span className="fv-tool-summary">{tools.length - visible.length} earlier tools</span>
+            <span className="fv-tool-summary">{plural(tools.length - visible.length, "earlier tool")}</span>
           </div>
         ) : null}
         {visible.map((entry) => <ToolRow key={entry.call.seq} entry={entry} cwd={cwd} />)}
@@ -353,7 +353,7 @@ function ToolList({ tools, live, cwd }: { tools: ToolEntry[]; live: boolean; cwd
     <div className="fv-tools">
       <button className="fv-tool fv-tool--group" onClick={() => setOpen(!open)} aria-expanded={open}>
         {open ? <ChevronDown /> : <ChevronRight />}
-        <span className="fv-tool-name">ran {summary.count} tools</span>
+        <span className="fv-tool-name">ran {plural(summary.count, "tool")}</span>
         <span className="fv-tool-summary">{summary.parts.join(" · ")}</span>
         <span className="fv-tool-meta">
           {summary.errors ? (
@@ -393,7 +393,7 @@ export function ToolRow({ entry, cwd, child }: { entry: ToolEntry; cwd: string; 
       {!pending && firstLine && !open ? (
         <div className="fv-tool-result">
           <span className="tool-result-line"><CornerDownLeft size={11} /> {relativePaths(firstLine, cwd)}</span>
-          <span>{result?.lines !== undefined ? `${result.lines} lines · ` : ""}{bytes(result?.bytes)}</span>
+          <span>{result?.lines !== undefined ? `${plural(result.lines, "line")} · ` : ""}{bytes(result?.bytes)}</span>
         </div>
       ) : null}
       {result?.images?.length || result?.images_omitted ? (
@@ -530,7 +530,7 @@ export function Notice({ event, ctx }: { event: WorkspaceEvent; ctx: BlockContex
         <div className="fv-notice">
           {payload.focus_mode !== undefined ? <Focus /> : payload.allow_handoff !== undefined ? <ArrowLeftRight /> : <Hash />}
           <span>{payload.archived_at ? "channel archived" : payload.checkpoint_mode !== undefined ?
-            `checkpoints ? ${payload.checkpoint_mode === "cli" ? "automatic summaries" : "deferred"}` : payload.focus_mode !== undefined ?
+            `checkpoints: ${payload.checkpoint_mode === "cli" ? "automatic summaries" : "deferred"}` : payload.focus_mode !== undefined ?
             `focus mode ${payload.focus_mode ? "on" : "off"} · applies from the next turn` : payload.allow_handoff !== undefined ?
             `agent handoffs ${payload.allow_handoff ? "enabled" : "disabled"}` : `channel is now #${String(payload.name)}`}</span>
         </div>

@@ -9,7 +9,7 @@ import { AgentAvatar } from "../../components/Avatar";
 import { TopBarSlot } from "../../components/TopBar";
 import { harnessLabel, hueStyle } from "../../lib/agents";
 import { pickFolder } from "../../lib/folder";
-import { displayPath } from "../../lib/format";
+import { displayPath, plural } from "../../lib/format";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
 
@@ -288,7 +288,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
                     </button>
                   </div>
                   <span className="fv-hint">
-                    {probe ? `Speaks the protocol · ${probe.models.length} models · ${probe.tools.length} tools`
+                    {probe ? `Speaks the protocol · ${plural(probe.models.length, "model")} · ${plural(probe.tools.length, "tool")}`
                       : "Any command that speaks the Lgt stdio protocol. Probe it to load its models and tools."}
                   </span>
                 </div>
@@ -338,7 +338,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
                 <label htmlFor="agent-prompt">System prompt</label>
                 <textarea id="agent-prompt" className="fv-textarea" placeholder="You review diffs for correctness…"
                   value={form.systemPrompt} onChange={(e) => update({ systemPrompt: e.target.value })} />
-                <span className="fv-hint">{form.systemPrompt.length} characters · Markdown is fine.</span>
+                <span className="fv-hint">{plural(form.systemPrompt.length, "character")} · Markdown is fine.</span>
               </div>
             </section>
 
@@ -361,7 +361,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
                       })}
                     </div>
                     <span className="fv-hint">
-                      {form.tools.length ? `Only these ${form.tools.length} tools are allowed.` : "No allowlist: the agent can use every tool its CLI provides."}
+                      {form.tools.length ? `Only ${form.tools.length === 1 ? "this tool is" : `these ${form.tools.length} tools are`} allowed.` : "No allowlist: the agent can use every tool its CLI provides."}
                     </span>
                   </>
                 ) : (
@@ -411,7 +411,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
                 </div>
                 <p className="preview-text">
                   Hi — I'm set up in {cwdText ? <code>{cwdText}</code> : "my channel's directory"}
-                  {catalog?.capabilities.allowed_tools && form.tools.length ? ` with ${form.tools.length} tools.` : "."}
+                  {catalog?.capabilities.allowed_tools && form.tools.length ? ` with ${plural(form.tools.length, "tool")}.` : "."}
                 </p>
               </div>
             </div>

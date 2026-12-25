@@ -518,7 +518,7 @@ select {
 
 .fv-avatar--person {
   border-radius: var(--radius-full);
-  background: var(--surface-4);
+  background: color-mix(in srgb, var(--text-1) 14%, var(--surface-2));
   color: var(--text-1);
   font: 600 12px/1 var(--font-sans);
 }
@@ -974,6 +974,17 @@ select {
   }
 }
 
+/* A phone has no room beside the name, so Steer and Cancel take the last line of the card. */
+@media (max-width: 760px) {
+  .fv-msg--human .fv-msg-actions {
+    position: static;
+    order: 2;
+    grid-column: 1;
+    justify-content: flex-end;
+    padding-bottom: var(--space-200);
+  }
+}
+
 .fv-msg--cont {
   padding-top: 0;
 }
@@ -1418,7 +1429,7 @@ button.fv-tool:hover {
 .fv-toast-region {
   position: fixed;
   right: var(--space-500);
-  bottom: var(--space-500);
+  bottom: calc(max(var(--toast-lift, 0px), var(--space-300)) + var(--space-200) + env(safe-area-inset-bottom, 0px));
   z-index: 70;
   display: grid;
   gap: var(--space-200);

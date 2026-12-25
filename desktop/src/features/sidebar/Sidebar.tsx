@@ -6,7 +6,7 @@ import { AgentAvatar, PersonAvatar } from "../../components/Avatar";
 import { EverythingMark } from "../../components/EverythingMark";
 import { StatusBadge } from "../../components/Status";
 import { activeAgents } from "../../lib/agents";
-import { plural, relativeTime } from "../../lib/format";
+import { plainText, plural, relativeTime } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
@@ -195,7 +195,7 @@ function EverythingRow({ channel, tasks, active, now, onOpen }: {
   channel: ChannelSummary | undefined; tasks: number; active: boolean; now: number; onOpen: () => void;
 }) {
   const line = !channel ? "One chat for all your channels"
-    : channel.preview ? `${channel.preview.author_id === "local" ? "You: " : ""}${channel.preview.text_excerpt || "Sent you something to review"}`
+    : channel.preview ? `${channel.preview.author_id === "local" ? "You: " : ""}${plainText(channel.preview.text_excerpt) || "Sent you something to review"}`
       : "Say what you need done";
   return (
     <button className={`sidebar-everything${active ? " is-active" : ""}`} onClick={onOpen} aria-current={active ? "page" : undefined}
@@ -225,7 +225,7 @@ interface DmRowProps {
 
 function DmRow({ agent, channel, status, active, now, onOpen }: DmRowProps) {
   const state = status?.state ?? "idle";
-  let line = channel.preview?.text_excerpt ?? agent.description;
+  let line = channel.preview ? plainText(channel.preview.text_excerpt) : agent.description;
   if (state === "working" && status?.activity) {
     line = `${status.activity.summary}…`;
   } else if (state === "failed" && status?.last_failure) {
@@ -261,7 +261,8 @@ function ChannelRow({ channel, agents, active, now, onOpen }: ChannelRowProps) {
     line = `${workingIds.length} working · ${workingIds.map((id) => agents[id]?.handle ?? "agent").join(", ")}`;
   } else if (channel.preview) {
     const author = channel.preview.author_id === "local" ? "you" : channel.preview.author_id === "everything" ? "Everything" : agents[channel.preview.author_id]?.handle;
-    line = author ? `${author}: ${channel.preview.text_excerpt}` : channel.preview.text_excerpt;
+    const excerpt = plainText(channel.preview.text_excerpt);
+    line = author ? `${author}: ${excerpt}` : excerpt;
   } else {
     line = "No messages yet";
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { splitArgs } from "../features/agents/AgentForm";
-import { bytes, clock, duration, middleTruncate, relativePaths, relativeTime, shortPath, tokens } from "./format";
+import { bytes, clock, duration, middleTruncate, plainText, relativePaths, relativeTime, sentence, shortPath, tokens } from "./format";
 
 describe("format", () => {
   it("formats durations, clocks, tokens and sizes like the design", () => {
@@ -36,4 +36,24 @@ describe("format", () => {
   it("splits command lines into argv", () => {
     expect(splitArgs('--max-turns 40 --note "two words"')).toEqual(["--max-turns", "40", "--note", "two words"]);
   });
+});
+
+describe("plainText", () => {
+  it("drops the marks and keeps the words", () => {
+    expect(plainText("## Which sync library fits\n\nI'd take **the second one**, see [the notes](https://example.com) and `docs/a_b.md`."))
+      .toBe("Which sync library fits\n\nI'd take the second one, see the notes and docs/a_b.md.");
+    expect(plainText("- [x] Measure the size\n* Ask _twice_\n> quoted")).toBe("• Measure the size\n• Ask twice\nquoted");
+    expect(plainText("| Phone | Result |\n|---|:-:|\n| Small | Pass |")).toBe("Phone · Result\n\nSmall · Pass");
+    expect(plainText("```bash\nnpm install\n```")).toBe("npm install");
+  });
+
+  it("leaves ordinary text alone, even when an excerpt cuts a mark in half", () => {
+    expect(plainText("2 * 3 * 4 is #1 and snake_case_name")).toBe("2 * 3 * 4 is #1 and snake_case_name");
+    expect(plainText("Screenshots are in `shots/ti")).toBe("Screenshots are in shots/ti");
+  });
+});
+
+it("starts a backend message with a capital", () => {
+  expect(sentence("an agent already uses @maple")).toBe("An agent already uses @maple");
+  expect(sentence("")).toBe("");
 });

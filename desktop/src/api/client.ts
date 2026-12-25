@@ -4,6 +4,7 @@ import type {
   UsageRow, SavedMessage, WorkspaceEvent, ReplyQuote, ReplyRequest, SendMessageRequest, SkillCatalog, SummarizerHarness, WorkspaceSettings, FinishedWork,
   EverythingApproval, EverythingRuntime, EverythingState,
 } from "./types";
+import { sentence } from "../lib/format";
 import { isMobile } from "../lib/platform";
 
 const FALLBACK_URL = "http://127.0.0.1:8000";
@@ -166,7 +167,7 @@ async function request<T>(method: string, path: string, body?: unknown, init?: R
     const message = error?.message
       ?? (typeof detail === "string" ? detail : Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : null)
       ?? `Request failed with ${response.status}`;
-    throw new ApiError(response.status, error?.code ?? "request_failed", message);
+    throw new ApiError(response.status, error?.code ?? "request_failed", sentence(message));
   }
   return data as T;
 }

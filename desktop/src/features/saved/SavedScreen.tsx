@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import type { SavedMessage } from "../../api/types";
 import { TopBarSlot } from "../../components/TopBar";
+import { plainText } from "../../lib/format";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
 import "./SavedScreen.css";
@@ -48,7 +49,7 @@ function SavedRow({ item }: { item: SavedMessage }) {
         <span className="fv-saved-meta"><span className="fv-name">{item.author_name}</span>
           <span className="fv-meta">{channel}{item.archived_at ? " · archived" : ""} · #{item.seq}</span>
         </span>
-        <span className="fv-saved-excerpt">{item.text_excerpt || "Attachment or empty message"}</span>
+        <span className="fv-saved-excerpt">{plainText(item.text_excerpt) || "Attachment or empty message"}</span>
         <span className="fv-meta fv-saved-open">Jump to message <ArrowRight /></span>
       </button>
       <button type="button" className="fv-icon-btn" aria-label={`Unsave message #${item.seq} in ${channel}`}

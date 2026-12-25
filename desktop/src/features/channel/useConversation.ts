@@ -54,9 +54,17 @@ export function useConversation(channelId: string, anchorSeq?: number, embedded 
     const area = composerArea.current;
     const section = pane.current;
     if (!area || !section) return;
-    const observer = new ResizeObserver(() => section.style.setProperty("--composer-h", `${area.offsetHeight}px`));
+    // Toasts live outside the pane, so the root carries the height too and they stay clear of Send.
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      section.style.setProperty("--composer-h", `${area.offsetHeight}px`);
+      root.style.setProperty("--toast-lift", `${area.offsetHeight}px`);
+    });
     observer.observe(area);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--toast-lift");
+    };
   }, [channelId]);
 
   useEffect(() => {

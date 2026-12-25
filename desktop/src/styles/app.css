@@ -1847,6 +1847,10 @@ button.topbar-quiet:hover {
   align-items: flex-start;
 }
 
+.palette-hit > svg {
+  flex: none;
+}
+
 .palette-hit-text {
   display: grid;
   min-width: 0;

@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import { AgentAvatar } from "../../components/Avatar";
 import { EverythingMark } from "../../components/EverythingMark";
 import { activeAgents, hueStyle } from "../../lib/agents";
+import { plainText } from "../../lib/format";
 import { windowGlassAvailable } from "../../lib/windowGlass";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
@@ -116,7 +117,7 @@ export function CommandPalette() {
                       <MessageSquare />
                       <span className="palette-hit-text">
                         <span className="fv-meta">{nameFor(hit.author_id)} in {channels[hit.channel_id]?.kind === "dm" ? channels[hit.channel_id]?.name : `#${channels[hit.channel_id]?.name ?? "channel"}`}</span>
-                        <span className="palette-hit-body">{hit.text}</span>
+                        <span className="palette-hit-body">{plainText(hit.text)}</span>
                       </span>
                     </Command.Item>
                   ))}
