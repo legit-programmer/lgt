@@ -121,6 +121,24 @@ it("opens running work at the newest message and finished work at the request", 
   expect(open).toHaveBeenLastCalledWith("c1", 7);
 });
 
+it("shows a task's details on the first tap where nothing can hover, and opens it on the second", () => {
+  const open = vi.fn();
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(hover: none)" }));
+  try {
+    mount(<TaskChip task={{ task_id: "t1", source_seq: 2, channel_id: "c1", channel_name: "backend", agent_id: "a2", title: "Fix login",
+      status: "finished", error: null, message_seq: 7 }} agents={agents} onOpen={open} />);
+    const chip = screen.getByRole("button", { name: /Fix login/ });
+    fireEvent.click(chip);
+    expect(open).not.toHaveBeenCalled();
+    expect(chip.classList.contains("is-tapped")).toBe(true);
+    fireEvent.click(chip);
+    expect(open).toHaveBeenCalledWith("c1", 7);
+    expect(chip.classList.contains("is-tapped")).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("sets up with an agent, no channel preselected, and the chosen alias", async () => {
   useWorkspace.setState({ everything: state({ channel_id: null, agent_id: null, channels: [] }) });
   api.setupEverything.mockResolvedValue(state());

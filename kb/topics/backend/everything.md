@@ -69,14 +69,14 @@ What the agent needs to know arrives as `everything_inbox` events, which queue a
 - `EverythingSetup.tsx` (`#/everything`): agent, channels, alias.
 - `EverythingScreen.tsx`: the conversation. `lib/everything.ts` (`buildChat`, `taskView`) turns the log into bubbles and hides inbox, task and run events. `Timeline` still owns scrolling, paging and read state, through its `render` prop.
 - Receipts: the person's latest message shows **Delivered**, then **Seen** with the time once the run that picked it up is running. The typing bubble starts then too. Its text comes from `activity.phase` in the `everything` frame (`Everything._activity` follows the trigger and the streamed reply), worded by `activityLines`; a long step moves on to a second line, such as "Looking through your channels". A message waiting behind another reply keeps **Delivered** and a Cancel button.
-- `TaskChip.tsx`: one chip per task, under each message that started or continued it. Live activity comes from the `everything` frame, the final status from the log.
+- `TaskChip.tsx`: one capsule per task, under each message that started or continued it, in the bubble's colour, with the channel and status. Hover or keyboard focus grows it into a small card with the title, agent and activity or error; it covers what follows, so the chat never moves. Live activity comes from the `everything` frame, the final status from the log.
 - `ChannelPanel.tsx`: a chip opens its channel beside the chat, with a live timeline, threads and composer (`useConversation`).
 - `EverythingPanel.tsx`: connected channels, agent and alias. A channel row shows two lines on what the channel is for (its purpose, or the summary's first paragraph) and when the summary was updated. **Show summary** opens the rest as Markdown; summaries written before 2026-12-25 are plain paragraphs. The ⋯ menu holds **Open channel**, **Update summary** and **Disconnect**, and a failed summary shows its error with **Try again**.
 - `QuestionCard.tsx`, `ProposalCard.tsx`: the cards.
 
 The sidebar pins it above the other rows and leaves it out of Channels. Composers elsewhere suggest the alias, in DMs too.
 
-**On phones** the side channel and the settings panel are full-screen sheets that close with ×, a right swipe or Android Back. The header stays on one row, cards stack their fields, controls are at least 44px, and tapping a bubble shows its Reply and Save actions, which appear on hover elsewhere.
+**On phones** the side channel and the settings panel are full-screen sheets that close with ×, a right swipe or Android Back. The header stays on one row, cards stack their fields, controls are at least 44px, and tapping a bubble shows its Reply and Save actions, which appear on hover elsewhere. A first tap on a task's capsule grows it and a second opens the channel.
 
 ## Related
 

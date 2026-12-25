@@ -176,57 +176,67 @@
   overflow-wrap: anywhere;
 }
 
-/* Delegated work */
+/* Delegated work: a capsule in the bubble's own colour, which grows into a small card on hover,
+   keyboard focus or a tap. The slot keeps the capsule's place, so growing never moves the chat. */
 
 .chat-tasks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-200);
-  max-width: 100%;
+  display: grid;
+  gap: var(--space-150);
+  width: 100%;
+}
+
+/* Room for the last message's capsule to grow above the composer. */
+.chat-row:last-child > .chat-tasks {
+  padding-bottom: calc(var(--space-1000) + var(--space-800));
+}
+
+.chat-task-slot {
+  --capsule: 32px;
+  position: relative;
+  height: var(--capsule);
 }
 
 .chat-task {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: start;
-  gap: var(--space-050);
-  width: min(17rem, 78cqi);
-  padding: var(--space-250) var(--space-300);
-  border: 1px solid var(--stroke-2);
-  border-radius: var(--radius-lg);
-  background: var(--glass-pane-raised);
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 100%;
+  padding: 0 var(--space-300);
+  border: 1px solid transparent;
+  border-radius: calc(var(--capsule) / 2);
+  background: var(--chat-them);
   color: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.chat-task:hover,
 .chat-task.is-open {
   border-color: var(--stroke-control);
-  background: var(--surface-3);
 }
 
 .chat-task-head {
   display: flex;
-  width: 100%;
   align-items: center;
   gap: var(--space-150);
+  height: calc(var(--capsule) - 2px);
   min-width: 0;
+  font-size: 13px;
 }
 
 .chat-task-head > svg {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   color: var(--text-3);
 }
 
 .chat-task-head .fv-status {
   flex: none;
+  margin-left: auto;
+  padding-left: var(--space-100);
 }
 
 .chat-task-channel {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   font-weight: 600;
@@ -234,13 +244,112 @@
   white-space: nowrap;
 }
 
-.chat-task-line {
+/* Closed: no height, and a width that never widens the capsule. */
+.chat-task-more {
+  display: grid;
+  grid-template-rows: 0fr;
+  width: 0;
+  min-width: 100%;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.chat-task-more > span {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chat-task-details {
+  display: grid;
+  gap: var(--space-100);
+  width: var(--task-width);
   max-width: 100%;
+  padding-bottom: var(--space-250);
+}
+
+.chat-task-slot {
+  --task-width: min(17rem, 78cqi);
+}
+
+.chat-task-title {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.chat-task-line {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   color: var(--text-2);
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.chat-task-line.fv-error-text {
+  color: var(--failed-text);
+}
+
+.chat-task-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-200);
+}
+
+.chat-task-go {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--text-2);
+  font: var(--type-label);
+}
+
+.chat-task-go svg {
+  width: 14px;
+  height: 14px;
+}
+
+.chat-task:is(.is-tapped, :focus-visible) {
+  z-index: 5;
+  border-color: var(--stroke-2);
+  box-shadow: var(--shadow-overlay);
+}
+
+.chat-task:is(.is-tapped, :focus-visible) .chat-task-more {
+  grid-template-rows: 1fr;
+  width: var(--task-width);
+  opacity: 1;
+  visibility: visible;
+}
+
+@media (hover: hover) {
+  .chat-task:hover {
+    z-index: 5;
+    border-color: var(--stroke-2);
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .chat-task:hover .chat-task-more {
+    grid-template-rows: 1fr;
+    width: var(--task-width);
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+/* Grows once, after a beat, so passing over a capsule on the way elsewhere does nothing. */
+@media (prefers-reduced-motion: no-preference) {
+  .chat-task-more {
+    transition: grid-template-rows 160ms var(--ease), width 160ms var(--ease), opacity 120ms ease, visibility 160ms;
+  }
+
+  .chat-task:is(:hover, :focus-visible) .chat-task-more {
+    transition-delay: 140ms;
+  }
 }
 
 /* Questions and proposals */
@@ -605,12 +714,23 @@
     width: auto;
   }
 
-  .chat-task {
-    width: min(20rem, 88cqi);
+  .chat-task-slot {
+    --capsule: 36px;
+    --task-width: min(20rem, 82cqi);
+  }
+
+  .chat-tasks {
+    gap: var(--space-200);
+  }
+
+  /* A 44px target around the slimmer capsule. */
+  .chat-task::before {
+    content: "";
+    position: absolute;
+    inset: -5px 0;
   }
 
   .chat-option,
-  .chat-task,
   .chat-card-foot .fv-btn,
   .chat-answer .fv-icon-btn,
   .chat-card .pick-row,
