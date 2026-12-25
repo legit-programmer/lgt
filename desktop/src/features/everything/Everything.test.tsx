@@ -89,7 +89,7 @@ it("needs a leader before a channel can be created, and shows why the server ref
   fireEvent.click(screen.getByRole("button", { name: "Include sona" }));
   expect(create).toHaveProperty("disabled", true);
   fireEvent.keyDown(screen.getByLabelText("Primary agent"), { key: "Enter" });
-  fireEvent.click(await screen.findByRole("menuitemradio", { name: "mara" }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^mara/ }));
   expect(create).toHaveProperty("disabled", false);
   fireEvent.click(create);
   expect((await screen.findByRole("alert")).textContent).toBe("@sona is already taken");

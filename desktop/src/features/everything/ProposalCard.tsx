@@ -54,6 +54,8 @@ function ProposalForm({ seq, proposal, agents }: Pick<ProposalCardProps, "seq" |
   const included = drafts.filter((draft) => draft.included).map((draft) => draft.agent);
   const handles = [...memberIds.map((id) => agents[id]?.handle).filter((handle): handle is string => !!handle),
     ...included.map((agent) => agent.handle)];
+  const leads = [...memberIds.flatMap((id) => (agents[id] ? [{ ...agentOption(agents[id]), value: agents[id].handle }] : [])),
+    ...included.map((agent) => ({ value: agent.handle, label: agent.handle, detail: "New" }))];
   const others = activeAgents(agents).filter((agent) => !shownIds.includes(agent.agent_id));
   const lead = handles.find((handle) => handle.toLowerCase() === primary.toLowerCase()) ?? "";
   const complete = included.every((agent) => agent.handle.trim() && agent.name.trim() && agent.model);
@@ -134,7 +136,7 @@ function ProposalForm({ seq, proposal, agents }: Pick<ProposalCardProps, "seq" |
         <div className="fv-field">
           <label htmlFor={`${id}-primary`}>Primary agent</label>
           <Select id={`${id}-primary`} label="Primary agent" value={lead} placeholder="Choose who leads this channel"
-            options={handles.map((handle) => ({ value: handle, label: handle }))} onChange={setPrimary} />
+            options={leads} onChange={setPrimary} />
         </div>
       ) : null}
       <div className="fv-field">
