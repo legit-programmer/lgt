@@ -3,7 +3,7 @@ id: 20261008-design-system
 title: Ember design system
 tags: [desktop, design]
 created: 2026-10-08
-updated: 2026-12-25
+updated: 2026-12-26
 related: [20261008-screens, 20261008-desktop-architecture]
 summary: The Ember rules from design/README.md and how they are implemented in tokens.css, components.css and app.css, including agent hues, status glyphs and glass usage.
 ---
@@ -40,6 +40,7 @@ summary: The Ember rules from design/README.md and how they are implemented in t
   - **State:** pass `state` to `AgentAvatar` only where the avatar stands for the agent now (sidebar, DM header, live message, channel's agent list), always beside a `StatusBadge`. The face then shows heat and eyes: idle glows low, working is hot and reads, needs you widens its eyes and hops, failed goes cold and grey with shut eyes, done smiles. Without `state` it rests and never moves, as in old messages and menus.
   - **Colours:** the `--coal-*` and `--glow-*` tokens are the same in both themes.
 - **Provider logos:** `components/ProviderLogo.tsx` uses locally bundled Claude, Gemini and Codex artwork in CLI selection, onboarding, previews and conversation metadata. Codex follows the text colour; Claude and Gemini retain their brand colours. Custom or unknown harnesses use the terminal glyph. Asset sources and licensing live in `desktop/src/assets/providers/README.md`. Agent avatars remain independent of provider identity.
+- **App logos:** Settings → Connected apps shows the current Gmail, Google Drive, Outlook and OneDrive logos in their own colours, bundled in `desktop/src/assets/apps/`. Its README says where each came from and how it was checked. An app without a bundled logo gets a neutral glyph.
 - **Agent hue:** the server assigns a `hue` from 0 to 7, mapped to `--agent-violet … --agent-sand` by `lib/agents.ts#hueVar`. Components read it through `--h`.
 - **Glass:**
   - **The conversation has no pane box (owner request, 2026-10-15).** `.fv-pane-glass.conversation` drops the background, border, radius and margin, so the timeline sits straight on the window ground; it keeps `fv-pane-glass` for the pane-scoped well and line tokens. The timeline fades out at its top edge (`mask-image`) and its scrollbar shows only on hover or focus. Form, settings and onboarding screens follow since 2026-12-25 (owner choice), so every page has one frame; with window glass on they keep the denser `--window-glass-pane` fill.

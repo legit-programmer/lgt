@@ -1,12 +1,19 @@
-import { Check, CircleAlert, Clock, ExternalLink, FileText, Mail } from "lucide-react";
+import { Blocks, Check, CircleAlert, Clock, ExternalLink } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError } from "../../api/client";
 import type { ConnectionService, ConnectionsState } from "../../api/types";
+import gmail from "../../assets/apps/gmail.svg";
+import googleDrive from "../../assets/apps/google-drive.svg";
+import oneDrive from "../../assets/apps/onedrive.svg";
+import outlook from "../../assets/apps/outlook.svg";
 import { openExternal } from "../../lib/external";
 import { useWorkspace } from "../../store/workspace";
 import "./AppsSettings.css";
 
 const DASHBOARD = "https://dashboard.composio.dev";
+
+/** Bundled, so the page asks no other site for them. Sources: assets/apps/README.md. */
+const LOGOS: Record<string, string> = { gmail, googledrive: googleDrive, outlook, one_drive: oneDrive };
 
 const STATUS: Record<ConnectionService["status"], { text: string; tone: string; glyph: ReactNode } | null> = {
   connected: { text: "Connected", tone: "fv-chip--success", glyph: <Check aria-hidden="true" /> },
@@ -95,7 +102,7 @@ function ServiceRow({ service, busy, save }: { service: ConnectionService; busy:
   });
   return (
     <li className="app-row">
-      {id === "gmail" || id === "outlook" ? <Mail aria-hidden="true" /> : <FileText aria-hidden="true" />}
+      {LOGOS[id] ? <img className="app-logo" src={LOGOS[id]} alt="" /> : <Blocks className="app-logo" aria-hidden="true" />}
       <div className="app-text">
         <span className="app-name">{name}{chip ? <span className={`fv-chip ${chip.tone}`}>{chip.glyph}{chip.text}</span> : null}</span>
         <span className="fv-hint">

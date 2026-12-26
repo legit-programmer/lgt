@@ -46,6 +46,16 @@ it("asks for the person's own key first, says what Composio keeps, and forgets w
   expect((screen.getByLabelText("Project API key") as HTMLInputElement).value).toBe("");
 });
 
+it("shows each app's own logo, and a plain icon for an app it doesn't know", async () => {
+  mount(state({ services: ["gmail", "googledrive", "outlook", "one_drive", "newer"].map((id) => service({ id, name: id })) }));
+  const rows = await screen.findAllByRole("listitem");
+  const logos = rows.slice(0, 5).map((row) => row.querySelector("img.app-logo")?.getAttribute("src"));
+  expect(new Set(logos.slice(0, 4)).size).toBe(4);
+  expect(logos.slice(0, 4).every(Boolean)).toBe(true);
+  expect(logos[4]).toBeUndefined();
+  expect(rows[4].querySelector("svg.app-logo")).not.toBeNull();
+});
+
 it("opens the sign-in page and waits for the server to say it's connected", async () => {
   mount(state());
   mocks.api.connectService.mockResolvedValue({ url: "https://connect.example/1", connections: state({ services: [service({ status: "waiting" })] }) });

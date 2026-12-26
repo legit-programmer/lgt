@@ -19,11 +19,11 @@
   padding-top: 0;
 }
 
-.app-row > svg {
+.app-logo {
   flex: none;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
   color: var(--text-2);
 }
 
@@ -59,7 +59,7 @@
 
 /* On its own line under the text, so it fits next to nothing on a phone. */
 .app-access {
-  margin: 0 100% 0 calc(20px + var(--space-300));
+  margin: 0 100% 0 calc(24px + var(--space-300));
 }
 
 .apps-steps {
