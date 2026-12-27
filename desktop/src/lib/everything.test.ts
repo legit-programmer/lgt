@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EverythingLiveTask, EverythingTaskPayload, WorkspaceEvent } from "../api/types";
-import { activityLines, buildChat, responseKey, taskView, type BubbleItem } from "./everything";
+import { activityLines, buildChat, fieldLabel, fieldText, responseKey, taskView, type BubbleItem } from "./everything";
 import { buildTimeline } from "./timeline";
 
 function ev(seq: number, kind: string, payload: object, extra: Partial<WorkspaceEvent> = {}, minute = seq): WorkspaceEvent {
@@ -24,6 +24,8 @@ it("says what Everything is doing, and only mentions channels it has", () => {
   expect(activityLines({ phase: "thinking", channel_name: null }, true)).toEqual(["Working on it", "Looking through your channels", "Still on it"]);
   expect(activityLines({ phase: "thinking", channel_name: null }, false)).toEqual(["Working on it", "Still on it"]);
   expect(activityLines({ phase: "reading", channel_name: "#backend" }, true)[0]).toBe("Reading #backend");
+  expect(activityLines({ phase: "looking", channel_name: "Gmail" }, true)[0]).toBe("Looking in Gmail");
+  expect(activityLines({ phase: "looking", channel_name: null }, true)[0]).toBe("Looking in your apps");
 });
 
 describe("buildChat", () => {
@@ -139,4 +141,10 @@ it("shows delegated work in its channel as one block without a routing notice", 
     ev(2, "routing_decision", { for_seqs: [1], agents: ["a2"], method: "everything", reason_code: "everything", reason: "" }),
   ], {}, []);
   expect(blocks.map((block) => block.type)).toEqual(["delegated"]);
+});
+
+it("spells out what a tool is given, leaving nothing out", () => {
+  expect([fieldLabel("recipient_email"), fieldLabel("isHtml")]).toEqual(["Recipient email", "Is html"]);
+  expect([fieldText(["a", "b"]), fieldText(false), fieldText(""), fieldText(null), fieldText(0)]).toEqual(["a, b", "No", "(empty)", "(empty)", "0"]);
+  expect(fieldText({ start: { day: 1 } })).toContain('"day": 1');
 });

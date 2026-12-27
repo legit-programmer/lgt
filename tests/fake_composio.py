@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from itertools import count
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -11,6 +12,22 @@ from fastapi.responses import JSONResponse, Response
 
 KEY = "ak_fake_key_for_tests"
 API = "https://backend.composio.test"
+
+
+def _tool(slug: str, name: str, toolkit: str, tags: list[str], **arguments: str) -> dict[str, Any]:
+    return {"slug": slug, "name": name, "description": f"{name} in {toolkit}", "tags": tags,
+            "toolkit": {"slug": toolkit, "name": toolkit, "logo": ""},
+            "input_parameters": {"type": "object", "properties": {key: {"type": kind} for key, kind in arguments.items()}}}
+
+
+TOOLS = {tool["slug"]: tool for tool in (
+    _tool("GMAIL_FETCH_EMAILS", "Fetch emails", "gmail", ["readOnlyHint"], query="string", max_results="integer"),
+    _tool("GMAIL_SEND_EMAIL", "Send email", "gmail", ["createHint"], recipient_email="string", subject="string", body="string"),
+    _tool("GMAIL_DELETE_MESSAGE", "Delete message", "gmail", ["destructiveHint"], message_id="string"),
+    _tool("GMAIL_MYSTERY", "Mystery", "gmail", ["mail"]),
+    _tool("OUTLOOK_LIST_EVENTS", "List events", "outlook", ["readOnlyHint"], top="integer"),
+    _tool("SLACK_SEND_MESSAGE", "Send message", "slack", ["createHint"]),
+)}
 
 
 class FakeComposio:
@@ -24,6 +41,10 @@ class FakeComposio:
         self.mcp_requests: list[dict[str, Any]] = []
         self.link_url = "https://connect.composio.test/link/lk_1"
         self.mcp_url: str | None = None
+        self._ids = count(1)
+        self.executed: list[dict[str, Any]] = []
+        #: What a tool returns, by its slug; an exception is raised instead.
+        self.results: dict[str, Any] = {}
         self.app = FastAPI()
         self._routes()
 
@@ -49,7 +70,7 @@ class FakeComposio:
 
         @app.post(base + "/tool_router/session", status_code=201)
         async def create(request: Request):
-            session_id = f"trs_{len(self.sessions) + 1}"
+            session_id = f"trs_{next(self._ids)}"
             self.sessions[session_id] = await request.json()
             return {"session_id": session_id, "mcp": {
                 "type": "http", "url": self.mcp_url or f"{self.api}/tool_router/{session_id}/mcp"}}
@@ -58,6 +79,42 @@ class FakeComposio:
         async def delete(session_id: str):
             self.deleted_sessions.append(session_id)
             return {"success": self.sessions.pop(session_id, None) is not None}
+
+        @app.get(base + "/tool_router/session/{session_id}")
+        async def session(session_id: str):
+            return {"session_id": session_id} if session_id in self.sessions else JSONResponse({"error": {"message": "no session"}}, 404)
+
+        def allowed(session_id: str, slug: str) -> bool:
+            tool, config = TOOLS[slug], self.sessions[session_id]
+            only = config["tools"].get(tool["toolkit"]["slug"], {}).get("tags", {}).get("enable")
+            return tool["toolkit"]["slug"] in config["toolkits"]["enable"] and (only is None or bool({*only} & {*tool["tags"]}))
+
+        @app.post(base + "/tool_router/session/{session_id}/search")
+        async def search(session_id: str, request: Request):
+            if session_id not in self.sessions:
+                return JSONResponse({"error": {"message": "no session"}}, 404)
+            assert (await request.json())["queries"][0]["use_case"]
+            return {"success": True, "results": [], "tool_schemas": {slug: {
+                "tool_slug": slug, "toolkit": tool["toolkit"]["slug"], "description": tool["description"],
+                **({"hasFullSchema": False} if slug == "GMAIL_MYSTERY" else {"hasFullSchema": True, "input_schema": tool["input_parameters"]})}
+                for slug, tool in TOOLS.items() if allowed(session_id, slug)}}
+
+        @app.get(base + "/tools/{slug}")
+        async def tool(slug: str):
+            return TOOLS.get(slug) or JSONResponse({"error": {"message": "Tool not found"}}, 404)
+
+        @app.post(base + "/tool_router/session/{session_id}/execute")
+        async def execute(session_id: str, request: Request):
+            if session_id not in self.sessions:
+                return JSONResponse({"error": {"message": "no session"}}, 404)
+            body = await request.json()
+            if not allowed(session_id, body["tool_slug"]):
+                return JSONResponse({"error": {"message": "This tool is not enabled for this session"}}, 403)
+            self.executed.append({"session": session_id, **body})
+            result = self.results.get(body["tool_slug"], {"ok": True})
+            if isinstance(result, Exception):
+                raise result
+            return result if "result_type" in result or "error" in result else {"data": result, "error": None, "log_id": "log_1"}
 
         @app.get(base + "/tool_router/session/{session_id}/toolkits")
         async def toolkits(session_id: str):

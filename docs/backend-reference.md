@@ -215,7 +215,7 @@ The harness catalog reports `resume`, `interrupt`, `text_delta`, `allowed_tools`
 
 Channels also persist `primary_agent_id` (nullable), `ownership_version` (monotonically increasing), and `allow_handoff` (defaults to true for new and existing channels). Summaries include backend-computed `routing_mode: "primary" | "unassigned" | "dm"` and `active_task_agent_ids`, covering active runs and pending agent deliveries. `primary_agent_id` retains the last assignment even if that agent leaves or retires; such an unavailable primary reports `unassigned` until the next explicit selection. These fields arrive through `channel_summary` frames and survive reconnects and restarts. DMs retain their single-recipient behavior. The desktop displays the current destination and a channel action to enable or disable ownership handoffs.
 
-`GET /agents/status` returns `idle`, `working`, `queued`, `failed`, `done`, or `needs_you`. After a completed run, the agent is `done` until the person's read cursor reaches the run's final reply (`final_seq`), then `idle`. It is `needs_you` instead when that reply ends with a question and is not addressed to another agent or to Everything, or when it carries Everything's question card or proposals; code and quotes don't count as a question. A reply on a task Everything handed out is `done`, because Everything hears it and asks the person itself. `question` holds what is asked, as `{run_id, channel_id, seq, text}`, or null. It stays while the agent is `working` or `queued` on something else, until the reply is read or a later run ends. Runs without a final reply, and replies in archived channels, leave the agent `idle`. An activity has `kind`, `summary`, and `since`. A terminal `run_status` includes `agent_id`, `started_at`, `ended_at`, and `duration_ms`. Failure errors contain `code`, `message`, `exit_code`, and `signal`. The server supplies the human-readable failure `text`.
+`GET /agents/status` returns `idle`, `working`, `queued`, `failed`, `done`, or `needs_you`. After a completed run, the agent is `done` until the person's read cursor reaches the run's final reply (`final_seq`), then `idle`. It is `needs_you` instead when that reply ends with a question and is not addressed to another agent or to Everything, or when it carries Everything's question card, proposals, changes or held work; code and quotes don't count as a question. A reply on a task Everything handed out is `done`, because Everything hears it and asks the person itself. `question` holds what is asked, as `{run_id, channel_id, seq, text}`, or null. It stays while the agent is `working` or `queued` on something else, until the reply is read or a later run ends. Runs without a final reply, and replies in archived channels, leave the agent `idle`. An activity has `kind`, `summary`, and `since`. A terminal `run_status` includes `agent_id`, `started_at`, `ended_at`, and `duration_ms`. Failure errors contain `code`, `message`, `exit_code`, and `signal`. The server supplies the human-readable failure `text`.
 
 Activity kinds are `tool`, `writing`, and `working`. Focus-off runs report generic `working` activity without tool details.
 
@@ -431,7 +431,7 @@ The [Claude CLI reference](https://code.claude.com/docs/en/cli-reference) docume
 
 ## Everything
 
-Everything is one special channel in which the person texts an agent that hands work to connected channels. There is at most one per workspace. Its channel summary has `everything: true`. It can't be renamed, archived or moved, its members can't be changed through the channel routes, and it accepts no skills or commands except `/new`. Its runs have no tools and don't count toward `concurrent_runs`.
+Everything is one special channel in which the person texts an agent that hands work to connected channels. There is at most one per workspace. Its channel summary has `everything: true`. It can't be renamed, archived or moved, its members can't be changed through the channel routes, and it accepts no skills or commands except `/new`. Its runs have no tools but those for [connected apps](#connected-apps), and don't count toward `concurrent_runs`.
 
 | Route | Behavior |
 | --- | --- |
@@ -442,6 +442,8 @@ Everything is one special channel in which the person texts an agent that hands 
 | `POST /everything/channels/{channel_id}/summary` | Request a new summary (202). No model runs when nothing is new. |
 | `POST /everything/messages/{seq}/proposals/{proposal_id}/approve` | Create what was proposed (201). |
 | `POST /everything/messages/{seq}/proposals/{proposal_id}/decline` | Decline it (201). |
+| `POST /everything/messages/{seq}/requests/{request_id}/approve` | Make a change in a connected app, or start held work, exactly as shown (201). A change goes on in the background; its outcome is an event. |
+| `POST /everything/messages/{seq}/requests/{request_id}/decline` | Decline it (201). |
 
 An alias has 1–32 letters, digits, `-` or `_`, and can't match an agent handle. While Everything exists, new agents can't use the alias or `everything` as a handle.
 
@@ -465,11 +467,12 @@ State, also sent as the `everything` WebSocket frame in the snapshot and after e
 
 `check_ups.last_at` is the latest check-up, or null. `running` is true while Everything looks at its work unasked. That turn may end without a message, so `activity` stays null.
 
-The top-level `activity` is what Everything is doing on its current reply, or null when it isn't replying or its agent is still starting. `phase` is `thinking` (the person's message), `reading` (an update or a thread; `channel_name` when it came from one conversation), `retrying` (a rejected action), `writing`, or, while it writes an action, `delegating`, `summarizing`, `asking` or `proposing`. The reply's text isn't sent before it is complete.
+The top-level `activity` is what Everything is doing on its current reply, or null when it isn't replying or its agent is still starting. `phase` is `thinking` (the person's message), `looking` (in a connected app, named in `channel_name`, or null for all of them), `reading` (an update or a thread; `channel_name` when it came from one conversation), `retrying` (a rejected action), `writing`, or, while it writes an action, `delegating`, `summarizing`, `asking` or `proposing`. The reply's text isn't sent before it is complete.
 
 ### Messages and events
 
-- An agent message in Everything can carry `payload.everything` with `tasks` (`task_id`, `channel_id`, `channel_name`, `title`; started or continued), `proposals`, `question` (`question`, `options`) and `failed` (why a requested action was rejected after one retry).
+- An agent message in Everything can carry `payload.everything` with `tasks` (`task_id`, `channel_id`, `channel_name`, `title`; started or continued), `proposals`, `question` (`question`, `options`) and `failed` (why a requested action was rejected after one retry). From connected apps come `apps` (what it looked up: `app`, `app_name`, `action`, `arguments`), `changes` (the same plus `request_id`, `tool` and `deletes`; made only when approved), `held` (`request_id`, `type`, `title`, `prompt`, `channel`, `channel_name`, `agent`; started only when approved) and `from_apps`, true when the message follows from what an app returned.
+- `everything_response` also answers a change or held work, with its `request_id` in `proposal_id`. An approved change gets a second one whose `decision` is `done`, `failed` or `unknown`, with `error`.
 - A proposal has `proposal_id`, `kind` (`channel` or `agent`), `name`, `reason`, `agent_ids`, `new_agents`, and where they apply `purpose`, `primary`, `cwd`, `first_task` (`title`, `prompt`), `channel_id` and `channel_name`.
 - Answer a question with `POST /channels/{channel_id}/messages` and `answers_seq`, the question's seq. Each question takes one answer.
 - `everything_task`: a task after each status change: `task_id`, `source_seq`, `channel_id`, `channel_name`, `agent_id`, `title`, `status` (`pending`, `running`, `finished`, `failed`, `cancelled`), `error` and `message_seq`, the briefing's seq in its channel.
@@ -514,6 +517,8 @@ The person can write `@<alias>` in any channel or DM. That message reaches Every
 ```
 
 `key_storage` is `keychain`, `file`, or null without a key. `status` is `disconnected`, `waiting`, `connected` or `expired`. Services are `gmail`, `googledrive`, `outlook` and `one_drive`. The key is never returned. A refused key or a Composio failure is a `400` whose message can be shown as it is.
+
+Everything follows `access` too, but each change waits for the person's approval.
 
 `/connections/mcp` is for running agents only. It takes a per-run bearer token over loopback, refuses requests with an `Origin`, and answers `403` otherwise, `502 composio_unavailable` when Composio can't be reached, and `413` above 10 MiB. See `kb/topics/backend/connections.md`.
 

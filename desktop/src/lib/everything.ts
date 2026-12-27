@@ -190,6 +190,8 @@ export function activityLines({ phase, channel_name: channel }: EverythingActivi
       return ["Working on it", ...(hasChannels ? ["Looking through your channels"] : []), "Still on it"];
     case "reading":
       return [`Reading ${channel ?? "the update"}`, "Still on it"];
+    case "looking":
+      return [`Looking in ${channel ?? "your apps"}`, "Still on it"];
     case "retrying":
       return ["Trying another way", "Still on it"];
     case "writing":
@@ -203,6 +205,21 @@ export function activityLines({ phase, channel_name: channel }: EverythingActivi
     case "proposing":
       return ["Putting a proposal together"];
   }
+}
+
+/** A tool's argument name as a label: `recipient_email` becomes "Recipient email". */
+export function fieldLabel(name: string): string {
+  const words = name.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
+  return words ? words[0].toUpperCase() + words.slice(1) : name;
+}
+
+/** Everything a tool is given, in full: the person approves exactly this. */
+export function fieldText(value: unknown): string {
+  if (typeof value === "string") return value || "(empty)";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (value === null || value === undefined) return "(empty)";
+  if (Array.isArray(value) && value.every((item) => typeof item === "string" || typeof item === "number")) return value.join(", ") || "(none)";
+  return typeof value === "number" ? String(value) : JSON.stringify(value, null, 2);
 }
 
 export interface TaskView {

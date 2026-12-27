@@ -6,6 +6,7 @@ import type { Agent, ChannelSummary, EverythingProposal, EverythingState } from 
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { Sidebar } from "../sidebar/Sidebar";
+import { AppLooks, ChangeCard, HeldWorkCard } from "./AppCards";
 import { Typing } from "./ChatView";
 import { EverythingPanel } from "./EverythingPanel";
 import { EverythingSetup } from "./EverythingSetup";
@@ -16,7 +17,7 @@ import { TaskChip } from "./TaskChip";
 const api = vi.hoisted(() => ({
   sendMessage: vi.fn(), approveProposal: vi.fn(), declineProposal: vi.fn(), setupEverything: vi.fn(), updateEverything: vi.fn(),
   connectEverything: vi.fn(), disconnectEverything: vi.fn(), summarizeForEverything: vi.fn(), channels: vi.fn(), agentStatuses: vi.fn(),
-  harnesses: vi.fn(),
+  harnesses: vi.fn(), approveRequest: vi.fn(), declineRequest: vi.fn(),
 }));
 vi.mock("../../api/client", () => ({ api, ApiError: class extends Error {}, isRemoteConnection: () => false, isTauri: () => false, quitWorkspace: vi.fn() }));
 vi.mock("../../components/TopBar", () => ({ TopBarSlot: () => null }));
@@ -102,6 +103,58 @@ it("shows a decided proposal without its form", () => {
   expect(screen.queryByRole("button", { name: "Create channel" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Open channel" }));
   expect(open).toHaveBeenCalledWith("c9");
+});
+
+const change = { request_id: "r1", app: "gmail", app_name: "Gmail", tool: "GMAIL_SEND_EMAIL", action: "Send email", deletes: false,
+  arguments: { recipient_email: "maya@example.com", cc: ["a@example.com", "b@example.com"], body: "Line one\nLine two", is_html: false } };
+const answered = (decision: "approved" | "declined" | "done" | "failed" | "unknown", error?: string) =>
+  ({ target_seq: 7, proposal_id: "r1", decision, text: "", ...(error ? { error } : {}) });
+
+it("shows a change in full and makes it only on Approve", async () => {
+  mount(<ChangeCard seq={7} change={change} response={undefined} />);
+  const card = screen.getByRole("group", { name: "Approve in Gmail: Send email" });
+  for (const text of ["Recipient email", "maya@example.com", "a@example.com, b@example.com", "Line one", "Line two", "Is html"]) expect(card.textContent).toContain(text);
+  expect(card.textContent).not.toContain("deletes");
+  api.approveRequest.mockRejectedValueOnce(new Error("this was already answered"));
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("already answered");
+  expect(api.approveRequest).toHaveBeenCalledWith(7, "r1");
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+  await waitFor(() => expect(api.declineRequest).toHaveBeenCalledWith(7, "r1"));
+});
+
+it("tells what became of a change", () => {
+  const states = [["approved", "Working on it"], ["done", "Done"], ["declined", "Not done"], ["failed", "Not done"], ["unknown", "May have been done"]] as const;
+  for (const [decision, text] of states) {
+    mount(<ChangeCard seq={7} change={change} response={answered(decision, decision === "unknown" ? "No answer came." : undefined)} />);
+    expect(screen.getByRole("status").textContent).toContain(text);
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    if (decision === "unknown") expect(screen.getByText(/Check in Gmail before you try again/)).toBeTruthy();
+    cleanup();
+  }
+  mount(<ChangeCard seq={7} change={{ ...change, deletes: true }} response={undefined} />);
+  expect(screen.getByText(/This deletes something/)).toBeTruthy();
+});
+
+it("shows the whole briefing of held work before it starts", async () => {
+  const work = { request_id: "r2", type: "delegate" as const, title: "Fix zoom", prompt: "Fix the zoom on small phones.", channel: "c1", channel_name: "backend", agent: "a2" };
+  const open = vi.fn();
+  mount(<HeldWorkCard seq={7} work={work} agents={agents} response={undefined} onOpenChannel={open} />);
+  expect(screen.getByRole("group").textContent).toContain("Fix the zoom on small phones.");
+  expect(screen.getByRole("group").textContent).toContain("backend · mara");
+  fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(api.approveRequest).toHaveBeenCalledWith(7, "r2"));
+  cleanup();
+  mount(<HeldWorkCard seq={7} work={work} agents={agents} response={answered("approved")} onOpenChannel={open} />);
+  fireEvent.click(screen.getByRole("button", { name: "Open channel" }));
+  expect(open).toHaveBeenCalledWith("c1");
+});
+
+it("names each app it looked in once, with what it asked", () => {
+  const look = (action: string, args: Record<string, unknown>) => ({ app: "gmail", app_name: "Gmail", action, arguments: args });
+  mount(<AppLooks looks={[look("Fetch emails", { query: "from:maya" }), look("Fetch message", { message_id: "m1" })]} />);
+  expect(screen.getByText("Looked in Gmail")).toBeTruthy();
+  expect(screen.getByText("from:maya")).toBeTruthy();
 });
 
 it("opens running work at the newest message and finished work at the request", () => {

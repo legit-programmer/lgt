@@ -763,6 +763,14 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     async def decline_proposal(seq: int, proposal_id: str):
         return _plain(await orch.everything.decline(seq, proposal_id))
 
+    @app.post("/everything/messages/{seq}/requests/{request_id}/approve", status_code=201)
+    async def approve_request(seq: int, request_id: str):
+        return _plain(await orch.everything.approve_request(seq, request_id))
+
+    @app.post("/everything/messages/{seq}/requests/{request_id}/decline", status_code=201)
+    async def decline_request(seq: int, request_id: str):
+        return _plain(await orch.everything.decline_request(seq, request_id))
+
     @app.get("/connections")
     async def get_connections(refresh: bool = False):
         return await orch.connections.refresh() if refresh else orch.connections.state()
@@ -782,6 +790,13 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
             body += chunk
             if len(body) > MAX_REQUEST_BYTES:
                 return _http_error(413, "too_large", "This request is too large.")
+        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if (tools := orch.connections.chat_behind(token)) is not None:
+            # Everything's own run. Lgt answers it, so nothing else of Composio is in reach.
+            if request.method != "POST":
+                return Response(status_code=405, headers={"Allow": "POST"})
+            answer = await tools.answer(bytes(body))
+            return Response(status_code=202) if answer is None else JSONResponse(answer)
         try:
             status, headers, stream = await orch.connections.forward(request.method, request.headers, bytes(body))
         except ComposioError as error:

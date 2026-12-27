@@ -412,6 +412,115 @@
   gap: var(--space-200);
 }
 
+.chat-card-head .chat-card-title {
+  min-width: 0;
+}
+
+.chat-card-warning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-150);
+  margin: 0;
+  color: var(--failed-text);
+}
+
+.chat-card-warning svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.chat-app-logo {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+/* All of it, however long: the person approves exactly this. */
+.chat-fields {
+  display: grid;
+  gap: var(--space-200);
+  max-height: 22rem;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-fields dt {
+  color: var(--text-2);
+  font: var(--type-meta);
+}
+
+.chat-fields dd,
+.chat-briefing,
+.chat-card-more > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.chat-briefing {
+  max-height: 22rem;
+  overflow-y: auto;
+  padding: var(--space-250) var(--space-300);
+  border-radius: var(--radius-md);
+  background: var(--well);
+}
+
+.chat-card-more > summary,
+.chat-looks > summary {
+  color: var(--text-2);
+  font: var(--type-meta);
+  cursor: pointer;
+}
+
+.chat-card-more[open] > summary {
+  margin-bottom: var(--space-200);
+}
+
+.chat-looks {
+  max-width: min(34rem, 100%);
+  padding-inline: var(--space-150);
+}
+
+.chat-looks > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-150);
+  list-style: none;
+}
+
+.chat-looks > summary::-webkit-details-marker {
+  display: none;
+}
+
+.chat-looks > summary:hover {
+  color: var(--text-1);
+}
+
+.chat-looks .chat-app-logo {
+  width: 14px;
+  height: 14px;
+}
+
+.chat-looks ul {
+  display: grid;
+  gap: var(--space-300);
+  margin: var(--space-150) 0 0;
+  padding: var(--space-300);
+  border: 1px solid var(--stroke-1);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: 13px;
+  list-style: none;
+}
+
+.chat-looks .chat-fields {
+  gap: var(--space-100);
+  margin-top: var(--space-100);
+}
+
 .chat-options {
   display: flex;
   flex-wrap: wrap;
@@ -753,11 +862,17 @@
   .chat-card-foot .fv-btn,
   .chat-answer .fv-icon-btn,
   .chat-card .pick-row,
+  .chat-card-more > summary,
+  .chat-looks > summary,
   .everything-setup .pick-row,
   .everything-channel-name,
   .everything-summary-toggle,
   .everything-channel-error .fv-btn {
     min-height: 44px;
+  }
+
+  .chat-card-more > summary {
+    align-content: center;
   }
 
   .chat-answer .fv-icon-btn,

@@ -289,6 +289,11 @@ export const api = {
     post<WorkspaceEvent>(`/everything/messages/${seq}/proposals/${enc(proposalId)}/approve`, body),
   declineProposal: (seq: number, proposalId: string) =>
     post<WorkspaceEvent>(`/everything/messages/${seq}/proposals/${enc(proposalId)}/decline`),
+  /** Make a change in a connected app, or start held work, exactly as its card shows it. */
+  approveRequest: (seq: number, requestId: string) =>
+    post<WorkspaceEvent>(`/everything/messages/${seq}/requests/${enc(requestId)}/approve`),
+  declineRequest: (seq: number, requestId: string) =>
+    post<WorkspaceEvent>(`/everything/messages/${seq}/requests/${enc(requestId)}/decline`),
 
   savedMessages: () => get<SavedMessage[]>("/saved-messages"),
   saveMessage: (channelId: string, seq: number) =>

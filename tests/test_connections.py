@@ -47,9 +47,11 @@ async def workspace(tmp_path, fake=None, daemon=None):
     await orch.start()
     app = create_app(orch, manage_lifespan=False, daemon=daemon)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://127.0.0.1:4321") as api:
-        yield SimpleNamespace(orch=orch, store=store, factory=factory, links=links, fake=fake, api=api)
-    await orch.close()
-    store.close()
+        try:
+            yield SimpleNamespace(orch=orch, store=store, factory=factory, links=links, fake=fake, api=api)
+        finally:
+            await orch.close()
+            store.close()
 
 
 def status(answer, service="gmail"):

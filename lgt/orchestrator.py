@@ -1470,7 +1470,11 @@ class Orchestrator:
                 await self._call(turn.channel.channel_id, lambda: self._status(turn, "starting"))
                 if turn.channel.cwd_managed:
                     Path(turn.channel.cwd).mkdir(parents=True, exist_ok=True)
-                if not turn.chat_only:
+                if turn.chat_only:
+                    if self.everything.may_use_apps(turn) and (access := await self.connections.grant(
+                            turn, lambda app: self.everything.looking(run_id, app))):
+                        turn = replace(turn, connections=access, prompt=turn.prompt + self.connections.chat_instructions())
+                else:
                     turn = replace(turn, prompt=turn.prompt + artefacts.instructions(turn.channel))
                     if access := await self.connections.grant(turn):
                         turn = replace(turn, connections=access, prompt=turn.prompt + self.connections.instructions())
@@ -1808,8 +1812,10 @@ class Orchestrator:
         pending = self._pending_messages.pop(run.run_id, None)
         if status == "completed" and not turn.channel.focus_mode:
             final = final_message if final_message is not None else pending
-            if final and final.get("text", "").strip():
-                self._append_output(turn, NormalizedEvent("message", final))
+            tools = self.connections.chat_tools(run.run_id)
+            if (final and final.get("text", "").strip()) or (tools and tools.changes):
+                # A change that waits for the person needs a message to stand under, even from an agent that wrote none.
+                self._append_output(turn, NormalizedEvent("message", final or {"text": ""}))
         last_message = self._last_messages.pop(run.run_id, None)
         final_seq = None
         if status == "completed" and last_message is not None:

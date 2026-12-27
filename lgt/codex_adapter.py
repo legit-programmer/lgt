@@ -9,6 +9,7 @@ import re
 import shutil
 import signal
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any, Callable
 
@@ -70,6 +71,24 @@ _INPUT_FIELDS = frozenset({
 def _tool_input(item: dict[str, Any]) -> dict[str, Any]:
     """Keep only call arguments; completed items also contain uncapped output."""
     return {key: value for key, value in item.items() if key in _INPUT_FIELDS}
+
+
+#: Codex's own tools, by the feature that offers them. Codex ignores names it doesn't know.
+_TOOL_FEATURES = ("shell_tool", "unified_exec", "apps", "plugins", "multi_agent", "goals", "image_generation",
+                  "browser_use", "browser_use_external", "in_app_browser", "computer_use", "view_image")
+
+
+def chat_config() -> dict[str, Any]:
+    """Overrides that leave a turn without Codex's tools and without the person's own MCP servers."""
+    overrides: dict[str, Any] = {"web_search": "disabled",
+                                 **{f"features.{name}": False for name in _TOOL_FEATURES}}
+    home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex")))
+    try:
+        servers = tomllib.loads((home / "config.toml").read_text(encoding="utf-8")).get("mcp_servers")
+    except (OSError, ValueError):
+        servers = None  # Without a file there are none, and Codex itself refuses to start on a broken one.
+    # Codex has no switch for all of them.
+    return {**overrides, **{f"mcp_servers.{name}.enabled": False for name in (servers if isinstance(servers, dict) else ())}}
 
 
 class CodexAppServerRunner:
@@ -297,12 +316,12 @@ class CodexAppServerRunner:
                         process_group = pid
                     yield NormalizedEvent("process_started", {"pgid": pid})
                 instructions = turn.agent.system_prompt.strip() + (
-                    "\n\nIn this conversation you only talk and delegate. Do not run commands or use tools."
+                    "\n\nIn this conversation you only talk, delegate and use the connections tools if there are any."
                     if turn.chat_only else
                     "\n\nThe channel working directory is a home base, not a boundary. "
                     "You may read and write elsewhere on this machine as needed."
                 )
-                # Codex cannot drop its shell, so a chat-only turn at least cannot change anything.
+                # What chat_config can't switch off, such as apply_patch, at least cannot change anything.
                 sandbox = Sandbox.read_only if turn.chat_only else Sandbox.full_access
                 common = {
                     "approval_mode": ApprovalMode.deny_all,
@@ -311,11 +330,14 @@ class CodexAppServerRunner:
                     "model": turn.agent.model,
                     "developer_instructions": instructions,
                 }
+                overrides = chat_config() if turn.chat_only else {}
                 if turn.connections is not None:
                     # A dotted key adds one server and leaves the person's own in place.
-                    common["config"] = {f"mcp_servers.{CONNECTIONS_SERVER}": {
+                    overrides[f"mcp_servers.{CONNECTIONS_SERVER}"] = {
                         "url": turn.connections.url, "bearer_token_env_var": CONNECTIONS_TOKEN,
-                        "default_tools_approval_mode": "approve"}}
+                        "default_tools_approval_mode": "approve"}
+                if overrides:
+                    common["config"] = overrides
                 if turn.run.session_mode == "resume":
                     if turn.session is None or not turn.session.harness_session_id:
                         raise ValueError("resume run has no Codex thread ID")

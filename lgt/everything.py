@@ -1,7 +1,8 @@
 """The Everything conversation: one agent that coordinates connected channels.
 
 The user picks an existing agent to run it and addresses it anywhere by an
-alias (``@chief`` by default). It only talks and delegates. Its replies carry
+alias (``@chief`` by default). It only talks, delegates and looks things up in
+the person's connected apps (``app_tools``). Its replies carry
 an optional ``lgt-everything`` JSON block with actions; everything it needs to
 hear about from other conversations arrives as ``everything_inbox`` events.
 
@@ -49,6 +50,8 @@ CHECK_UP_CHARS = 4000
 READ_CHARS = 12000
 READS_PER_MESSAGE = 3
 CONCURRENT_SUMMARIES = 2
+#: Approved changes that are running, so a restart can say that their outcome is unknown.
+RUNNING_CHANGES_KEY = "everything_running_changes"
 
 _BLOCK = re.compile(r"^```lgt-everything[ \t]*\r?\n(.*?)\r?\n```[ \t]*$", re.DOTALL | re.MULTILINE)
 _OPEN_BLOCK = re.compile(r"^```lgt-everything", re.MULTILINE)
@@ -137,12 +140,22 @@ def _focus(action: dict[str, Any]) -> bool | None:
     return value
 
 
+def _compact(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
 def describe_meta(meta: dict[str, Any]) -> list[str]:
     """History lines for what a reply did, since the action block itself is removed."""
     lines = [f"  (delegated task {task['task_id']} \"{task['title']}\" to {task['channel_name']})"
              for task in meta.get("tasks", ())]
     lines += [f"  (proposed {item['kind']} \"{item['name']}\", proposal {item['proposal_id']})"
               for item in meta.get("proposals", ())]
+    lines += [f"  (looked in {look['app_name']}: {look['action']} {clip(_compact(look['arguments']), 300)})"
+              for look in meta.get("apps", ())]
+    lines += [f"  (prepared a change in {change['app_name']} for the user to approve, request {change['request_id']}: "
+              f"{change['action']} {clip(_compact(change['arguments']), 3000)})" for change in meta.get("changes", ())]
+    lines += [f"  (prepared work for the user to start, request {work['request_id']}: \"{work['title']}\" in "
+              f"{work['channel_name']}: {clip(work['prompt'], 1500)})" for work in meta.get("held", ())]
     if meta.get("question"):
         question = meta["question"]
         lines.append(f"  (asked \"{question['question']}\" with options: {', '.join(question['options'])})")
@@ -171,6 +184,7 @@ class _Prepared:
     summaries: list[str] = field(default_factory=list)
     reads: list[dict[str, Any]] = field(default_factory=list)
     checks: list[dict[str, Any]] = field(default_factory=list)
+    held: list[dict[str, Any]] = field(default_factory=list)
     quiet: bool = False
     errors: list[str] = field(default_factory=list)
 
@@ -185,7 +199,8 @@ bullet lists or preamble. Only go into detail when the user asks for it.
 - Never paste a delegation prompt, IDs or internal terms such as "inbox" or "action block" into your message.
 
 How you work:
-- You only chat and delegate. Do not run commands, read or edit files, or do the work yourself. Answer questions \
+- You chat, delegate and, where the state below allows it, look things up in the user's connected apps. Do not run \
+commands, read or edit files, or do the work yourself. Answer questions \
 about the channels from their summaries, tasks and your conversation.
 - When the user asks how something is going, answer from that task's progress in the state below, as it is right now. \
 If that is not enough, use read to see the messages and tool activity inside a thread, or the latest messages of a \
@@ -281,6 +296,8 @@ class Everything:
         self._cut_off: list[dict[str, Any]] = []
         self._recovered = False
         self._interrupted: dict[tuple[str, str], str] = {}
+        # The app each running reply is looking in; None is all of them.
+        self._looking: dict[str, str | None] = {}
         self.check_ups = CheckUps(self)
 
     # -- Configuration -----------------------------------------------------
@@ -480,6 +497,8 @@ class Everything:
     def _activity(self, run: Run) -> dict[str, Any]:
         """What Everything is doing on its current reply."""
         channel_id = run.channel_id
+        if run.run_id in self._looking:
+            return {"phase": "looking", "channel_name": self._looking[run.run_id]}
         text = self._streams.get(run.run_id, "")
         if text:
             block = _OPEN_BLOCK.search(text)
@@ -493,14 +512,23 @@ class Everything:
 
     def stream(self, run_id: str, text: str) -> None:
         """Follow a reply as it is written, without showing its text."""
+        if self._looking.pop(run_id, _UNSET) is not _UNSET:
+            # What it wrote before it looked something up isn't the reply.
+            self._streams.pop(run_id, None)
         before = self._streams.get(run_id, "")
         self._streams[run_id] = before + text
         # Only the first text and action blocks change the activity.
         if not before or _OPEN_BLOCK.search(self._streams[run_id]):
             self.publish()
 
+    def looking(self, run_id: str, app: str | None) -> None:
+        """Show which connected app a running reply is in."""
+        self._looking[run_id] = app
+        self.publish()
+
     def stream_ended(self, run_id: str) -> None:
         self._streams.pop(run_id, None)
+        self._looking.pop(run_id, None)
         self.check_ups.run_ended(run_id)
 
     def can_reply(self) -> bool:
@@ -543,11 +571,11 @@ class Everything:
 
     @staticmethod
     def asks(reply: Event) -> str | None:
-        """What a reply's question card or proposals ask the person."""
+        """What a reply's question card, proposals or prepared steps ask the person."""
         meta = reply.payload.get(EVERYTHING, {})
         if meta.get("question"):
             return meta["question"]["question"]
-        return reply.payload["text"] if meta.get("proposals") else None
+        return reply.payload["text"] if any(meta.get(key) for key in ("proposals", "changes", "held")) else None
 
     def publish(self) -> None:
         if self._published is None and self.channel() is None:
@@ -579,6 +607,7 @@ class Everything:
             return
         self._recovered = True
         self._spawn(self._report_cut_off(self._unsent_answer()))
+        self._spawn(self._forget_running_changes())
         self._deliver_all([task["task_id"] for task in reversed(self.store.everything_tasks(open_only=True))
                            if task["status"] == "pending"])
         for channel_id, row in self.store.everything_connections().items():
@@ -1045,8 +1074,15 @@ class Everything:
         run = store.get_run(turn.run.run_id)
         trigger = store.get_event(run.channel_id, run.trigger_seq)
         hop = trigger.hop
-        owed = self._owed([store.get_event(run.channel_id, seq) for seq in turn.delivery_seqs])
-        prepared = self._prepare(data["text"], hop, owed)
+        delivered = [store.get_event(run.channel_id, seq) for seq in turn.delivery_seqs]
+        owed = self._owed(delivered)
+        apps = orch.connections.chat_tools(run.run_id)
+        # Mail and files are written by strangers, and agents run with full permissions. So work that
+        # follows from what an app returned waits for the person, whatever the reply says.
+        from_apps = bool(apps and apps.looked) or self._from_apps(run.channel_id, delivered)
+        prepared = self._prepare(data["text"], hop, owed, from_apps)
+        if apps and apps.changes:
+            prepared.meta["changes"], prepared.quiet = apps.changes, False
         # The agent gets one chance to correct a rejected action. After that the user is told,
         # so "On it" never stands over work that nobody received.
         retry = (hop < orch.settings.everything_max_rounds
@@ -1057,7 +1093,11 @@ class Everything:
         if prepared.errors and not retry and owed:
             silent = False
         # What wakes the agent next still has to end in an answer if this turn owed one.
-        promise = {"owes_reply": owed} if owed else {}
+        promise = {**({"owes_reply": owed} if owed else {}), **({"from_apps": True} if from_apps else {})}
+        if from_apps:
+            prepared.meta["from_apps"] = True
+        if apps and apps.looked:
+            prepared.meta["apps"] = apps.looked
         if silent:
             self._reply_silently(turn, trigger, prepared)
         else:
@@ -1072,6 +1112,21 @@ class Everything:
         if prepared.errors:
             self._spawn(self.notify({"type": "action_error", "text": " ".join(prepared.errors), **promise},
                                     hop=hop + 1, wake=retry))
+
+    def may_use_apps(self, turn: Turn) -> bool:
+        """Whether this turn may open the person's connected apps: when someone waits for it, not for a look of its own."""
+        return self._owed([self.store.get_event(turn.channel.channel_id, seq) for seq in turn.delivery_seqs]) is not None
+
+    def _from_apps(self, channel_id: str, delivered: list[Event]) -> bool:
+        """Whether a turn goes on from one that read a connected app, without new words from the person.
+
+        Pressing an answer that the agent wrote under a question is not new words.
+        """
+        def goes_on(event: Event) -> bool:
+            answers = event.payload.get("answers_seq")
+            return bool(event.payload.get("from_apps") or answers is not None and self.store.get_event(
+                channel_id, answers).payload.get(EVERYTHING, {}).get("from_apps"))
+        return any(goes_on(event) for event in delivered)
 
     @staticmethod
     def _owed(delivered: list[Event]) -> str | None:
@@ -1141,6 +1196,8 @@ class Everything:
     @staticmethod
     def _placeholder(prepared: _Prepared) -> str:
         """Text for a reply that is only actions. Cards carry the content, but search and previews need words."""
+        if prepared.meta.get("changes") or prepared.held:
+            return "This is ready for you to approve."
         if prepared.meta.get("tasks") or prepared.summaries:
             return "On it."
         if prepared.meta.get("question"):
@@ -1151,7 +1208,7 @@ class Everything:
             return "I'll check on it later."
         return "Something went wrong on my side."
 
-    def _prepare(self, text: str, hop: int, owed: str | None = None) -> _Prepared:
+    def _prepare(self, text: str, hop: int, owed: str | None = None, from_apps: bool = False) -> _Prepared:
         prose, actions, errors = split_actions(text)
         prepared = _Prepared(prose, errors=errors)
         tasks: list[dict[str, Any]] = []
@@ -1163,7 +1220,9 @@ class Everything:
                 if kind in _ROUND_ACTIONS and hop >= self.orch.settings.everything_max_rounds:
                     raise ActionError("Too many automatic rounds without the user. Tell the user where things stand "
                                       "and wait for them.")
-                if kind == "delegate":
+                if kind in {"delegate", "follow_up"} and from_apps:
+                    prepared.held.append(self._hold(action))
+                elif kind == "delegate":
                     task = self._delegate(action)
                     prepared.new_tasks.append(task)
                     tasks.append(task)
@@ -1179,6 +1238,8 @@ class Everything:
                         raise ActionError(f"read at most {READS_PER_MESSAGE} things per message")
                     prepared.reads.append(self._read(action))
                 elif kind == "check_later":
+                    if from_apps:
+                        raise ActionError("a look can't be scheduled from what a connected app returned")
                     prepared.checks.append(self._check_later(action, len(prepared.checks)))
                 elif kind == "quiet":
                     prepared.quiet = True
@@ -1199,13 +1260,15 @@ class Everything:
             prepared.meta["tasks"] = [{
                 "task_id": task["task_id"], "channel_id": task["channel_id"], "title": task["title"],
                 "channel_name": self.store.get_channel(task["channel_id"]).name} for task in tasks]
+        if prepared.held:
+            prepared.meta["held"] = prepared.held
         if proposals:
             prepared.meta["proposals"] = proposals
         if question:
             prepared.meta["question"] = question
         if prepared.quiet:
             # New work and cards need a message to stand under, and nobody is left waiting for an answer.
-            prepared.quiet = not (prepared.new_tasks or proposals or question or owed == "user"
+            prepared.quiet = not (prepared.new_tasks or prepared.held or proposals or question or owed == "user"
                                   or (owed == "result" and not prepared.follow_ups))
             if not prepared.quiet and not prepared.text and not prepared.meta and not prepared.reads:
                 prepared.errors.append("quiet: " + ("the user is waiting for your answer." if owed == "user"
@@ -1289,6 +1352,101 @@ class Everything:
             raise ActionError("that task's previous message is still being delivered")
         return task
 
+    # -- Steps that wait for the person ------------------------------------
+
+    def _hold(self, action: dict[str, Any]) -> dict[str, Any]:
+        """A checked delegate or follow_up that starts only when the person presses Start."""
+        if action["type"] == "delegate":
+            task = self._delegate(action)
+            agent_id = task["agent_id"] or self.store.get_channel(task["channel_id"]).primary_agent_id
+            work = {"type": "delegate", "channel": task["channel_id"], "title": task["title"],
+                    **({"agent": agent_id} if agent_id else {})}
+        else:
+            task = self._follow_up(action)
+            work = {"type": "follow_up", "task": task["task_id"], "channel": task["channel_id"], "title": task["title"]}
+        return {"request_id": new_id(), **work, "channel_name": self.store.get_channel(task["channel_id"]).name,
+                "prompt": _text(action, "prompt"), "focus": _focus(action), "check_after": _minutes(action, "check_after")}
+
+    def _open_request(self, seq: int, request_id: str) -> tuple[Channel, Event, dict[str, Any]]:
+        return self._open_card(seq, request_id, ("changes", "held"), "request_id")
+
+    async def decline_request(self, seq: int, request_id: str) -> Event:
+        def answer() -> Event:
+            channel, source, item = self._open_request(seq, request_id)
+            what = f"the change \"{item['action']}\" in {item['app_name']}" if "action" in item else f"the work \"{item['title']}\""
+            return self._respond(channel, source, request_id, "declined", {}, f"The user declined {what}. It was not done.")
+        return await self.orch._call(self.require().channel_id, answer)
+
+    async def approve_request(self, seq: int, request_id: str) -> Event:
+        """Do what a card shows, exactly as it shows it."""
+        def start() -> Event:
+            channel, source, item = self._open_request(seq, request_id)
+            if "action" in item:
+                # Logged before it runs, so a second press can't send the same mail twice.
+                with self.store.transaction():
+                    self._running_changes([*self._running_changes(), {"seq": seq, "request_id": request_id}])
+                    event = self._respond(channel, source, request_id, "approved", {},
+                                          f"The user approved \"{item['action']}\" in {item['app_name']}.")
+                self._spawn(self._carry_out(seq, item))
+                return event
+            try:
+                prepared = _Prepared("", new_tasks=[self._delegate(item)] if item["type"] == "delegate" else [],
+                                     follow_ups=[] if item["type"] == "delegate" else
+                                     [{**item, "task_id": self._follow_up(item)["task_id"]}])
+                for task in prepared.new_tasks:
+                    task["check_after"] = item["check_after"]
+            except (ActionError, KeyError) as error:
+                raise WorkspaceError(f"This can't start any more: {error}.") from None
+            with self.store.transaction():
+                event = self._respond(channel, source, request_id, "approved", {"channel_id": item["channel"]},
+                                      f"The user started the work \"{item['title']}\" in {item['channel_name']}.")
+                notices = self._start(prepared, 0, seq)
+            for notice in notices:
+                self.orch._publish(notice)
+            self._deliver_all([task["task_id"] for task in (*prepared.new_tasks, *prepared.follow_ups)])
+            self.publish()
+            return event
+        return await self.orch._call(self.require().channel_id, start)
+
+    def _running_changes(self, value: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+        if value is not None:
+            self.store.set_workspace_setting(RUNNING_CHANGES_KEY, value)
+            return value
+        return self.store.get_workspace_setting(RUNNING_CHANGES_KEY) or []
+
+    async def _carry_out(self, seq: int, item: dict[str, Any]) -> None:
+        """Make an approved change and log what became of it."""
+        what = f"\"{item['action']}\" in {item['app_name']}"
+        decision, error = "done", None
+        try:
+            await self.orch.connections.change(item["tool"], item["arguments"])
+        except WorkspaceError as failure:
+            decision = "unknown" if getattr(failure, "may_have_happened", False) else "failed"
+            error = str(failure)
+        await self._log_outcome(seq, item["request_id"], decision, error, {
+            "done": f"{what} was done.", "failed": f"{what} was not done: {error}",
+            "unknown": f"{what} may or may not have been done: {error} The user has to check in {item['app_name']}."}[decision])
+        if decision == "failed":
+            # Composio's answer can repeat what is in the app.
+            await self.notify({"type": "change_failed", "text": f"The user approved {what}, and it was not done: {error} "
+                               "Tell them, or prepare a corrected one.", "owes_reply": "result", "from_apps": True}, hop=0)
+
+    async def _log_outcome(self, seq: int, request_id: str, decision: str, error: str | None, text: str) -> None:
+        def log_it() -> None:
+            channel = self.require()
+            with self.store.transaction():
+                self._running_changes([item for item in self._running_changes() if item["request_id"] != request_id])
+                self._respond(channel, self.store.get_event(channel.channel_id, seq), request_id, decision,
+                              {"error": error} if error else {}, text)
+        await self.orch._call(self.require().channel_id, log_it)
+
+    async def _forget_running_changes(self) -> None:
+        """Say that nobody knows what became of the changes Lgt was making when it stopped."""
+        for item in self._running_changes():
+            await self._log_outcome(item["seq"], item["request_id"], "unknown", "Lgt was closed before the answer came.",
+                                    "Lgt was closed while it made an approved change, so it may or may not have been done. "
+                                    "The user has to check in the app.")
+
     # -- Proposals and questions -------------------------------------------
 
     def _handles(self) -> dict[str, Agent]:
@@ -1363,30 +1521,34 @@ class Everything:
                 "first_task": {"type": "first_task", "title": _text({**first, "type": "first_task"}, "title", 120),
                                "prompt": _text({**first, "type": "first_task"}, "prompt")} if first else None}
 
-    def _open_proposal(self, seq: int, proposal_id: str) -> tuple[Channel, Event, dict[str, Any]]:
+    def _open_card(self, seq: int, card_id: str, kinds: tuple[str, ...], key: str) -> tuple[Channel, Event, dict[str, Any]]:
+        """A card under a message that the person hasn't answered yet."""
         channel = self.require()
         event = self.store.get_event(channel.channel_id, seq)
-        proposal = next((item for item in event.payload.get(EVERYTHING, {}).get("proposals", ())
-                         if item["proposal_id"] == proposal_id), None)
-        if proposal is None:
-            raise KeyError(proposal_id)
-        if any(item.kind == "everything_response" and item.payload["proposal_id"] == proposal_id
+        meta = event.payload.get(EVERYTHING, {})
+        card = next((item for kind in kinds for item in meta.get(kind, ()) if item[key] == card_id), None)
+        if card is None:
+            raise KeyError(card_id)
+        if any(item.kind == "everything_response" and item.payload["proposal_id"] == card_id
                for item in self.store.events(channel.channel_id, from_seq=seq + 1)):
-            raise WorkspaceError("this proposal was already answered")
-        return channel, event, proposal
+            raise WorkspaceError("this was already answered")
+        return channel, event, card
+
+    def _open_proposal(self, seq: int, proposal_id: str) -> tuple[Channel, Event, dict[str, Any]]:
+        return self._open_card(seq, proposal_id, ("proposals",), "proposal_id")
 
     async def decline(self, seq: int, proposal_id: str) -> Event:
         def answer() -> Event:
             channel, source, proposal = self._open_proposal(seq, proposal_id)
-            return self._respond(channel, source, proposal, "declined", {},
+            return self._respond(channel, source, proposal["proposal_id"], "declined", {},
                                  f"The user declined the proposed {proposal['kind']} \"{proposal['name']}\".")
         return await self.orch._call(self.require().channel_id, answer)
 
-    def _respond(self, channel: Channel, source: Event, proposal: dict[str, Any], decision: str,
+    def _respond(self, channel: Channel, source: Event, card_id: str, decision: str,
                  result: dict[str, Any], text: str) -> Event:
         with self.store.transaction():
             event = self.orch._append(channel.channel_id, "everything_response", "human", self.orch.human_id, {
-                "target_seq": source.seq, "proposal_id": proposal["proposal_id"], "decision": decision,
+                "target_seq": source.seq, "proposal_id": card_id, "decision": decision,
                 "text": text, **result}, chain_id=source.chain_id)
         self.orch._publish(event)
         return event
@@ -1430,7 +1592,7 @@ class Everything:
                     self.orch.add_member(target, agents[0].agent_id)
                     result["channel_id"] = target
                     where = f" and added it to {proposal['channel_name']}"
-                return self._respond(channel, source, proposal, "approved", result,
+                return self._respond(channel, source, proposal["proposal_id"], "approved", result,
                                      f"The user approved the agent @{agents[0].handle}{where}.")
             title = (proposal["name"] if name is None else name).strip()
             everyone = {agent.handle.casefold(): agent.agent_id for agent in (*current.values(), *agents)}
@@ -1444,7 +1606,7 @@ class Everything:
             self.request_summary(created.channel_id)
             result["channel_id"] = created.channel_id
             event = self._respond(
-                channel, source, proposal, "approved", result,
+                channel, source, proposal["proposal_id"], "approved", result,
                 f"The user approved the channel \"{title}\"; it exists as {created.channel_id} and is connected."
                 + (" Its first task was delegated." if proposal["first_task"] else ""))
             if proposal["first_task"]:

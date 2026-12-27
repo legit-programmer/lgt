@@ -42,6 +42,7 @@ summary: Every top-level folder and backend module with its responsibility, so y
 | `connections.py`, `keychain.py` | Apps connected through Composio, the loopback MCP proxy, and where its key is kept | [connections](../backend/connections.md) |
 | `everything.py` | Everything: actions, delegated tasks, summaries, alias, proposals | [everything](../backend/everything.md) |
 | `threads.py` | Plain-text views of a channel or one of its threads, for Everything to read | [everything](../backend/everything.md) |
+| `app_tools.py` | The two tools Everything has in connected apps | [connections](../backend/connections.md) |
 | `check_ups.py` | When Everything looks at its work unasked: the timer, what is worth a look, and scheduled looks | [everything](../backend/everything.md) |
 | `summarizer.py` | `CLISummarizer` for checkpoint summaries | [context](../backend/context-and-sessions.md) |
 | `harnesses.py` | `HarnessRegistry`: discovery, catalogs, agent validation, runner factory | [harness adapters](../backend/harness-adapters.md) |

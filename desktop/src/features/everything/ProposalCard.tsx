@@ -148,7 +148,10 @@ function ProposalForm({ seq, proposal, agents }: Pick<ProposalCardProps, "seq" |
         </div>
       </div>
       {proposal.first_task ? (
-        <p className="fv-hint">Once created, it starts on: <strong>{proposal.first_task.title}</strong></p>
+        <details className="chat-card-more">
+          <summary>Once created, it starts on: <strong>{proposal.first_task.title}</strong></summary>
+          <p>{proposal.first_task.prompt}</p>
+        </details>
       ) : null}
       {error ? <p className="fv-error-text" role="alert">{error}</p> : null}
       <div className="chat-card-foot">

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator
 
 from . import tool_images
+from .app_tools import TOOL_NAMES
 from .models import Attachment, ConnectionAccess, NormalizedEvent, Turn
 from .processes import OversizedLine, ProcessTree, read_lines, spawn_command
 
@@ -351,7 +352,11 @@ class ClaudeRunner(StreamingRunner):
                 "--append-system-prompt", turn.agent.system_prompt)
         if turn.agent.reasoning_effort is not None:
             args += ("--effort", turn.agent.reasoning_effort)
-        if turn.chat_only:
+        if turn.chat_only and turn.connections is not None:
+            # No built-in tools, and of all MCP servers only Lgt's own.
+            args += ("--tools", "", "--strict-mcp-config", "--mcp-config", str(self._connections_file),
+                     "--allowedTools", f"mcp__{CONNECTIONS_SERVER}", "--permission-mode", "dontAsk")
+        elif turn.chat_only:
             args += ("--tools", "", "--disallowedTools", "mcp__*", "--permission-mode", "dontAsk")
         elif turn.agent.allowed_tools:
             args += ("--tools", ",".join(turn.agent.allowed_tools),
@@ -481,6 +486,26 @@ class GeminiRunner(StreamingRunner):
         if turn.run.session_mode == "resume" and turn.session and turn.session.harness_session_id:
             args += ("--resume", turn.session.harness_session_id)
         return (*args, *getattr(turn.agent, "extra_args", []))
+
+    def env(self, turn: Turn) -> dict[str, str] | None:
+        if not turn.chat_only:
+            return None
+        # Gemini reads a folder's settings only when it trusts the folder. This one is Everything's own.
+        env = connection_env(turn.connections) if turn.connections is not None else dict(os.environ)
+        return {**env, "GEMINI_CLI_TRUST_WORKSPACE": "true"}
+
+    def _write_connections(self, turn: Turn) -> None:
+        """Take away Gemini's own tools in Everything's folder. No flag does that; ``tools.core`` is the list it keeps."""
+        if not turn.chat_only:
+            return
+        settings: dict[str, Any] = {"tools": {"core": []}, "mcp": {"allowed": [CONNECTIONS_SERVER]}}
+        if turn.connections is not None:
+            settings["tools"]["core"] = [f"mcp_{CONNECTIONS_SERVER}_{name}" for name in TOOL_NAMES]
+            settings["mcpServers"] = {CONNECTIONS_SERVER: {
+                "httpUrl": turn.connections.url, "headers": {"Authorization": f"Bearer ${CONNECTIONS_TOKEN}"}, "trust": True}}
+        path = Path(turn.channel.cwd) / ".gemini" / "settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(settings), encoding="utf-8")
 
     def translate(self, event: dict[str, Any]) -> list[NormalizedEvent]:
         kind = event.get("type")

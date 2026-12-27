@@ -538,8 +538,8 @@ export interface EverythingLiveTask {
 
 /** What Everything is doing on its current reply. */
 export interface EverythingActivity {
-  phase: "thinking" | "reading" | "retrying" | "writing" | "delegating" | "summarizing" | "asking" | "proposing";
-  /** The conversation whose update it is reading. */
+  phase: "thinking" | "reading" | "looking" | "retrying" | "writing" | "delegating" | "summarizing" | "asking" | "proposing";
+  /** The conversation whose update it is reading, or the connected app it is looking in. */
   channel_name: string | null;
 }
 
@@ -594,8 +594,39 @@ export interface EverythingActions {
   tasks?: { task_id: string; channel_id: string; channel_name: string; title: string }[];
   proposals?: EverythingProposal[];
   question?: { question: string; options: string[] };
+  /** What it looked up in connected apps for this message. */
+  apps?: EverythingLook[];
+  /** Changes in connected apps that wait for the person. */
+  changes?: EverythingChange[];
+  /** Work that follows from what an app returned, so it waits for the person too. */
+  held?: EverythingHeldWork[];
   /** Why a requested action was rejected, once the agent could not correct it. */
   failed?: string;
+}
+
+export interface EverythingLook {
+  /** The service's id, as in `ConnectionService`. */
+  app: string;
+  app_name: string;
+  action: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface EverythingChange extends EverythingLook {
+  request_id: string;
+  tool: string;
+  deletes: boolean;
+}
+
+export interface EverythingHeldWork {
+  request_id: string;
+  type: "delegate" | "follow_up";
+  title: string;
+  prompt: string;
+  channel: string;
+  channel_name: string;
+  /** Absent when the work goes on with whoever has it. */
+  agent?: string;
 }
 
 /** An `everything_task` event: a task's status after each change. */
@@ -612,12 +643,17 @@ export interface EverythingTaskPayload {
   message_seq: number | null;
 }
 
-/** An `everything_response` event: the person's decision on a proposal. */
+/**
+ * An `everything_response` event: the person's decision on a proposal, a change or held work, by its id.
+ * An approved change gets a second one with its outcome.
+ */
 export interface EverythingResponsePayload {
   target_seq: number;
   proposal_id: string;
-  decision: "approved" | "declined";
+  decision: "approved" | "declined" | "done" | "failed" | "unknown";
   text: string;
+  /** Why a change failed, or why nobody knows whether it was made. */
+  error?: string;
   channel_id?: string;
   agent_ids?: string[];
 }

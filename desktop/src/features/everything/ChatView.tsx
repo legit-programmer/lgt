@@ -12,6 +12,7 @@ import { reportError, useWorkspace } from "../../store/workspace";
 import { Attachments, type BlockContext } from "../channel/blocks";
 import { ReplyQuoteView } from "../channel/ReplyQuote";
 import { SaveMessageButton } from "../saved/SaveMessageButton";
+import { AppLooks, ChangeCard, HeldWorkCard } from "./AppCards";
 import { ProposalCard } from "./ProposalCard";
 import { QuestionCard } from "./QuestionCard";
 import { TaskChip } from "./TaskChip";
@@ -139,6 +140,14 @@ function Bubble({ item, chat, ctx, onOpenChannel }: {
         </div>
       ) : null}
       <Attachments items={item.attachments} />
+      {actions?.apps?.length ? <AppLooks looks={actions.apps} /> : null}
+      {actions?.changes?.map((change) => (
+        <ChangeCard key={change.request_id} seq={item.seq} change={change} response={chat.responses.get(responseKey(item.seq, change.request_id))} />
+      ))}
+      {actions?.held?.map((work) => (
+        <HeldWorkCard key={work.request_id} seq={item.seq} work={work} agents={ctx.agents}
+          response={chat.responses.get(responseKey(item.seq, work.request_id))} onOpenChannel={onOpenChannel} />
+      ))}
       {tasks.length ? (
         <div className="chat-tasks" role="group" aria-label="Handed over">
           {tasks.map((task) => <TaskChip key={task.task_id} task={task} agents={ctx.agents} onOpen={onOpenChannel} />)}

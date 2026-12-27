@@ -2,18 +2,12 @@ import { Blocks, Check, CircleAlert, Clock, ExternalLink } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError } from "../../api/client";
 import type { ConnectionService, ConnectionsState } from "../../api/types";
-import gmail from "../../assets/apps/gmail.svg";
-import googleDrive from "../../assets/apps/google-drive.svg";
-import oneDrive from "../../assets/apps/onedrive.svg";
-import outlook from "../../assets/apps/outlook.svg";
+import { APP_LOGOS } from "../../assets/apps";
 import { openExternal } from "../../lib/external";
 import { useWorkspace } from "../../store/workspace";
 import "./AppsSettings.css";
 
 const DASHBOARD = "https://dashboard.composio.dev";
-
-/** Bundled, so the page asks no other site for them. Sources: assets/apps/README.md. */
-const LOGOS: Record<string, string> = { gmail, googledrive: googleDrive, outlook, one_drive: oneDrive };
 
 const STATUS: Record<ConnectionService["status"], { text: string; tone: string; glyph: ReactNode } | null> = {
   connected: { text: "Connected", tone: "fv-chip--success", glyph: <Check aria-hidden="true" /> },
@@ -22,7 +16,7 @@ const STATUS: Record<ConnectionService["status"], { text: string; tone: string; 
   disconnected: null,
 };
 
-/** Settings → Connected apps: services connected once, through the person's own Composio key, for every agent. */
+/** Settings → Connected apps: services connected once, through the person's own Composio key, for Everything and every agent. */
 export function AppsSettings({ localAdmin }: { localAdmin: boolean }) {
   const state = useWorkspace((s) => s.connections);
   const [busy, setBusy] = useState(false);
@@ -64,8 +58,8 @@ export function AppsSettings({ localAdmin }: { localAdmin: boolean }) {
   return (
     <>
       <p className="settings-lede">
-        Connect an app once, and your Claude Code and Codex agents can all use it. Composio handles the sign-ins and
-        passes the calls on, through your own free Composio account.
+        Connect an app once, and Everything and your Claude Code and Codex agents can all use it. Composio handles the
+        sign-ins and passes the calls on, through your own free Composio account.
       </p>
       {problem ? <p className="fv-error-text" role="alert">{problem}</p> : null}
       {state.configured ? (
@@ -75,10 +69,14 @@ export function AppsSettings({ localAdmin }: { localAdmin: boolean }) {
             {state.services.map((service) => <ServiceRow key={service.id} service={service} busy={busy} save={save} />)}
           </ul>
           <p className="fv-hint">
-            Agents work without asking first. With <strong>Read and change</strong>, they can also send mail and edit or
-            delete files. Mail and files can hold text written to trick an agent, so read only is the safer choice.
+            With <strong>Read and change</strong>, Everything and your agents can also send mail and edit or delete files.
+            Everything shows you each change first, and nothing happens until you approve it. Agents don't ask. Mail and
+            files can hold text written to trick an agent, so read only is the safer choice.
           </p>
-          <p className="fv-hint">Gemini agents, custom agents and agents limited to chosen tools can't use these apps.</p>
+          <p className="fv-hint">
+            Gemini agents, custom agents and agents limited to chosen tools can't use these apps. Everything can on
+            Claude Code, Codex and Gemini.
+          </p>
         </section>
       ) : null}
       <KeySection state={state} busy={busy} save={save} localAdmin={localAdmin} />
@@ -102,7 +100,7 @@ function ServiceRow({ service, busy, save }: { service: ConnectionService; busy:
   });
   return (
     <li className="app-row">
-      {LOGOS[id] ? <img className="app-logo" src={LOGOS[id]} alt="" /> : <Blocks className="app-logo" aria-hidden="true" />}
+      {APP_LOGOS[id] ? <img className="app-logo" src={APP_LOGOS[id]} alt="" /> : <Blocks className="app-logo" aria-hidden="true" />}
       <div className="app-text">
         <span className="app-name">{name}{chip ? <span className={`fv-chip ${chip.tone}`}>{chip.glyph}{chip.text}</span> : null}</span>
         <span className="fv-hint">
@@ -121,7 +119,7 @@ function ServiceRow({ service, busy, save }: { service: ConnectionService; busy:
           onClick={() => void connect()}>Connect</button>
       )}
       {status === "connected" ? (
-        <div className="fv-segmented app-access" role="group" aria-label={`What agents can do in ${name}`}>
+        <div className="fv-segmented app-access" role="group" aria-label={`What Lgt can do in ${name}`}>
           {(["read", "full"] as const).map((option) => (
             <button key={option} type="button" aria-pressed={access === option} disabled={busy}
               onClick={() => { if (access !== option) void save(() => api.setServiceAccess(id, option)); }}>

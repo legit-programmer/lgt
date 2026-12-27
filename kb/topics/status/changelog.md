@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-12-26
+updated: 2026-12-27
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,11 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2026-12-27
+
+- Let Everything use connected apps itself, following each app's own setting. It looks things up in its reply. A change waits on a card with the exact content until the person approves it, and so does work that follows from what an app returned. Check-ups don't open the apps. Tried against a stand-in for Composio only. See [Connected apps](../backend/connections.md#everything-in-the-apps).
+- Take away file reading, web search, the shell and the person's own MCP servers from Everything on Codex and Gemini. Only Claude Code did that before. See [Harness adapters](../backend/harness-adapters.md#chat-only-turns).
 
 ## 2026-12-26
 

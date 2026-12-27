@@ -3,7 +3,7 @@ id: 20261224-everything
 title: Everything
 tags: [backend, desktop, routing, runs, context, ui]
 created: 2026-12-24
-updated: 2026-12-25
+updated: 2026-12-27
 related: [20261025-focus-mode, 20261008-routing, 20261008-dispatch-and-queue, 20261008-context-and-sessions, 20261008-live-state, 20261008-event-store, 20261008-harness-adapters, 20261008-screens, 20261008-timeline-model, 20261008-run-lifecycle, 20261012-mobile-client, 20261008-full-permission-agents, 20261208-message-steering, 20261225-connections]
 summary: The one conversation that works across channels - setup, connected channels and summaries, the action block, reading threads, check-ups, delegated tasks, the @chief alias, proposals and questions, loop limits, and the messaging-style UI.
 ---
@@ -14,7 +14,7 @@ summary: The one conversation that works across channels - setup, connected chan
 
 ## What it is
 
-One special channel, at most one per workspace, where the person texts an agent that knows the connected channels and hands work to them. It only chats and delegates. The person picks the agent at setup and can change it later. It answers to an alias, `chief` by default, which no agent may use as a handle.
+One special channel, at most one per workspace, where the person texts an agent that knows the connected channels and hands work to them. It chats, delegates and looks things up in the person's [connected apps](connections.md#everything-in-the-apps). The person picks the agent at setup and can change it later. It answers to an alias, `chief` by default, which no agent may use as a handle.
 
 The backend rules live in `lgt/everything.py` (`Everything`, owned by `Orchestrator.everything`), with `lgt/threads.py` for reading other conversations and `lgt/check_ups.py` for looking at work unasked. Routes and payloads: `docs/backend-reference.md#everything`.
 
@@ -22,7 +22,7 @@ The backend rules live in `lgt/everything.py` (`Everything`, owned by `Orchestra
 
 A `kind="channel"` row with `everything=1` (a partial unique index allows one). It has quiet replies, automatic checkpoints and no handoff. Ordinary routes can't rename, archive, move or change its members (`Orchestrator._assert_ordinary`), and only `/new` works as a command.
 
-Its turns set `Turn.chat_only`, so the CLI gets no tools ([full permissions](../decisions/full-permission-agents.md)). They bypass the `concurrent_runs` semaphore, so a workspace full of running tasks never stops it from replying.
+Its turns set `Turn.chat_only`, so the CLI gets no tools of its own ([harness adapters](harness-adapters.md#chat-only-turns)), only the two for connected apps. They bypass the `concurrent_runs` semaphore, so a workspace full of running tasks never stops it from replying.
 
 Its agent lends its CLI and model unless the person picks others for Everything alone (`runtime`: harness, model, reasoning effort). `runtime_agent` applies them when a turn is dispatched, so the agent itself and its other conversations don't change. `update` saves the agent, alias, runtime and check-ups.
 
@@ -89,6 +89,10 @@ What the agent needs to know arrives as `everything_inbox` events, which queue a
 
 `everything_max_rounds` (default 8) limits how many automatic rounds can follow one message from the person.
 
+## Steps that wait for the person
+
+A change in a connected app (`payload.everything.changes`) and work that follows from what an app returned (`held`) are cards under the reply. `approve_request` and `decline_request` answer them, once. The answer is an `everything_response` whose `proposal_id` is the card's `request_id`; a change gets a second one with its outcome. Why they wait: [Connected apps](connections.md#everything-in-the-apps).
+
 ## Questions and proposals
 
 `ask` shows a card; the answer is an ordinary message with `answers_seq`. A proposal creates nothing until the person approves it, with their edits. Approval checks everything before creating anything, connects the new channel and starts its optional first task. Decisions are `everything_response` events.
@@ -104,10 +108,11 @@ What the agent needs to know arrives as `everything_inbox` events, which queue a
 - `features/settings/EverythingSettings.tsx` (`#/settings/everything`, also in the header's ⋯ menu): agent, alias, backend, model, reasoning, check-ups and channels. Every change is saved at once and shown when the `everything` frame arrives.
 - Check-ups leave no trace in the chat unless the agent writes. The header says **Checking on work** meanwhile. A failed one shows "Couldn't check on work" (`buildChat`, `checkUp`).
 - `QuestionCard.tsx`, `ProposalCard.tsx`: the cards.
+- `AppCards.tsx`: `AppLooks`, the "Looked in Gmail" line that opens to what was asked; `ChangeCard`, a change with every argument in full, **Approve** and **Not now**, then its outcome; `HeldWorkCard`, the briefing with **Start**. While it is in an app the typing bubble says so (`looking`).
 
 The sidebar pins it above the other rows and leaves it out of Channels. Composers elsewhere suggest the alias, in DMs too.
 
-**On phones** the side channel and the settings panel are full-screen sheets that close with ×, a right swipe or Android Back. The header stays on one row, cards stack their fields, controls are at least 44px, and tapping a bubble shows its Reply and Save actions, which appear on hover elsewhere. A first tap on a task's capsule grows it and a second opens the channel. Settings → Everything stacks into one column with 44px rows.
+**On phones** the side channel and the settings panel are full-screen sheets that close with ×, a right swipe or Android Back. The header stays on one row, cards stack their fields and long ones scroll inside, controls are at least 44px, and tapping a bubble shows its Reply and Save actions, which appear on hover elsewhere. A first tap on a task's capsule grows it and a second opens the channel. Settings → Everything stacks into one column with 44px rows.
 
 ## Related
 

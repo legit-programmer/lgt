@@ -71,7 +71,7 @@ it("opens the sign-in page and waits for the server to say it's connected", asyn
 
 it("starts read only and changes access or disconnects through the server", async () => {
   mount(state({ services: [service({ status: "connected" })] }));
-  const access = await screen.findByRole("group", { name: "What agents can do in Gmail" });
+  const access = await screen.findByRole("group", { name: "What Lgt can do in Gmail" });
   expect(within(access).getByRole("button", { name: "Read only" }).getAttribute("aria-pressed")).toBe("true");
   mocks.api.setServiceAccess.mockResolvedValue(state({ services: [service({ status: "connected", access: "full" })] }));
   fireEvent.click(within(access).getByRole("button", { name: "Read and change" }));

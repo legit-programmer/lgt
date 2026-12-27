@@ -3,7 +3,7 @@ id: 20261008-full-permission-agents
 title: "Decision: agents run with full permissions"
 tags: [decision, security, harness]
 created: 2026-10-08
-updated: 2026-12-25
+updated: 2026-12-27
 related: [20261008-harness-adapters, 20261008-gateway-http, 20261008-open-gaps, 20261010-desktop-daemon, 20261012-device-pairing, 20261013-skill-invocation, 20261224-everything, 20261225-connections]
 summary: Why every specialist run bypasses interactive approvals, what each harness is passed, how tool allowlists still restrict Claude, and the security consequences for the local API.
 ---
@@ -39,7 +39,7 @@ Runs are headless; no one is there to approve a prompt. The cwd is a home base, 
 
 ## Exception: Everything
 
-The agent in [Everything](../backend/everything.md) runs without tools, because it only talks and delegates. The agents it delegates to keep full permissions in their own channels.
+The agent in [Everything](../backend/everything.md) runs without its CLI's own tools, because it only talks, delegates and looks things up. In [connected apps](../backend/connections.md#everything-in-the-apps) it changes something only after the person approves it, and work that follows from what an app returned waits for the person as well. The agents it delegates to keep full permissions in their own channels.
 
 ## Related
 
