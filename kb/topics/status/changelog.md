@@ -59,6 +59,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 
 ## 2026-12-23
 
+- Keep queued replies and handoffs in raw context until delivery so a checkpoint during overlapping work preserves the next turn's assignments.
 - Prevent agent replies that mention their own handle from sending work back to themselves in DMs and channels.
 
 ## 2026-12-22
