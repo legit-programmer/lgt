@@ -10,6 +10,8 @@ Message replies are implemented through optional `reply_to_seq`/`reply_selection
 
 Skill discovery and invocation are implemented for Codex and Claude through `GET /channels/{id}/skills` and `POST …/skills/invoke`. The server owns source identity, eligible executors, primary defaults, declared tool checks and queued revalidation. The desktop offers explicit backend/agent choices and permission-failure recovery. Gemini/custom skill discovery remains an adapter extension. See [Skill discovery and invocation](../kb/topics/backend/skill-invocation.md).
 
+When a DM skill gets a separate turn, later queued requests stay outside that turn's prompt and history cursor. Desktop and mobile continue to show those requests as queued, with Cancel and eligible Steer actions until delivery. See [Dispatch and queue](../kb/topics/backend/dispatch-and-queue.md).
+
 Finished work is implemented as a separate opt-in workspace inbox. The backend owns eligible terminal runs, reply/failure anchors, the preference and durable review records, and broadcasts authoritative snapshots. The per-channel Runs panel is unchanged. See [Finished work inbox](../docs/backend-reference.md#finished-work-inbox).
 
 Saved messages are implemented with durable owner-scoped references and a server-resolved, authorized `saved_messages` snapshot. The desktop uses message actions and a Saved list with exact channel/thread anchors; no conversation event is appended. See [Saved messages](../docs/backend-reference.md#saved-messages).
