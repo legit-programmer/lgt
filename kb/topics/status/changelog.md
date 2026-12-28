@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-12-27
+updated: 2026-12-28
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -56,6 +56,10 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 - Show **Delivered** and **Seen** under messages sent to Everything. Runs now record the messages they picked up (`delivery_seqs`). The typing bubble says what Everything is doing, such as "Working on it" or "Handing it over".
 
 - Add **Everything**, one messaging-style conversation that hands work to connected channels, shows each task's live status, opens its channel in the side panel, and reports back. It can ask questions and propose channels and agents for approval, and answers to `@chief` from any channel or DM. See [Everything](../backend/everything.md).
+
+## 2026-12-23
+
+- Prevent agent replies that mention their own handle from sending work back to themselves in DMs and channels.
 
 ## 2026-12-22
 
