@@ -68,7 +68,7 @@ This uses `src-tauri/tauri.release.conf.json` to package a standalone Python run
 
 The same app builds for phones as a paired-only client. A phone has no local workspace: the daemon launcher is compiled out, and the first launch shows **Pair with your workspace**. Create a connection in **Settings → Devices** on the workspace computer, then choose **Scan QR code** on the phone. **Disconnect** in the connection dialog forgets the pairing.
 
-The workspace must be reachable from the phone, and its `allowed_origins` must include the phone's webview origin from the table above. Android release builds and iOS refuse plain-HTTP addresses, so use an HTTPS `advertised_url` for anything beyond Android debug builds.
+The workspace must be reachable from the phone, and its `allowed_origins` must include the phone's webview origin from the table above. iOS refuses plain-HTTP addresses. Android accepts them, for pairing over a local network, but the device token is then sent unencrypted, so use an HTTPS `advertised_url` on networks you don't trust.
 
 ```sh
 # Android: Android Studio or the SDK command-line tools, an NDK, and ANDROID_HOME / NDK_HOME
