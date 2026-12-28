@@ -1,5 +1,5 @@
-import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Markdown } from "./Markdown";
 
 const agents = {
@@ -48,4 +48,14 @@ describe("Markdown agent mentions", () => {
 
     expect(container.querySelector("p > .fv-caret")).toBeTruthy();
   });
+});
+
+it("copies a code block exactly as written", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  render(<Markdown text={"```bash\nnpm install\nnpm test\n```"} handles={new Set()} agents={{}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+  expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+  expect(writeText).toHaveBeenCalledWith("npm install\nnpm test");
+  vi.unstubAllGlobals();
 });

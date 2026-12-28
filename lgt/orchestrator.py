@@ -18,8 +18,9 @@ from typing import Any, Protocol, TypeVar
 from .attachments import AttachmentTooLarge, normalize_media_type, remove_files, safe_filename, write_stream
 from .broadcast import EventBus
 from .config import Settings
+from .connections import Connections
 from . import artefacts, tool_images
-from .context import cold_plan, render_delta, render_steer, render_turn, rendered_size, resolve_session
+from .context import ContextMeter, cold_plan, render_delta, render_steer, render_turn, rendered_size, resolve_session
 from .everything import EVERYTHING, Everything
 from .models import (
     PENDING_QUEUE_STATES, Agent, Attachment, Channel, Event, NormalizedEvent, QueueItem,
@@ -27,8 +28,8 @@ from .models import (
     TERMINAL_STATUSES, Turn, WorkspaceError, new_id, utc_now,
 )
 from .store import Store
-from .transfers import message_transfers, parse_inline_transfers, parse_transfer, without_code
-from .run_errors import duration_ms, failure_text, normalize_error
+from .transfers import closing_question, message_transfers, parse_inline_transfers, parse_transfer, without_code
+from .run_errors import INTERRUPTED, ORPHANED, duration_ms, failure_text, normalize_error
 from .replies import reply_snapshot
 from .skills import Skill, skill_instructions
 from .summarizer import SUMMARIZER_HARNESSES
@@ -82,6 +83,7 @@ class Orchestrator:
         artifact_exists: Callable[[str, str, str], bool], *, human_id: str,
         summarizer: Summarizer | None = None,
         harness_registry: Any = None,
+        connections: Connections | None = None,
     ) -> None:
         self.store = store
         self.settings = settings
@@ -106,18 +108,23 @@ class Orchestrator:
         self._pending_messages: dict[str, dict[str, Any]] = {}
         self._last_messages: dict[str, tuple[int, str | None]] = {}
         self._tool_counts: dict[str, Counter[str]] = defaultdict(Counter)
-        self._cancelled: set[str] = set()
+        # Runs being stopped, by run_id -> why.
+        self._cancelled: dict[str, Any] = {}
         # Queue items being steered into a running turn, by queue_id -> run_id.
         # The pump must not dispatch them while the harness answers.
         self._steering: dict[int, str] = {}
+        self._meters: dict[str, ContextMeter] = {}
         self._published_queues: dict[str, list[dict[str, Any]]] = {}
         self._published_summaries: dict[str, dict[str, Any]] = {}
         self._published_statuses: dict[str, dict[str, Any]] = {}
         self._activities: dict[str, dict[str, Any]] = {}
+        # A completed run's final reply: (seq, what it asks the person), or None without one.
+        self._final_replies: dict[str, tuple[int, str | None] | None] = {}
         self._retention_task: asyncio.Task | None = None
         self._semaphore = asyncio.Semaphore(settings.concurrent_runs)
         self._closing = False
         self._started = False
+        self.connections = connections or Connections(store, self.bus, data_dir=settings.data_dir)
         self.everything = Everything(self)
 
     def _mailbox(self, channel_id: str) -> ChannelMailbox:
@@ -132,6 +139,7 @@ class Orchestrator:
         if self._started:
             return
         self._started = True
+        self.connections.start()
         for agent in self.store.list_agents():
             if agent.dm_channel_id is None:
                 self._ensure_dm(agent)
@@ -154,7 +162,7 @@ class Orchestrator:
     def _orphan(self, run: Run) -> None:
         trigger = self.store.get_event(run.channel_id, run.trigger_seq)
         ended = utc_now()
-        error = normalize_error("orphaned", run.exit_code)
+        error = normalize_error(ORPHANED, run.exit_code)
         elapsed = duration_ms(run.started_at, ended)
         with self.store.transaction():
             self.store.update_run(run.run_id, status="failed", error=error, ended_at=ended, duration_ms=elapsed)
@@ -183,6 +191,7 @@ class Orchestrator:
         for run in self.store.list_runs(active_only=True):
             await self.cancel_run(run.run_id)
         await asyncio.gather(*list(self._run_tasks.values()), return_exceptions=True)
+        await self.connections.close()
         for mailbox in self._mailboxes.values():
             await mailbox.close()
 
@@ -408,6 +417,13 @@ class Orchestrator:
     def _append(self, channel_id: str, kind: str, author_kind: str, author_id: str,
                 payload: dict[str, Any], **metadata: Any) -> Event:
         event = self.store.append_event(channel_id, kind, author_kind, author_id, payload, **metadata)
+        meter = self._meters.get(channel_id)
+        # A gap or a repeated seq means the log moved without the meter, as after a rolled back transaction.
+        if meter and (event.seq != meter.seq + 1 or kind in {"message_edit", "context_checkpoint", "context_reset"}):
+            meter = None
+            del self._meters[channel_id]
+        if meter:
+            meter.add(event)
         if kind == "context_reset":
             self.store.set_checkpoint_counter(channel_id, 0)
         elif kind in {
@@ -415,11 +431,9 @@ class Orchestrator:
             "cwd_changed", "member_added", "member_removed",
             "ownership_changed", "agent_transfer", "everything_inbox", "everything_response",
         }:
-            events = self.store.events(channel_id)
-            plan = cold_plan(events)
-            self.store.set_checkpoint_counter(
-                channel_id, rendered_size(self.store, channel_id, plan.start_seq, event.seq),
-            )
+            if meter is None:
+                meter = self._meters[channel_id] = ContextMeter(self.store, channel_id)
+            self.store.set_checkpoint_counter(channel_id, meter.size)
         return event
 
     def _publish(self, event: Event) -> None:
@@ -444,18 +458,18 @@ class Orchestrator:
 
     def agent_statuses(self) -> list[dict[str, Any]]:
         statuses = []
-        runs = self.store.list_runs()
-        queued = self.store.queue()
+        running = self.store.list_runs(active_only=True)
+        waiting = {item.agent_id for state in PENDING_QUEUE_STATES for item in self.store.queue(state=state)}
         for agent in self.store.list_agents():
-            history = [run for run in runs if run.agent_id == agent.agent_id]
-            active = [run for run in history if run.status not in TERMINAL_STATUSES]
-            terminal = sorted((run for run in history if run.status in TERMINAL_STATUSES),
-                              key=lambda run: (run.ended_at or run.started_at or "", run.run_id), reverse=True)
-            failed = next((run for run in terminal if run.status == "failed"), None)
+            active = [run for run in running if run.agent_id == agent.agent_id]
+            ended = self.store.latest_ended_runs(agent.agent_id)
+            latest = next(iter(ended), None)
+            reply = self._unread_reply(latest) if latest else None
+            failed = next((run for run in ended if run.status == "failed"), None)
             working = [run for run in active if run.status in {"starting", "running"}]
-            pending = any(item.agent_id == agent.agent_id and item.state in PENDING_QUEUE_STATES for item in queued)
-            state = ("working" if working else "queued" if active or pending else
-                     "failed" if terminal and terminal[0].status == "failed" else "idle")
+            state = ("working" if working else "queued" if active or agent.agent_id in waiting else
+                     "failed" if latest and latest.status == "failed" else
+                     "idle" if reply is None else "needs_you" if reply[1] else "done")
             activity = next((self._activities[run.run_id] for run in reversed(working)
                              if run.run_id in self._activities), None)
             statuses.append({
@@ -463,10 +477,37 @@ class Orchestrator:
                 "active_runs": [{"run_id": run.run_id, "channel_id": run.channel_id,
                                  "started_at": run.started_at} for run in active],
                 "activity": activity,
+                "question": {"run_id": latest.run_id, "channel_id": latest.channel_id, "seq": reply[0],
+                             "text": reply[1]} if reply and reply[1] else None,
                 "last_failure": {"run_id": failed.run_id, "error": failed.error,
                                  "at": failed.ended_at} if failed else None,
             })
         return statuses
+
+    def _unread_reply(self, run: Run) -> tuple[int, str | None] | None:
+        """A completed run's final reply until the person reads it: its seq, and what it asks them."""
+        if run.status != "completed":
+            return None
+        if run.run_id not in self._final_replies:
+            final = self.store.final_reply(run.run_id)
+            self._final_replies[run.run_id] = None if final is None else (final.seq, self._question(final))
+        reply = self._final_replies[run.run_id]
+        if (reply is None or self.store.read_seq(run.channel_id, self.human_id) >= reply[0]
+                or self.store.get_channel(run.channel_id).archived_at):
+            return None
+        return reply
+
+    def _question(self, reply: Event) -> str | None:
+        """What a final reply asks the person, or None when it asks nothing or asks someone else."""
+        if asked := self.everything.asks(reply):
+            return asked
+        if self.everything.handed_over(reply):
+            # Everything hears the result and asks the person itself if it has to.
+            return None
+        text = reply.payload.get("text", "")
+        if reply.payload.get("mentions") or self.everything.mentioned(text):
+            return None
+        return closing_question(text)
 
     def _publish_agent_statuses(self) -> None:
         for status in self.agent_statuses():
@@ -572,6 +613,7 @@ class Orchestrator:
         frames.append({"type": "workspace_settings", **self.workspace_settings()})
         frames.append({"type": "finished_work", **self.finished_work()})
         frames.append({"type": "everything", **self.everything.state()})
+        frames.append({"type": "connections", **self.connections.state()})
         return frames
 
     def _publish_saved_messages(self) -> None:
@@ -591,6 +633,7 @@ class Orchestrator:
         def mark() -> dict[str, Any]:
             self.store.set_read_cursor(channel_id, self.human_id, seq)
             self._publish_summary(channel_id)
+            self._publish_agent_statuses()
             return self.store.channel_summary(channel_id, self.human_id)
         return await self._call(channel_id, mark)
 
@@ -1363,6 +1406,13 @@ class Orchestrator:
     def _dispatch(self, channel_id: str, agent_id: str, batch: list[QueueItem]) -> None:
         agent = self.store.get_agent(agent_id)
         channel = self.store.get_channel(channel_id)
+        if channel.everything:
+            agent = self.everything.runtime_agent(agent)
+        else:
+            focus = self.everything.focus_for(channel_id, [self.store.get_event(channel_id, q.event_seq) for q in batch])
+            if focus is not None:
+                # This turn's captured setting only; the channel keeps its own for everyone else.
+                channel = replace(channel, focus_mode=focus)
         end_seq = channel.next_seq - 1
         trigger_seq = max(q.event_seq for q in batch)
         plan = self._session_plan(agent, channel, end_seq)
@@ -1415,13 +1465,19 @@ class Orchestrator:
             # Everything answers the user even while delegated work fills every slot.
             async with nullcontext() if turn.channel.everything else self._semaphore:
                 if run_id in self._cancelled:
-                    await self._call(turn.channel.channel_id, lambda: self._finish(turn, "cancelled", "user cancelled", None))
+                    await self._call(turn.channel.channel_id, lambda: self._finish(turn, "cancelled", self._stop_reason(run_id), None))
                     return
                 await self._call(turn.channel.channel_id, lambda: self._status(turn, "starting"))
                 if turn.channel.cwd_managed:
                     Path(turn.channel.cwd).mkdir(parents=True, exist_ok=True)
-                if not turn.chat_only:
+                if turn.chat_only:
+                    if self.everything.may_use_apps(turn) and (access := await self.connections.grant(
+                            turn, lambda app: self.everything.looking(run_id, app))):
+                        turn = replace(turn, connections=access, prompt=turn.prompt + self.connections.chat_instructions())
+                else:
                     turn = replace(turn, prompt=turn.prompt + artefacts.instructions(turn.channel))
+                    if access := await self.connections.grant(turn):
+                        turn = replace(turn, connections=access, prompt=turn.prompt + self.connections.instructions())
                 self._turns[run_id] = turn
                 invocation = self.store.get_event(turn.channel.channel_id, turn.run.trigger_seq).payload.get("skill")
                 if invocation:
@@ -1464,16 +1520,17 @@ class Orchestrator:
         except asyncio.CancelledError:
             if runner is not None:
                 await self._safe_cancel(runner, "user cancelled")
-            await self._call(turn.channel.channel_id, lambda: self._finish(turn, "cancelled", "user cancelled", None))
+            await self._call(turn.channel.channel_id, lambda: self._finish(turn, "cancelled", self._stop_reason(run_id), None))
         except Exception as error:
             if runner is not None:
                 await self._safe_cancel(runner, "runner failed")
             await self._call(turn.channel.channel_id, lambda: self._finish(turn, "failed", str(error), None))
         finally:
+            self.connections.revoke(run_id)
             self._runners.pop(run_id, None)
             self._run_tasks.pop(run_id, None)
             self._turns.pop(run_id, None)
-            self._cancelled.discard(run_id)
+            self._cancelled.pop(run_id, None)
 
     async def _safe_cancel(self, runner: Runner, reason: str) -> None:
         try:
@@ -1504,6 +1561,7 @@ class Orchestrator:
             self.store.update_run(run.run_id, pgid=data.get("pgid"))
             return
         if output.kind != "run_finished":
+            self.everything.check_ups.heard(run.run_id)
             self._status(turn, "running")
         if output.kind == "turn_completed":
             # A steered run answered once and went on to handle the steering
@@ -1572,7 +1630,9 @@ class Orchestrator:
         elif output.kind == "run_finished":
             cancelled = data.get("cancelled") or run.run_id in self._cancelled
             status = "cancelled" if cancelled else "completed" if data.get("ok") else "failed"
-            self._finish(turn, status, data.get("error"), data.get("exit_code"), data.get("final_message"))
+            # The CLI only knows that it was stopped, not that Lgt was quitting.
+            error = INTERRUPTED if self._cancelled.get(run.run_id) is INTERRUPTED else data.get("error")
+            self._finish(turn, status, error, data.get("exit_code"), data.get("final_message"))
 
     def _append_output(self, turn: Turn, output: NormalizedEvent) -> None:
         """Commit an admitted message/tool, including completion-only routing."""
@@ -1752,8 +1812,10 @@ class Orchestrator:
         pending = self._pending_messages.pop(run.run_id, None)
         if status == "completed" and not turn.channel.focus_mode:
             final = final_message if final_message is not None else pending
-            if final and final.get("text", "").strip():
-                self._append_output(turn, NormalizedEvent("message", final))
+            tools = self.connections.chat_tools(run.run_id)
+            if (final and final.get("text", "").strip()) or (tools and tools.changes):
+                # A change that waits for the person needs a message to stand under, even from an agent that wrote none.
+                self._append_output(turn, NormalizedEvent("message", final or {"text": ""}))
         last_message = self._last_messages.pop(run.run_id, None)
         final_seq = None
         if status == "completed" and last_message is not None:
@@ -1793,13 +1855,16 @@ class Orchestrator:
         if status == "completed":
             self._maybe_checkpoint(turn)
 
+    def _stop_reason(self, run_id: str) -> Any:
+        return self._cancelled.get(run_id, "user cancelled")
+
     async def cancel_run(self, run_id: str) -> None:
         run = self.store.get_run(run_id)
         if run.channel_id not in {c.channel_id for c in self.store.list_channels(self.human_id)}:
             raise WorkspaceError("the local human is not a member of this run's channel")
         if run.status in TERMINAL_STATUSES:
             return
-        self._cancelled.add(run_id)
+        self._cancelled[run_id] = INTERRUPTED if self._closing else "user cancelled"
         turn = self._turns.get(run_id)
         runner = self._runners.get(run_id)
         if runner is not None:
@@ -1809,10 +1874,10 @@ class Orchestrator:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         if self.store.get_run(run_id).status not in TERMINAL_STATUSES and turn is not None:
-            await self._call(run.channel_id, lambda: self._finish(turn, "cancelled", "user cancelled", None))
+            await self._call(run.channel_id, lambda: self._finish(turn, "cancelled", self._stop_reason(run_id), None))
         self._run_tasks.pop(run_id, None)
         self._turns.pop(run_id, None)
-        self._cancelled.discard(run_id)
+        self._cancelled.pop(run_id, None)
 
     async def mutate_artefact(self, channel_id: str, path: str, name: str | None) -> None:
         def mutate() -> None:

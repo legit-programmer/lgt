@@ -23,7 +23,7 @@ The full contracts are in `design/backend-gaps.md`, under "Open: found while bui
 
 D2 is implemented: fresh sockets start at the acknowledged head; reconnects replay missed events and history is paginated over HTTP.
 
-D1 is implemented: authenticated daemon discovery, detached launch, shutdown, and the frosted startup overlay. Tray controls, notifications, start at login, and automatic restart after updates remain follow-up work.
+D1 is implemented: authenticated daemon discovery, detached launch, shutdown, and the frosted startup overlay. The [tray icon and "needs you" notifications](../desktop/tray-and-notifications.md) are built on it. Start at login and automatic restart after updates remain follow-up work.
 
 Still open from the original list is one product decision: proactive scheduled or event-triggered agent posts, such as the #infra-alerts example in the design.
 

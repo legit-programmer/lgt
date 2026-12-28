@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { AppWindow, Bookmark, Inbox, Link, MonitorSmartphone, Palette, UserRound } from "lucide-react";
+import { AppWindow, Bookmark, Inbox, Link, MonitorSmartphone, Palette, Plug, UserRound, Waypoints } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { cliState, harnessTitle, modelTitle } from "../../lib/agents";
 import { api, ApiError, backendUrl, isRemoteConnection, isTauri } from "../../api/client";
 import type { Harness, SummarizerHarness } from "../../api/types";
 import { ProviderLogo } from "../../components/ProviderLogo";
@@ -9,14 +10,18 @@ import { isMobile } from "../../lib/platform";
 import { windowGlassAvailable } from "../../lib/windowGlass";
 import { SETTINGS_SECTIONS, useUi, type CloseAction, type SettingsSection } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
+import { AppsSettings } from "./AppsSettings";
 import { ConnectionDialog } from "./ConnectionDialog";
 import { DevicesSettings } from "./DevicesSettings";
+import { EverythingSettings } from "./EverythingSettings";
 import "./SettingsScreen.css";
 
 const SECTION_LABEL: Record<SettingsSection, string> = {
   profile: "Profile",
   appearance: "Appearance",
   window: "Window",
+  everything: "Everything",
+  apps: "Connected apps",
   checkpoints: "Checkpoints",
   "finished-work": "Finished work",
   devices: "Devices",
@@ -27,13 +32,13 @@ const SECTION_ICON: Record<SettingsSection, ReactNode> = {
   profile: <UserRound />,
   appearance: <Palette />,
   window: <AppWindow />,
+  everything: <Waypoints />,
+  apps: <Plug />,
   checkpoints: <Bookmark />,
   "finished-work": <Inbox />,
   devices: <MonitorSmartphone />,
   connection: <Link />,
 };
-
-const SUMMARIZER_NAME: Record<SummarizerHarness, string> = { claude: "Claude Code", codex: "Codex" };
 
 /** Settings page (#/settings/<section>): workspace preferences from the server, plus this window's display preferences. */
 export function SettingsScreen() {
@@ -74,6 +79,8 @@ export function SettingsScreen() {
             {section === "profile" ? <ProfileSettings /> : null}
             {section === "appearance" ? <AppearanceSettings /> : null}
             {section === "window" ? <WindowSettings /> : null}
+            {section === "everything" ? <EverythingSettings /> : null}
+            {section === "apps" ? <AppsSettings localAdmin={localAdmin} /> : null}
             {section === "checkpoints" ? <CheckpointSettings /> : null}
             {section === "finished-work" ? <FinishedWorkSettings /> : null}
             {section === "devices" ? <DevicesSettings /> : null}
@@ -154,36 +161,48 @@ function AppearanceSettings() {
 
 const CLOSE_OPTIONS: { value: CloseAction; label: string; hint: string }[] = [
   { value: "ask", label: "Ask every time", hint: "Shows a prompt when you close the window." },
-  { value: "background", label: "Keep running in background", hint: "Closes the window. The workspace keeps running, so agents finish their work." },
+  { value: "background", label: "Keep running in background", hint: "Hides the window and keeps Lgt in the system tray, so agents finish their work and you still hear when one needs you." },
   { value: "quit", label: "Quit and stop agents", hint: "Closes the window and stops the workspace, including any running agents." },
 ];
 
 function WindowSettings() {
   const closeAction = useUi((s) => s.closeAction);
   const setCloseAction = useUi((s) => s.setCloseAction);
+  const notifyNeedsYou = useUi((s) => s.notifyNeedsYou);
+  const toggleNotifyNeedsYou = useUi((s) => s.toggleNotifyNeedsYou);
   const remote = isRemoteConnection();
   return (
-    <div className="fv-field">
-      <span className="fv-field-label" id="settings-close-action">When you close the window</span>
-      <div className="settings-choices" role="radiogroup" aria-labelledby="settings-close-action">
-        {CLOSE_OPTIONS.map((option) => (
-          <button key={option.value} type="button" role="radio" aria-checked={closeAction === option.value}
-            className={`settings-choice${closeAction === option.value ? " is-selected" : ""}`}
-            onClick={() => setCloseAction(option.value)}>
-            <span className="fv-radio" data-checked={closeAction === option.value} />
-            <span className="settings-choice-text">
-              <span className="settings-choice-label">{option.label}</span>
-              <span className="fv-hint">{option.hint}</span>
-            </span>
-          </button>
-        ))}
+    <>
+      <div className="settings-row">
+        <div className="settings-row-text">
+          <span className="fv-field-label" id="settings-notify">Notify me when an agent needs you</span>
+          <span className="fv-hint">Shows its question on your desktop while this window is closed or behind another one. Click it to open the conversation.</span>
+        </div>
+        <button type="button" role="switch" className="fv-switch" aria-checked={notifyNeedsYou}
+          aria-labelledby="settings-notify" onClick={toggleNotifyNeedsYou} />
       </div>
-      <span className="fv-hint">
-        {remote
-          ? "This app is paired with a workspace on another computer, so closing the window never stops it."
-          : "Saved for this window. The power button next to your profile always quits and stops agents."}
-      </span>
-    </div>
+      <div className="fv-field">
+        <span className="fv-field-label" id="settings-close-action">When you close the window</span>
+        <div className="settings-choices" role="radiogroup" aria-labelledby="settings-close-action">
+          {CLOSE_OPTIONS.map((option) => (
+            <button key={option.value} type="button" role="radio" aria-checked={closeAction === option.value}
+              className={`settings-choice${closeAction === option.value ? " is-selected" : ""}`}
+              onClick={() => setCloseAction(option.value)}>
+              <span className="fv-radio" data-checked={closeAction === option.value} />
+              <span className="settings-choice-text">
+                <span className="settings-choice-label">{option.label}</span>
+                <span className="fv-hint">{option.hint}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+        <span className="fv-hint">
+          {remote
+            ? "This app is paired with a workspace on another computer. Closing keeps Lgt in the system tray unless you choose to quit, and neither stops that workspace."
+            : "Saved for this window. The power button next to your profile always quits and stops agents."}
+        </span>
+      </div>
+    </>
   );
 }
 
@@ -304,15 +323,15 @@ function CheckpointSettings() {
           <div className="fv-segmented model-picker" role="group" aria-label="Summary model">
             <button type="button" aria-pressed={chosen.model === null} disabled={saving}
               onClick={() => { if (chosen.model !== null) void choose(chosen.harness, null); }}>
-              {configured ? `default · ${configured.toLowerCase()}` : "default"}
+              {configured ? `Default · ${modelTitle(configured)}` : "Default"}
             </button>
             {selected?.models.map((m) => (
               <button type="button" key={m.id} aria-pressed={chosen.model === m.id} disabled={saving}
                 onClick={() => { if (chosen.model !== m.id) void choose(chosen.harness, m.id); }}>
-                {m.label.toLowerCase()}
+                {m.label}
               </button>
             ))}
-            {chosen.model && !model ? <button type="button" aria-pressed disabled>{chosen.model.toLowerCase()}</button> : null}
+            {chosen.model && !model ? <button type="button" aria-pressed disabled>{modelTitle(chosen.model)}</button> : null}
           </div>
           {selected?.error ? <span className="fv-error-text">{selected.error}</span> : null}
           <span className={offered ? "fv-hint" : "fv-error-text"}>
@@ -321,16 +340,16 @@ function CheckpointSettings() {
                 ? `${model.label} · ${model.description}`
                 : offered
                   ? `Uses ${chosen.model}.`
-                  : `${SUMMARIZER_NAME[chosen.harness]} no longer offers ${chosen.model}. Choose another model.`
+                  : `${harnessTitle(chosen.harness)} no longer offers ${chosen.model}. Choose another model.`
               : configured
-                ? `Uses ${configured}, the model set in your config file.`
-                : `Leaves the choice to the ${SUMMARIZER_NAME[chosen.harness]} CLI.`}
+                ? `Uses ${modelTitle(configured)}, the model set in your config file.`
+                : `Leaves the choice to the ${harnessTitle(chosen.harness)} CLI.`}
           </span>
         </div>
         <p className="fv-hint">
           {otherFound
-            ? `If ${SUMMARIZER_NAME[chosen.harness]} can't write a summary, Lgt tries ${SUMMARIZER_NAME[other]} with its default model.`
-            : `${SUMMARIZER_NAME[other]} isn't installed, so there's no fallback if ${SUMMARIZER_NAME[chosen.harness]} fails.`}
+            ? `If ${harnessTitle(chosen.harness)} can't write a summary, Lgt tries ${harnessTitle(other)} with its default model.`
+            : `${harnessTitle(other)} isn't installed, so there's no fallback if ${harnessTitle(chosen.harness)} fails.`}
         </p>
         {error ? <p className="fv-error-text" role="alert">{error}</p> : null}
       </section>
@@ -363,21 +382,15 @@ function SummarizerCard({ harness, selected, disabled, onSelect }: {
   disabled: boolean;
   onSelect: () => void;
 }) {
-  const detail = !harness.found ? "not found on this computer" : harness.version ?? harness.path ?? "detected";
-  const badge = !harness.found
-    ? { text: "install", tone: "fv-chip--failed" }
-    : harness.error
-      ? { text: "check CLI", tone: "fv-chip--failed" }
-      : harness.auth === "signed_out"
-        ? { text: "sign in", tone: "fv-chip--failed" }
-        : { text: "detected", tone: "fv-chip--success" };
+  const detail = !harness.found ? "not found on this computer" : harness.version ?? harness.path ?? "found on this computer";
+  const badge = cliState(harness);
   return (
     <button type="button" role="radio" aria-checked={selected} disabled={disabled}
       className={`cli-card${selected ? " is-selected" : ""}`} onClick={onSelect} title={harness.error ?? detail}>
       <span className="fv-radio" data-checked={selected} />
       <span className="cli-icon"><ProviderLogo harness={harness.harness} /></span>
       <span className="cli-text">
-        <span className="cli-name">{SUMMARIZER_NAME[harness.harness]}</span>
+        <span className="cli-name">{harnessTitle(harness.harness)}</span>
         <span className="cli-detail">{detail}</span>
       </span>
       <span className={`fv-chip ${badge.tone}`}>{badge.text}</span>

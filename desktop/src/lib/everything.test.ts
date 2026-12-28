@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EverythingLiveTask, EverythingTaskPayload, WorkspaceEvent } from "../api/types";
-import { activityLines, buildChat, responseKey, taskView, type BubbleItem } from "./everything";
+import { activityLines, buildChat, fieldLabel, fieldText, responseKey, taskView, type BubbleItem } from "./everything";
 import { buildTimeline } from "./timeline";
 
 function ev(seq: number, kind: string, payload: object, extra: Partial<WorkspaceEvent> = {}, minute = seq): WorkspaceEvent {
@@ -23,7 +23,9 @@ const bubbles = (events: WorkspaceEvent[]) => buildChat(events).items.filter((it
 it("says what Everything is doing, and only mentions channels it has", () => {
   expect(activityLines({ phase: "thinking", channel_name: null }, true)).toEqual(["Working on it", "Looking through your channels", "Still on it"]);
   expect(activityLines({ phase: "thinking", channel_name: null }, false)).toEqual(["Working on it", "Still on it"]);
-  expect(activityLines({ phase: "reading", channel_name: "#backend" }, true)[0]).toBe("Reading the update from #backend");
+  expect(activityLines({ phase: "reading", channel_name: "#backend" }, true)[0]).toBe("Reading #backend");
+  expect(activityLines({ phase: "looking", channel_name: "Gmail" }, true)[0]).toBe("Looking in Gmail");
+  expect(activityLines({ phase: "looking", channel_name: null }, true)[0]).toBe("Looking in your apps");
 });
 
 describe("buildChat", () => {
@@ -63,6 +65,21 @@ describe("buildChat", () => {
     // Never claimed for a message whose run failed before it started, or without a record.
     expect(receipts([log[0], log[1], log[2], run(4, "failed")])).toEqual([null, "delivered"]);
     expect(receipts([log[0]])).toEqual([null]);
+  });
+
+  it("keeps a check-up out of the conversation unless it failed", () => {
+    const inbox = { author_kind: "everything", author_id: "everything" } as const;
+    const log = (status: string) => [
+      ev(1, "message", { text: "On it" }, agent),
+      ev(2, "everything_inbox", { type: "check_up", text: "new messages" }, inbox),
+      ev(3, "run_status", { run_id: "r1", status: "queued", delivery_seqs: [2] }),
+      ev(4, "run_status", { run_id: "r1", status, error: { message: "No plan left" } }),
+      ev(5, "everything_inbox", { type: "note", text: "You told the user nothing." }, inbox),
+    ];
+    for (const status of ["completed", "cancelled"]) {
+      expect(buildChat(log(status)).items.map((item) => item.type)).toEqual(["time", "bubble"]);
+    }
+    expect(buildChat(log("failed")).items.at(-1)).toMatchObject({ type: "failed", checkUp: true, text: "No plan left" });
   });
 
   it("joins bubbles from one side until a pause, a card or the other side", () => {
@@ -111,7 +128,7 @@ describe("taskView", () => {
     [task({ status: "pending" }), undefined, { state: "queued" }],
     [task({ status: "finished" }), undefined, { state: "success", label: "Done" }],
     [task({ status: "failed", error: "No such agent" }), undefined, { state: "failed", detail: "No such agent" }],
-    [task({ status: "cancelled" }), undefined, { state: "idle", label: "Stopped" }],
+    [task({ status: "cancelled" }), undefined, { state: "stopped", label: "Stopped" }],
   ])("describes %o", (logged, open, expected) => {
     expect(taskView(logged, open)).toMatchObject(expected);
   });
@@ -124,4 +141,10 @@ it("shows delegated work in its channel as one block without a routing notice", 
     ev(2, "routing_decision", { for_seqs: [1], agents: ["a2"], method: "everything", reason_code: "everything", reason: "" }),
   ], {}, []);
   expect(blocks.map((block) => block.type)).toEqual(["delegated"]);
+});
+
+it("spells out what a tool is given, leaving nothing out", () => {
+  expect([fieldLabel("recipient_email"), fieldLabel("isHtml")]).toEqual(["Recipient email", "Is html"]);
+  expect([fieldText(["a", "b"]), fieldText(false), fieldText(""), fieldText(null), fieldText(0)]).toEqual(["a, b", "No", "(empty)", "(empty)", "0"]);
+  expect(fieldText({ start: { day: 1 } })).toContain('"day": 1');
 });

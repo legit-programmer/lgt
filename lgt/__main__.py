@@ -35,7 +35,10 @@ def main() -> None:
         finally:
             daemon.remove()
         return
-    uvicorn.run(application(args.config), host=host, port=port, workers=1,
+    app = application(args.config)
+    if port:
+        app.state.orchestrator.listening(port)
+    uvicorn.run(app, host=host, port=port, workers=1,
                 proxy_headers=False)
 
 

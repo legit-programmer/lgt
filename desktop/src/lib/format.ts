@@ -45,7 +45,8 @@ export function clock(ms: number): string {
 /** A finished duration: 0.1s, 48s, 1m 52s, 2h 4m. */
 export function duration(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return "";
-  if (ms < 1000) return `${(Math.max(ms, 0) / 1000).toFixed(1)}s`;
+  if (ms < 50) return "<0.1s";
+  if (ms < 1000) return `${(ms / 1000).toFixed(1)}s`;
   if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
   const seconds = Math.round(ms / 1000);
   if (seconds < 60) return `${seconds}s`;
@@ -72,6 +73,38 @@ export function bytes(value: number | null | undefined): string {
 
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
+}
+
+/** Sentence case for messages the backend writes in lower case. */
+export function sentence(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Markdown as plain words, for previews and excerpts that show one or a few lines without formatting. */
+export function plainText(markdown: string): string {
+  return markdown
+    .replace(/^[ \t]*(?:```|~~~).*$/gm, "")
+    .replace(/^[ \t]*(?:-{3,}|(?=.*\|)(?=.*-)[|:\- \t]+)[ \t]*$/gm, "")
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?)+/gm, "")
+    .replace(/^([ \t]*)[-*+][ \t]+(?:\[[ xX]\][ \t]+)?/gm, "$1• ")
+    .replace(/^[ \t]*\|(.*?)\|?[ \t]*$/gm, (_, row: string) => row.split("|").map((cell) => cell.trim()).join(" · "))
+    .replace(/!?\[([^\]\n]*)\]\([^()\s]*(?:[ \t]+"[^"\n]*")?\)/g, "$1")
+    .replace(/(\*\*|__)(?=\S)([^\n]+?)(?<=\S)\1/g, "$2")
+    .replace(/(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])/g, "$1")
+    .replace(/(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)/g, "$1")
+    .replace(/`+/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** A search hit's text from just before its first matching word, so a one-line row shows why it matched. */
+export function excerpt(text: string, query: string): string {
+  const lower = text.toLowerCase();
+  const found = query.toLowerCase().split(/[\s"]+/).filter(Boolean).map((word) => lower.indexOf(word)).filter((at) => at >= 0);
+  const first = found.length ? Math.min(...found) : 0;
+  if (first <= 32) return text;
+  const start = text.indexOf(" ", first - 24) + 1;
+  return `…${text.slice(start > 0 && start <= first ? start : first)}`;
 }
 
 /** Shorten a path for chips: C:\Users\me\code\lgt -> ~\code\lgt when under home. */

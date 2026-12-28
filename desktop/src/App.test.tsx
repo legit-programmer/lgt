@@ -67,6 +67,7 @@ vi.mock("./features/agents/AgentForm", () => ({ AgentForm: () => null }));
 vi.mock("./features/onboarding/Onboarding", () => ({ Onboarding: () => <div>Ready workspace</div> }));
 vi.mock("./features/palette/CommandPalette", () => ({ CommandPalette: () => null }));
 vi.mock("./features/channel/NewChannelDialog", () => ({ NewChannelDialog: () => null }));
+vi.mock("./components/TrayHost", () => ({ TrayHost: () => null }));
 vi.mock("./components/Toasts", () => ({ Toasts: () => null }));
 
 import { App } from "./App";

@@ -4,7 +4,7 @@ import { Check, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { Agent, HarnessModel } from "../api/types";
-import { harnessLabel, hueStyle } from "../lib/agents";
+import { harnessTitle, hueStyle } from "../lib/agents";
 import { ProviderLogo } from "./ProviderLogo";
 import "./AgentInference.css";
 
@@ -73,7 +73,7 @@ function InferenceEditor({ agent }: { agent: Agent }) {
     <>
       <header className="fv-inference-header">
         <span className="fv-inference-provider"><ProviderLogo harness={agent.harness} /></span>
-        <div><span className="fv-name" style={hueStyle(agent)}>{agent.handle}</span><span className="fv-inference-subtitle">via {harnessLabel(agent.harness)}</span></div>
+        <div><span className="fv-name" style={hueStyle(agent)}>{agent.handle}</span><span className="fv-inference-subtitle">via {harnessTitle(agent.harness)}</span></div>
         <Popover.Close asChild><button className="fv-icon-btn fv-icon-btn--sm" aria-label="Close agent settings"><X /></button></Popover.Close>
       </header>
       {models.isPending ? <p className="fv-meta fv-inference-state" role="status">Loading available models…</p> : models.isError ? (

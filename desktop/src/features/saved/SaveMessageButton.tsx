@@ -22,8 +22,8 @@ export function SaveMessageButton({ channelId, seq }: { channelId: string; seq: 
   };
   return (
     <button type="button" className="fv-btn fv-btn--ghost fv-btn--sm" aria-pressed={saved}
-      aria-label={`${saved ? "Unsave" : "Save"} message #${seq}`} disabled={busy} onClick={() => void toggle()}>
-      {saved ? <BookmarkCheck /> : <Bookmark />} {saved ? "Unsave" : "Save"}
+      aria-label={`${saved ? "Unsave" : "Save"} message #${seq}`} title={saved ? "Unsave" : "Save"} disabled={busy} onClick={() => void toggle()}>
+      {saved ? <BookmarkCheck /> : <Bookmark />} <span className="action-label">{saved ? "Unsave" : "Save"}</span>
     </button>
   );
 }

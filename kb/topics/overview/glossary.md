@@ -3,7 +3,7 @@ id: 20261008-glossary
 title: Glossary
 tags: [overview]
 created: 2026-10-08
-updated: 2026-12-24
+updated: 2026-12-25
 related: [20261008-system-overview, 20261008-event-store, 20261008-dispatch-and-queue, 20261008-context-and-sessions]
 summary: Definitions of the domain terms (agent, harness, channel, event, seq, chain, hop, run, session, delivery, checkpoint) as the code uses them.
 ---
@@ -37,6 +37,7 @@ summary: Definitions of the domain terms (agent, harness, channel, event, seq, c
 | Activity | The current action of a working agent ("Running …", "Writing response"). | `Orchestrator._set_activity` |
 | Everything | The one conversation that works across connected channels. It answers to an alias (`chief`). | `everything.py` |
 | Delegated task | Work Everything handed to a channel. Its status is that of its event chain. | `everything_tasks` table |
+| Check-up | A turn Everything takes unasked to look at open work. It can end without a message. | `check_ups.py` |
 | Ember | The design system: dark-first, one amber accent, a glass chat column. | `design/README.md` |
 
 ## Related

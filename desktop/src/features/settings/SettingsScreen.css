@@ -141,6 +141,26 @@
   }
 }
 
+.everything-settings {
+  display: grid;
+  gap: var(--space-500);
+}
+
+.settings-channels {
+  max-height: 300px;
+}
+
+/* Touch rows, and 16px text so iOS doesn't zoom into the alias. */
+@media (max-width: 760px) {
+  .settings-channels .pick-row {
+    min-height: 44px;
+  }
+
+  .everything-settings .settings-row {
+    align-items: flex-start;
+  }
+}
+
 /* Window section: what the close button does. */
 .settings-choices {
   display: grid;

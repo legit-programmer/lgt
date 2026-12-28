@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from lgt.context import cold_plan, render_delta, render_turn
+from lgt.context import cold_plan, render_delta, render_turn, rendered_size
 from lgt.models import Agent
 from lgt.orchestrator import Orchestrator
 from lgt.store import Store
@@ -385,3 +385,48 @@ async def test_checkpoint_uses_the_selected_summarizer(checkpoint_workspace):
     await eventually(lambda: len(summarizer.calls) == 1)
     assert summarizer.choices == [("codex", "gpt-test")]
     summarizer.resolve(0, "Summary")
+
+
+@pytest.mark.asyncio
+async def test_context_size_follows_the_log_without_reading_it_back(checkpoint_workspace, monkeypatch):
+    orch, store, _, channel, _ = checkpoint_workspace
+    cid = channel.channel_id
+
+    def add(kind, payload, author="agent", run_id=None):
+        return orch._append(cid, kind, author, {"agent": "alpha", "human": "local"}.get(author, "system"),
+                            payload, chain_id=1, run_id=run_id)
+
+    def check():
+        end = store.get_channel(cid).next_seq - 1
+        start = cold_plan(store.events(cid)).start_seq
+        assert store.get_channel(cid).rendered_chars_since_checkpoint == rendered_size(store, cid, start, end)
+
+    first = add("message", {"text": "Hello"}, "human")
+    check()
+    reads = []
+    events = store.events
+    monkeypatch.setattr(store, "events", lambda *args, **options: reads.append(args) or events(*args, **options))
+    for tool in ("Read", "Read", "Bash"):
+        add("tool_call", {"tool": tool, "summary": tool, "author_handle": "alpha"})
+    add("tool_result", {"output": "x" * 500})
+    add("message", {"text": "Two\nlines", "author_handle": "alpha"})
+    add("system", {"text": "Notice"}, "system")
+    assert not reads
+    check()
+    add("message_edit", {"target_seq": first.seq, "text": "Hello again, everyone"}, "human")
+    check()
+    add("tool_call", {"tool": "Edit", "summary": "Edit", "author_handle": "alpha"})
+    check()
+    with pytest.raises(RuntimeError):
+        with store.transaction():
+            add("message", {"text": "Never saved"}, "human")
+            raise RuntimeError
+    add("message", {"text": "Saved instead"}, "human")
+    check()
+    add("context_checkpoint", {"covers_through_seq": first.seq, "summary": "Said hello"}, "system")
+    add("message", {"text": "After"}, "human")
+    check()
+    add("context_reset", {}, "human")
+    assert store.get_channel(cid).rendered_chars_since_checkpoint == 0
+    add("message", {"text": "Fresh"}, "human")
+    check()

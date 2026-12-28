@@ -133,6 +133,21 @@ select {
   cursor: default;
 }
 
+/* Amber means "act here", so a primary button that can't act gives it up. */
+.fv-btn--primary:disabled {
+  border-color: var(--stroke-2);
+  background: var(--surface-4);
+  box-shadow: none;
+  color: var(--text-3);
+  opacity: 1;
+}
+
+/* A button beside a field is as tall as the field. */
+.fv-input + .fv-btn,
+.fv-input + .fv-btn--primary {
+  height: var(--size-field);
+}
+
 .fv-btn svg {
   width: 15px;
   height: 15px;
@@ -190,8 +205,9 @@ select {
   color: var(--text-1);
 }
 
-.fv-icon-btn[aria-pressed="true"] {
-  background: var(--surface-4);
+.fv-icon-btn[aria-pressed="true"],
+.topbar-toggle[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--text-1) 14%, transparent);
   color: var(--text-1);
 }
 
@@ -216,7 +232,7 @@ select {
 .fv-textarea,
 .fv-select {
   width: 100%;
-  min-height: 42px;
+  min-height: var(--size-field);
   padding: var(--space-250) var(--space-300);
   border-radius: var(--radius-md);
   border: 1px solid var(--stroke-control);
@@ -232,6 +248,61 @@ select {
 
 .fv-input--mono {
   font: var(--type-mono);
+}
+
+/* A button that opens a menu (components/Select.tsx), shaped like the inputs it sits between. */
+.fv-select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-200);
+  min-width: 0;
+  padding-block: var(--space-150);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fv-select:hover:not(:disabled),
+.fv-select[data-state="open"] {
+  background: var(--surface-3);
+}
+
+.fv-select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.fv-select-label,
+.fv-select-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fv-select-label {
+  flex: 0 1 auto;
+}
+
+.fv-select-detail {
+  flex: 0 10 auto;
+}
+
+.fv-select-placeholder {
+  color: var(--text-2);
+}
+
+.fv-select-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+.fv-add-menu {
+  flex: none;
+  justify-self: start;
+  align-self: flex-start;
 }
 
 .fv-textarea {
@@ -265,6 +336,7 @@ select {
 /* Segmented control: models, tabs. */
 .fv-segmented {
   display: inline-flex;
+  justify-self: start;
   gap: var(--space-050);
   padding: 3px;
   border-radius: var(--radius-full);
@@ -455,15 +527,15 @@ select {
   font: 600 12px/1 var(--font-mono);
 }
 
-.fv-avatar img {
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
+/* An agent's face brings its own body and tint (components/Ember.tsx). */
+.fv-avatar--agent {
+  border-radius: 0;
+  background: none;
 }
 
 .fv-avatar--person {
   border-radius: var(--radius-full);
-  background: var(--surface-4);
+  background: color-mix(in srgb, var(--text-1) 14%, var(--surface-2));
   color: var(--text-1);
   font: 600 12px/1 var(--font-sans);
 }
@@ -478,12 +550,6 @@ select {
   width: 64px;
   height: 64px;
   border-radius: var(--radius-lg);
-}
-
-.fv-avatar > .fv-dot {
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
 }
 
 .fv-name {
@@ -529,6 +595,18 @@ select {
   height: 8px;
   border-radius: 2px;
   background: var(--failed);
+}
+
+.fv-dot--needs-you::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.fv-dot--done {
+  color: var(--success);
 }
 
 .fv-dot--queued {
@@ -624,8 +702,19 @@ select {
   background: var(--queued-soft);
 }
 
-.fv-status--success {
+.fv-status--stopped,
+.fv-status--idle {
+  color: var(--text-2);
+}
+
+.fv-status--success,
+.fv-status--done {
   color: var(--success);
+}
+
+/* The one status in the accent: it asks the person to act. */
+.fv-status--needs_you {
+  color: var(--accent-text);
 }
 
 .fv-status--plain {
@@ -711,6 +800,60 @@ select {
   font: var(--type-mono);
 }
 
+/* The wrapper keeps Copy in place while long lines scroll under it. */
+.fv-code {
+  position: relative;
+  min-width: 0;
+}
+
+.fv-code > pre {
+  scrollbar-color: var(--stroke-control) transparent;
+  padding-right: var(--space-1000);
+}
+
+.fv-code-copy {
+  position: absolute;
+  top: var(--space-100);
+  right: var(--space-100);
+  background: var(--surface-4);
+  opacity: 0;
+}
+
+.fv-code:hover > .fv-code-copy,
+.fv-code-copy:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .fv-code-copy {
+    opacity: 1;
+  }
+}
+
+.task-list-item {
+  list-style: none;
+}
+
+.task-list-item > input[type="checkbox"],
+.task-list-item > p > input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  width: 15px;
+  height: 15px;
+  margin: 0 var(--space-150) 0 -1.4em;
+  border: 1px solid var(--stroke-control);
+  border-radius: var(--radius-xs);
+  vertical-align: -0.15em;
+}
+
+.task-list-item input[type="checkbox"]:checked::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  background: var(--text-1);
+  clip-path: polygon(14% 47%, 0 62%, 38% 100%, 100% 22%, 86% 8%, 37% 70%);
+}
+
 .fv-msg-body a {
   color: var(--accent-text);
 }
@@ -730,6 +873,10 @@ select {
   border-collapse: collapse;
   margin: var(--space-200) 0;
   font-size: 14px;
+}
+
+.fv-msg-body th {
+  text-align: left;
 }
 
 .fv-msg-body th,
@@ -762,13 +909,6 @@ select {
   position: relative;
 }
 
-.fv-latest-reply {
-  margin-block-end: var(--space-050);
-  color: var(--text-2);
-  font-weight: 600;
-  overflow-anchor: none;
-}
-
 .fv-message-text,
 .fv-reply-message > .fv-reply-quote,
 .partial-text {
@@ -781,13 +921,8 @@ select {
   left: calc(min(var(--measure), 100% - var(--reply-gutter)) + var(--space-200));
   z-index: 3;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-050);
-  padding: var(--space-050);
-  border-radius: var(--radius-md);
-  background: var(--glass-overlay);
-  box-shadow: inset 0 0 0 1px var(--glass-line), var(--shadow-raised);
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms var(--ease);
@@ -800,6 +935,20 @@ select {
   pointer-events: auto;
 }
 
+/* Beside a message there is room for the icons only; touch screens keep the words. */
+@media (hover: hover) {
+  .fv-reply-actions .action-label,
+  .chat-actions .action-label {
+    display: none;
+  }
+
+  .fv-reply-actions .fv-btn:has(.action-label),
+  .chat-actions .fv-btn:has(.action-label) {
+    width: var(--size-control-sm);
+    padding: 0;
+  }
+}
+
 /* Touch screens have no hover, so the action stays in the flow there. */
 @media (hover: none) {
   .fv-message-text,
@@ -810,11 +959,7 @@ select {
 
   .fv-reply-actions {
     position: static;
-    flex-direction: row;
     margin: var(--space-100) 0 var(--space-200);
-    padding: 0;
-    background: none;
-    box-shadow: none;
     opacity: 1;
     pointer-events: auto;
   }
@@ -836,13 +981,13 @@ select {
   font: var(--type-body);
 }
 
-/* The person's messages: a faint fill fitted to the text, no outline, so a short
+/* The person's messages: the same bubble as in Everything, fitted to the text, so a short
    "hi" is a small bubble rather than a full-width card. */
 .fv-msg--human:not(.fv-msg--queued) .fv-message-text {
   width: fit-content;
   padding: var(--space-150) var(--space-300);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--surface-3) 60%, var(--glass-pane-raised));
+  background: var(--chat-me);
 }
 
 .fv-msg--human:not(.fv-msg--queued) .fv-msg-body > :first-child {
@@ -884,7 +1029,6 @@ select {
 .fv-msg--human .fv-reply-actions {
   left: auto;
   right: calc(100% + var(--space-200));
-  align-items: flex-end;
 }
 
 .fv-msg--human .fv-attachments {
@@ -898,6 +1042,17 @@ select {
 
   .fv-msg--human .fv-reply-actions {
     justify-content: flex-end;
+  }
+}
+
+/* A phone has no room beside the name, so Steer and Cancel take the last line of the card. */
+@media (max-width: 760px) {
+  .fv-msg--human .fv-msg-actions {
+    position: static;
+    order: 2;
+    grid-column: 1;
+    justify-content: flex-end;
+    padding-bottom: var(--space-200);
   }
 }
 
@@ -1119,6 +1274,8 @@ button.fv-tool:hover {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-250);
+  box-sizing: border-box;
+  max-width: var(--measure);
   margin-left: calc(var(--size-avatar) + var(--space-600));
   padding: var(--space-250) var(--space-400);
   border-radius: var(--radius-lg);
@@ -1139,7 +1296,6 @@ button.fv-tool:hover {
 .fv-run--failed {
   display: grid;
   gap: var(--space-200);
-  max-width: var(--measure);
   border-color: color-mix(in srgb, var(--failed) 30%, transparent);
   background: var(--failed-soft);
   color: var(--text-1);
@@ -1258,6 +1414,30 @@ button.fv-tool:hover {
   cursor: default;
 }
 
+/* As wide as the control it opens from, and never taller than the space beside it. */
+.fv-select-menu {
+  width: max-content;
+  min-width: max(220px, var(--radix-dropdown-menu-trigger-width));
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: min(340px, var(--radix-dropdown-menu-content-available-height));
+  /* Denser than other menus: it covers form text, which must not read through where blur is weak or missing. */
+  background: color-mix(in srgb, var(--surface-2) 94%, transparent);
+}
+
+.fv-select-menu .fv-menu-item > svg {
+  flex: none;
+}
+
+.fv-select-check {
+  display: grid;
+  flex: none;
+  margin-left: auto;
+}
+
+.fv-menu-item .fv-select-check svg {
+  color: var(--accent-text);
+}
+
 .fv-menu-item--danger,
 .fv-menu-item--danger svg {
   color: var(--failed-text);
@@ -1321,7 +1501,7 @@ button.fv-tool:hover {
 .fv-toast-region {
   position: fixed;
   right: var(--space-500);
-  bottom: var(--space-500);
+  bottom: calc(max(var(--toast-lift, 0px), var(--space-300)) + var(--space-200) + env(safe-area-inset-bottom, 0px));
   z-index: 70;
   display: grid;
   gap: var(--space-200);

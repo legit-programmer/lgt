@@ -3,8 +3,8 @@ id: 20261008-timeline-model
 title: Timeline model
 tags: [desktop, ui]
 created: 2026-10-08
-updated: 2026-12-24
-related: [20261008-client-state, 20261008-screens, 20261008-event-store, 20261008-run-lifecycle, 20261012-message-replies, 20261025-focus-mode, 20261208-message-steering, 20261224-everything]
+updated: 2026-12-25
+related: [20261008-client-state, 20261008-screens, 20261008-event-store, 20261008-run-lifecycle, 20261012-message-replies, 20261025-focus-mode, 20261208-message-steering, 20261224-everything, 20261225-tray-and-notifications]
 summary: The rules buildTimeline uses to turn a channel's events into blocks — human messages, run segments with tool groups, routing notices, run failures, dividers, notices — and how the Timeline component scrolls and marks read.
 ---
 
@@ -45,16 +45,15 @@ summary: The rules buildTimeline uses to turn a channel's events into blocks —
 
 - **Pinned to the bottom:** a `ResizeObserver` keeps the view at the bottom while streaming, unless the user has scrolled up.
 - **Jump to latest:** once you scroll away from the bottom, a floating button appears above the composer. A separate "New activity" label appears inside it when events arrive while you are away. Activation scrolls smoothly back and re-pins. Focus returns to the timeline when the button had focus. Switching channels re-pins too.
-- **Latest reply:** a subdued label marks the most recent agent reply visible in the conversation. Live progress remains in its run thread.
 - **Composer overlap:** the composer floats over the bottom of the timeline. `ChannelScreen` publishes its height as `--composer-h`, and `.timeline-inner` pads by that amount, so the newest message rests just above it.
 - **Paging:** scrolling near the top loads older pages, and CSS `overflow-anchor` keeps the position steady. While a page loads, `TimelineSkeleton` shows message-shaped placeholders: four rows for the first page, two above loaded messages for an older page. Agent rows sit on the left and the person's on the right. Their pulse is stepped, not eased, so it doesn't repaint every frame over the window glass.
 - **Anchors:** palette search results open the channel with `anchorSeq`. After history paging loads the event, `Timeline` prefers the exact message or tool-call row rather than its run header. If the event is folded out of the channel into a run thread, it opens that thread and `ThreadPanel` scrolls to and highlights the matching row. Human messages and final replies stay in the channel. Selecting the same hit again is a new navigation request; ordinary live updates do not reopen a closed thread.
-- **Read cursor:** `POST /channels/{id}/read` is sent after 400ms near the bottom of the visible timeline. Scroll and document visibility changes recheck the latest seq without waiting for another event. Leaving the bottom or hiding the window cancels the pending acknowledgment; a smooth jump must actually reach the bottom threshold, and switching channels cancels the old timer.
+- **Read cursor:** `POST /channels/{id}/read` is sent after 400ms near the bottom of the visible timeline, and on desktop only while the window has the focus ([why](tray-and-notifications.md)). Scroll, visibility and focus changes recheck the latest seq without waiting for another event. Leaving the bottom, or hiding or leaving the window, cancels the pending acknowledgment; a smooth jump must actually reach the bottom threshold, and switching channels cancels the old timer.
 - **Performance:** blocks use `content-visibility: auto` rather than a virtual list.
 
 ## Delegated work
 
-A message with `author_kind: "everything"` becomes a `delegated` block under Everything's mark, with the task title. Its routing decision has no notice. A decision with `method: "everything"` and no agents shows "Sent to @chief". Everything's own log uses `lib/everything.ts` instead of `buildTimeline`.
+A message with `author_kind: "everything"` becomes a `delegated` block under Everything's mark, with the task title, and **focus on** or **focus off** when Everything chose that for the thread. Its routing decision has no notice. A decision with `method: "everything"` and no agents shows "Sent to @chief". Everything's own log uses `lib/everything.ts` instead of `buildTimeline`.
 
 ## Related
 

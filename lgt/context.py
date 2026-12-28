@@ -42,6 +42,39 @@ def _message_lines(store: Store, event: Event, label: str, edit: dict) -> list[s
     return lines
 
 
+def _event_lines(store: Store, event: Event, label: str, edit: dict) -> list[str]:
+    """What one event adds to the rendered log. Tool calls are counted per run instead."""
+    payload = event.payload
+    if event.kind == "message":
+        return [] if edit.get("deleted", False) else _message_lines(store, event, label, edit)
+    if event.kind == "tool_summary":
+        return [f"[{label}] {render_tool_summary(payload['tools'])}"]
+    if event.kind == "system":
+        return [f"[system] {payload.get('text', '')}"]
+    if event.kind in {"everything_inbox", "everything_response"}:
+        from .everything import describe_event
+        return [describe_event(event)]
+    if event.kind == "cwd_changed":
+        return [f"[system] The channel working directory is now {payload['cwd']}"]
+    if event.kind == "member_added":
+        return [f"[system] {payload['handle']} joined the channel"]
+    if event.kind == "member_removed":
+        return [f"[system] {payload['handle']} left the channel"]
+    if event.kind == "ownership_changed":
+        return [f"[system] Channel ownership assigned to {payload.get('primary_handle', payload['primary_agent_id'])}"]
+    if event.kind == "agent_transfer":
+        return [f"[system] {payload['mode']} {payload['status']}: {payload['source']} to {', '.join(payload['targets'])}"]
+    return []
+
+
+def _tool_key(event: Event) -> str:
+    return event.run_id or f"author:{event.author_id}"
+
+
+def _tool_name(event: Event) -> str:
+    return str(event.payload.get("tool", event.payload.get("name", "tool")))
+
+
 def render_delta(
     store: Store, agent_id: str, channel_id: str,
     from_seq: int, to_seq: int, mode: SessionMode,
@@ -67,49 +100,21 @@ def render_delta(
         if event.kind == "tool_call" and not (
             mode == "resume" and event.author_id == agent_id
         ):
-            key = event.run_id or f"author:{event.author_id}"
-            tools.setdefault(key, Counter())[str(event.payload.get("tool", event.payload.get("name", "tool")))] += 1
+            tools.setdefault(_tool_key(event), Counter())[_tool_name(event)] += 1
 
     handles = {agent.agent_id: agent.handle for agent in store.list_agents()}
     lines: list[str] = []
     emitted_tools: set[str] = set()
     for event in selected:
         label = event.payload.get("author_handle", handles.get(event.author_id, event.author_id))
-        if event.kind == "message":
-            if mode == "resume" and event.author_kind == "agent" and event.author_id == agent_id:
-                continue
-            if event.seq in steered:
-                continue
-            edit = edits.get(event.seq, {})
-            if edit.get("deleted", False):
-                continue
-            lines.extend(_message_lines(store, event, label, edit))
-        elif event.kind == "tool_call":
-            key = event.run_id or f"author:{event.author_id}"
-            if key not in tools or key in emitted_tools:
-                continue
-            emitted_tools.add(key)
-            counts = tools[key]
-            lines.append(f"[{label}] {render_tool_summary(counts)}")
-        elif event.kind == "tool_summary":
-            if mode != "resume" or event.author_id != agent_id:
-                lines.append(f"[{label}] {render_tool_summary(event.payload['tools'])}")
-        elif event.kind == "system":
-            lines.append(f"[system] {event.payload.get('text', '')}")
-        elif event.kind in {"everything_inbox", "everything_response"}:
-            from .everything import describe_event
-            lines.append(describe_event(event))
-        elif event.kind == "cwd_changed":
-            lines.append(f"[system] The channel working directory is now {event.payload['cwd']}")
-        elif event.kind == "member_added":
-            lines.append(f"[system] {event.payload['handle']} joined the channel")
-        elif event.kind == "member_removed":
-            lines.append(f"[system] {event.payload['handle']} left the channel")
-        elif event.kind == "ownership_changed":
-            lines.append(f"[system] Channel ownership assigned to {event.payload.get('primary_handle', event.payload['primary_agent_id'])}")
-        elif event.kind == "agent_transfer":
-            lines.append(f"[system] {event.payload['mode']} {event.payload['status']}: "
-                         f"{event.payload['source']} to {', '.join(event.payload['targets'])}")
+        own = mode == "resume" and event.author_kind == "agent" and event.author_id == agent_id
+        if event.kind == "tool_call":
+            key = _tool_key(event)
+            if key in tools and key not in emitted_tools:
+                emitted_tools.add(key)
+                lines.append(f"[{label}] {render_tool_summary(tools[key])}")
+        elif not (own and event.kind in {"message", "tool_summary"}) and event.seq not in steered:
+            lines.extend(_event_lines(store, event, label, edits.get(event.seq, {})))
 
     name = html.escape(channel.name, quote=True)
     return f'<channel name="{name}" new_since="{from_seq - 1}">\n' + "\n".join(lines) + "\n</channel>"
@@ -252,7 +257,60 @@ def cold_plan(events: list[Event]) -> SessionPlan:
 
 def rendered_size(store: Store, channel_id: str, from_seq: int, to_seq: int) -> int:
     rendered = render_delta(store, "", channel_id, from_seq, to_seq, "cold")
-    return len(rendered.split("\n", 1)[1].rsplit("\n", 1)[0])
+    return len(rendered.split("\n", 1)[1].rpartition("\n")[0])
+
+
+class ContextMeter:
+    """The size of a channel's next cold rebuild, the same as ``rendered_size`` from its start.
+
+    Reads the log once and then follows it event by event, so a long channel costs
+    no more per event than a new one. An edit, checkpoint or reset can change any
+    earlier part, so it needs a new meter.
+    """
+
+    def __init__(self, store: Store, channel_id: str) -> None:
+        self.store = store
+        self.seq = 0
+        self._chars = 0
+        self._lines = 0
+        self._tools: dict[str, Counter[str]] = {}
+        events = store.events(channel_id)
+        start_seq = cold_plan(events).start_seq
+        edits: dict[int, dict] = {}
+        for event in events:
+            if event.kind == "message_edit":
+                edits.setdefault(event.payload["target_seq"], {}).update(event.payload)
+        for event in events:
+            if event.seq >= start_seq:
+                self.add(event, edits.get(event.seq))
+            self.seq = event.seq
+
+    @property
+    def size(self) -> int:
+        return self._chars + max(0, self._lines - 1)
+
+    def add(self, event: Event, edit: dict | None = None) -> None:
+        self.seq = event.seq
+        label = event.payload.get("author_handle") or self._handle(event.author_id)
+        if event.kind == "tool_call":
+            counts = self._tools.setdefault(_tool_key(event), Counter())
+            if counts:
+                self._chars -= len(render_tool_summary(counts))
+            else:
+                self._chars += len(f"[{label}] ")
+                self._lines += 1
+            counts[_tool_name(event)] += 1
+            self._chars += len(render_tool_summary(counts))
+            return
+        lines = _event_lines(self.store, event, label, edit or {})
+        self._chars += sum(map(len, lines))
+        self._lines += len(lines)
+
+    def _handle(self, author_id: str) -> str:
+        try:
+            return self.store.get_agent(author_id).handle
+        except KeyError:
+            return author_id
 
 
 def render_turn(

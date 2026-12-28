@@ -3,14 +3,16 @@ id: 20261025-focus-mode
 title: Focus mode
 tags: [backend, desktop, context, runs, ui]
 created: 2026-10-25
-updated: 2026-12-08
-related: [20261008-context-and-sessions, 20261008-run-lifecycle, 20261008-harness-adapters, 20261008-screens, 20261008-timeline-model, 20261008-event-store, 20261021-artefacts, 20261208-message-steering]
+updated: 2026-12-25
+related: [20261008-context-and-sessions, 20261008-run-lifecycle, 20261008-harness-adapters, 20261008-screens, 20261008-timeline-model, 20261008-event-store, 20261021-artefacts, 20261208-message-steering, 20261224-everything]
 summary: Per-channel and DM Focus controls determine streaming, retained history, final-reply selection and native session reuse.
 ---
 
 # Focus mode
 
 `Channel.focus_mode` defaults to false for new channels, DMs and migrated databases. `PATCH /channels/{id}` accepts `focus_mode`; the mailbox saves it, appends `channel_changed`, and publishes authoritative channel summaries and context. Running turns keep their captured `Turn.channel` settings. A toggle affects the next dispatched turn.
+
+[Everything](everything.md) can choose the mode for one thread it starts. `_dispatch` then puts that choice in the turn's captured channel; the channel row, and everyone else's turns, keep the saved setting. A quiet turn in a Focus-on channel saves its session dirty like any other, so the next turn there starts cold.
 
 The Focus tooltip explains streaming and session reuse. The adjacent checkpoint selector controls a separate per-channel setting. Deferred skips new summaries. Automatic summaries can make an extra model call after a completed run when history reaches the configured threshold. Both modes can use an existing valid checkpoint. The selector states the tradeoff: Deferred keeps the most context but each fresh start costs more tokens; automatic summaries cost fewer tokens per fresh start but condense older details.
 
@@ -42,6 +44,7 @@ Terminal `run_status` events written by `Orchestrator._finish` always include `f
 
 ## Related
 
+- [Everything](everything.md) — chooses the mode per delegated thread.
 - [Context and sessions](context-and-sessions.md) — rendering, checkpoints and native session validation.
 - [Run lifecycle](run-lifecycle.md) — normalized output and termination.
 - [Harness adapters](harness-adapters.md) — provider protocols and final replies.

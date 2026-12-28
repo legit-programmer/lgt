@@ -32,7 +32,8 @@ Format: `id` — **Title** — `path` — description.
 - `20261008-system-overview` — **System overview** — `topics/overview/system-overview.md` — What Lgt is, its two halves (Python backend and Tauri desktop app), and how a message flows from the composer to an agent and back.
 
 ### backend
-- `20261224-everything` — **Everything** — `topics/backend/everything.md` — The one conversation that works across channels - setup, connected channels and summaries, the action block, delegated tasks, the @chief alias, proposals and questions, loop limits, and the messaging-style UI.
+- `20261225-connections` — **Connected apps** — `topics/backend/connections.md` — How a person connects Gmail, Google Drive, Outlook and OneDrive once through their own Composio key, how runs reach them through a loopback MCP address, where the key lives, and what agents can and can't do with it.
+- `20261224-everything` — **Everything** — `topics/backend/everything.md` — The one conversation that works across channels - setup, connected channels and summaries, the action block, reading threads, check-ups, delegated tasks, the @chief alias, proposals and questions, loop limits, and the messaging-style UI.
 - `20261025-focus-mode` — **Focus mode** — `topics/backend/focus-mode.md` — Per-channel and DM streaming, retained final replies/tool summaries, final-response selection, and native session reuse.
 - `20261021-artefacts` — **Channel artefacts** — `topics/backend/artefacts.md` — Filesystem discovery, announcements, isolated previews and channel viewer.
 - `20261013-skill-invocation` — **Skill discovery and invocation** — `topics/backend/skill-invocation.md` — Harness-owned installations, explicit executors in channels and DMs, native invocation, and declared/runtime permission checks.
@@ -60,6 +61,7 @@ Format: `id` — **Title** — `path` — description.
 - `20261012-mobile-client` — **Mobile client (Android and iOS)** — `topics/desktop/mobile-client.md` — How the same Tauri app builds for Android and iOS as a paired-only client - compiled-out daemon, pairing boot, QR scanning, phone layout, back button, and mobile file saving.
 - `20261008-origins-and-media` — **Origins, CSP and media loading** — `topics/desktop/origins-and-media.md` — Which origins the backend must allow for each way of running the app, the Tauri CSP, and why attachment thumbnails and downloads are fetched with CORS into blob URLs.
 - `20261008-screens` — **Screens and features** — `topics/desktop/screens.md` — Responsive workspace prototype, desktop feature files, settings, backend routes and deliberate omissions.
+- `20261225-tray-and-notifications` — **Tray icon and notifications** — `topics/desktop/tray-and-notifications.md` — How the desktop app stays in the system tray after its window closes, what the tray shows, when it notifies that an agent needs the person, and what a click opens.
 - `20261008-timeline-model` — **Timeline model** — `topics/desktop/timeline-model.md` — The rules buildTimeline uses to turn a channel's events into blocks — human messages, run segments with tool groups, routing notices, run failures, dividers, notices — and how the Timeline component scrolls and marks read.
 
 ### decisions

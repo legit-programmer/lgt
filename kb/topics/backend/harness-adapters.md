@@ -3,8 +3,8 @@ id: 20261008-harness-adapters
 title: Harness adapters
 tags: [backend, harness]
 created: 2026-10-08
-updated: 2026-12-24
-related: [20261008-run-lifecycle, 20261008-process-hosting, 20261008-full-permission-agents, 20261008-open-gaps, 20261013-skill-invocation, 20261025-focus-mode, 20261208-message-steering, 20261224-everything]
+updated: 2026-12-25
+related: [20261008-run-lifecycle, 20261008-process-hosting, 20261008-full-permission-agents, 20261008-open-gaps, 20261013-skill-invocation, 20261025-focus-mode, 20261208-message-steering, 20261224-everything, 20261225-connections]
 summary: The harness registry (discovery, catalogs, capability-based validation, runner factory) and the Codex, Claude, Gemini, and custom adapters that turn CLI output into normalized events.
 ---
 
@@ -99,9 +99,22 @@ With stream-json output the Claude CLI prints a `rate_limit_event` on each turn.
 
 Both are tracked as D3 and D4 in [open gaps](../status/open-gaps.md).
 
+## Connected apps
+
+`Turn.connections` carries a run's address and token for the [apps the person connected](connections.md). `StreamingRunner.connection_settings` returns a CLI's MCP settings, which go into a per-run file; Codex takes them in its thread config. The token is only in the environment.
+
 ## Chat-only turns
 
-`Turn.chat_only` (Everything) removes tools: Claude gets `--tools ""`, disallowed MCP tools and `dontAsk`; Codex a read-only sandbox plus an instruction; Gemini the default approval mode, which refuses unapproved tools headlessly. A custom harness is only told in the prompt.
+`Turn.chat_only` (Everything) takes away the CLI's own tools and the person's own MCP servers. With `Turn.connections` it adds the two tools for [connected apps](connections.md#everything-in-the-apps).
+
+| CLI | How |
+| --- | --- |
+| Claude | `--tools ""` and `dontAsk`, with `mcp__*` disallowed; or, with connections, `--strict-mcp-config` and only `mcp__connections` allowed |
+| Codex | `chat_config()`: every feature with tools off, `web_search` disabled, and each server in `config.toml` disabled by name, because an empty `mcp_servers` doesn't replace them. What stays is `apply_patch`, which the read-only sandbox stops, and helpers without effects |
+| Gemini | `tools.core` in `.gemini/settings.json` of Everything's own folder, which `GEMINI_CLI_TRUST_WORKSPACE` makes Gemini read. The default approval mode alone keeps `read_file` and web search |
+| Custom | Only told in the prompt, and gets no connections |
+
+Checked on 2026-12-27 by reading the tools each real CLI offered a stand-in model. Until then Everything on Codex could run read-only commands, and on Codex and Gemini it could read files and search the web.
 
 ## Related
 

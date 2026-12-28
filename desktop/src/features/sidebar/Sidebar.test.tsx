@@ -1,9 +1,14 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { Agent, AgentStatus, ChannelSummary } from "../../api/types";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { Sidebar } from "./Sidebar";
+
+const quitWorkspace = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../../api/client", async (original) => ({
+  ...(await original<typeof import("../../api/client")>()), isTauri: () => true, quitWorkspace,
+}));
 
 const initial = useWorkspace.getState();
 const ui = useUi.getState();
@@ -40,4 +45,49 @@ it("surfaces unread counts, agent status and selection after navigating to a fol
   fireEvent.click(dms);
   expect(dms.getAttribute("aria-expanded")).toBe("false");
   expect(screen.getByRole("button", { name: /scout, working/ }).getAttribute("aria-current")).toBe("page");
+});
+
+it("says when an agent is done or needs the person", () => {
+  const dm = { kind: "dm", channel_id: "dm", active_runs: [], unread_count: 1,
+    created_at: "2026-12-19", last_activity_at: "2026-12-19" } as unknown as ChannelSummary;
+  const show = (state: AgentStatus["state"]) => useWorkspace.setState({
+    agents: { scout: { agent_id: "scout", handle: "scout", name: "Scout", description: "Testing", dm_channel_id: "dm" } as Agent },
+    statuses: { scout: { agent_id: "scout", state } as AgentStatus }, channels: { dm },
+  });
+  show("needs_you");
+  render(<Sidebar />);
+  expect(screen.getByRole("button", { name: "scout, needs you, 1 unread" })).toBeTruthy();
+  expect(screen.getByText("needs you")).toBeTruthy();
+  act(() => show("done"));
+  expect(screen.getByText("done")).toBeTruthy();
+});
+
+it("keeps a channel row on one line whether it is open, working or quiet", () => {
+  const room = { kind: "channel", name: "design", channel_id: "design", unread_count: 0, created_at: "2026-12-19", last_activity_at: "2026-12-19",
+    active_runs: [], preview: { author_id: "local", text_excerpt: "Try **green**" } } as unknown as ChannelSummary;
+  const scout = { agent_id: "scout", handle: "scout", name: "Scout", description: "", dm_channel_id: "dm" } as Agent;
+  useWorkspace.setState({ agents: { scout }, channels: { design: room } });
+  useUi.setState({ view: { kind: "channel", channelId: "design" } });
+  render(<Sidebar />);
+  const row = screen.getByRole("button", { name: "#design" });
+  expect(row.textContent).not.toContain("green");
+  expect(row.title).toContain("you: Try green");
+  act(() => useWorkspace.setState({ channels: { design: { ...room,
+    active_runs: [{ run_id: "r1", agent_id: "scout", status: "running" }] } as unknown as ChannelSummary } }));
+  expect(screen.getByRole("button", { name: "#design, 1 working · scout" }).textContent).toContain("working");
+});
+
+it("asks before quitting only while agents are working", async () => {
+  const status = { agent_id: "scout", state: "working", active_runs: [{ run_id: "r", channel_id: "design", started_at: null }] } as unknown as AgentStatus;
+  useWorkspace.setState({ agents: { scout: { agent_id: "scout", handle: "scout", name: "Scout", description: "" } as Agent },
+    statuses: { scout: status }, channels: {} });
+  render(<Sidebar />);
+  fireEvent.click(screen.getByRole("button", { name: "Quit Lgt" }));
+  expect(screen.getByRole("dialog", { name: "Quit while scout is working?" })).toBeTruthy();
+  expect(quitWorkspace).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  act(() => useWorkspace.setState({ statuses: { scout: { ...status, state: "idle", active_runs: [] } } }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Quit Lgt" })));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(quitWorkspace).toHaveBeenCalledOnce();
 });

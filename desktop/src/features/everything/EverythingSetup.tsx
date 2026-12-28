@@ -5,6 +5,7 @@ import { AgentAvatar } from "../../components/Avatar";
 import { EverythingMark } from "../../components/EverythingMark";
 import { TopBarSlot } from "../../components/TopBar";
 import { activeAgents, hueStyle } from "../../lib/agents";
+import { plainText } from "../../lib/format";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { ALIAS } from "./EverythingPanel";
@@ -85,7 +86,7 @@ export function EverythingSetup() {
                       <span className="fv-check" data-checked={checked}>{checked ? <Check size={12} strokeWidth={3} /> : null}</span>
                       <span className="channel-tile" aria-hidden="true"><Hash /></span>
                       <span>{channel.name}</span>
-                      <span className="fv-meta pick-row-detail">{channel.preview?.text_excerpt}</span>
+                      <span className="fv-meta pick-row-detail">{plainText(channel.preview?.text_excerpt ?? "")}</span>
                     </button>
                   );
                 })}

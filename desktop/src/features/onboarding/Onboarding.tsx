@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { Harness, Template } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
-import { harnessLabel, hueStyle } from "../../lib/agents";
+import { Select } from "../../components/Select";
+import { cliState, cliTitle, harnessTitle, hueStyle } from "../../lib/agents";
 import { pickFolder } from "../../lib/folder";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
@@ -114,13 +115,11 @@ export function Onboarding() {
             </div>
             <div className="fv-field">
               <label htmlFor="onboarding-primary">Agent that leads the conversation</label>
-              <select id="onboarding-primary" className="fv-input" value={primaryTemplateId}
-                onChange={(e) => setPrimaryTemplateId(e.target.value)} disabled={!chosen.length} required>
-                <option value="">Choose a primary agent</option>
-                {(templates.data ?? []).filter((template) => chosen.includes(template.id)).map((template) => (
-                  <option key={template.id} value={template.id}>{template.id}</option>
-                ))}
-              </select>
+              <Select id="onboarding-primary" label="Agent that leads the conversation" value={primaryTemplateId}
+                disabled={!chosen.length} placeholder="Choose a primary agent" onChange={setPrimaryTemplateId}
+                options={(templates.data ?? []).filter((template) => chosen.includes(template.id)).map((template) => (
+                  { value: template.id, label: template.id, detail: cliTitle(template) }
+                ))} />
               <span className="fv-hint">The primary handles unmentioned messages and can hand work to other agents.</span>
             </div>
           </li>
@@ -154,31 +153,29 @@ export function Onboarding() {
 }
 
 function CliRow({ harness }: { harness: Harness }) {
-  const ready = harness.found && harness.auth !== "signed_out";
+  const state = cliState(harness);
   const auth = harness.auth === "signed_in" ? "signed in" : harness.auth === "signed_out" ? "signed out" : null;
   const detail = harness.found
     ? [harness.path, harness.version, auth].filter(Boolean).join(" · ")
-    : "not found · install it, then scan again";
+    : "Install it, then scan again";
   return (
     <div className="cli-row">
-      <span className="cli-name fv-provider-label"><ProviderLogo harness={harness.harness} />{harnessLabel(harness.harness)}</span>
+      <span className="cli-name fv-provider-label"><ProviderLogo harness={harness.harness} />{harnessTitle(harness.harness)}</span>
       <span className="cli-detail">{detail}</span>
-      <span className={`fv-chip ${ready ? "fv-chip--success" : "fv-chip--failed"}`}>
-        {!harness.found ? "missing" : harness.auth === "signed_out" ? "sign in" : "ready"}
-      </span>
+      <span className={`fv-chip ${state.tone}`}>{state.text}</span>
     </div>
   );
 }
 
 function TemplateCard({ template, hue, selected, onToggle }: { template: Template; hue: number; selected: boolean; onToggle: () => void }) {
-  const agent = { name: template.name, hue, avatar: { style: "critters", seed: template.id } };
+  const agent = { name: template.name, hue, avatar: { style: "ember", seed: template.id } };
   return (
     <button className={`fv-card template-card${selected ? " is-selected" : ""}`} aria-pressed={selected} onClick={onToggle}>
       <span className="template-top">
         <AgentAvatar agent={agent} />
         <span className="template-name-block">
           <span className="fv-name" style={hueStyle(agent)}>{template.id}</span>
-          <span className="fv-meta fv-mono fv-provider-label"><ProviderLogo harness={template.harness} />{harnessLabel(template.harness)} · {template.model}</span>
+          <span className="fv-meta fv-provider-label"><ProviderLogo harness={template.harness} />{cliTitle(template)}</span>
         </span>
         <span className="fv-check" data-checked={selected}>{selected ? <Check size={12} strokeWidth={3} /> : null}</span>
       </span>

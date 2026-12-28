@@ -6,6 +6,7 @@ import type { Agent, ChannelSummary, EverythingProposal, EverythingState } from 
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { Sidebar } from "../sidebar/Sidebar";
+import { AppLooks, ChangeCard, HeldWorkCard } from "./AppCards";
 import { Typing } from "./ChatView";
 import { EverythingPanel } from "./EverythingPanel";
 import { EverythingSetup } from "./EverythingSetup";
@@ -16,12 +17,12 @@ import { TaskChip } from "./TaskChip";
 const api = vi.hoisted(() => ({
   sendMessage: vi.fn(), approveProposal: vi.fn(), declineProposal: vi.fn(), setupEverything: vi.fn(), updateEverything: vi.fn(),
   connectEverything: vi.fn(), disconnectEverything: vi.fn(), summarizeForEverything: vi.fn(), channels: vi.fn(), agentStatuses: vi.fn(),
-  harnesses: vi.fn(),
+  harnesses: vi.fn(), approveRequest: vi.fn(), declineRequest: vi.fn(),
 }));
 vi.mock("../../api/client", () => ({ api, ApiError: class extends Error {}, isRemoteConnection: () => false, isTauri: () => false, quitWorkspace: vi.fn() }));
 vi.mock("../../components/TopBar", () => ({ TopBarSlot: () => null }));
 
-const agent = (id: string, handle: string) => ({ agent_id: id, handle, name: handle, description: "", hue: 0, avatar: null,
+const agent = (id: string, handle: string) => ({ agent_id: id, handle, name: handle, description: "", hue: 0, avatar: null, harness: "claude", model: "sonnet",
   retired_at: null, created_at: id, dm_channel_id: null }) as unknown as Agent;
 const channel = (id: string, name: string, extra: Partial<ChannelSummary> = {}) => ({ channel_id: id, kind: "channel", name, archived_at: null,
   members: [], active_runs: [], unread_count: 0, preview: null, last_activity_at: "2026-12-24T10:00:00Z", created_at: "2026-12-24T10:00:00Z",
@@ -88,7 +89,8 @@ it("needs a leader before a channel can be created, and shows why the server ref
   const create = screen.getByRole("button", { name: "Create channel" });
   fireEvent.click(screen.getByRole("button", { name: "Include sona" }));
   expect(create).toHaveProperty("disabled", true);
-  fireEvent.change(screen.getByLabelText("Primary agent"), { target: { value: "mara" } });
+  fireEvent.keyDown(screen.getByLabelText("Primary agent"), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^mara/ }));
   expect(create).toHaveProperty("disabled", false);
   fireEvent.click(create);
   expect((await screen.findByRole("alert")).textContent).toBe("@sona is already taken");
@@ -101,6 +103,58 @@ it("shows a decided proposal without its form", () => {
   expect(screen.queryByRole("button", { name: "Create channel" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Open channel" }));
   expect(open).toHaveBeenCalledWith("c9");
+});
+
+const change = { request_id: "r1", app: "gmail", app_name: "Gmail", tool: "GMAIL_SEND_EMAIL", action: "Send email", deletes: false,
+  arguments: { recipient_email: "maya@example.com", cc: ["a@example.com", "b@example.com"], body: "Line one\nLine two", is_html: false } };
+const answered = (decision: "approved" | "declined" | "done" | "failed" | "unknown", error?: string) =>
+  ({ target_seq: 7, proposal_id: "r1", decision, text: "", ...(error ? { error } : {}) });
+
+it("shows a change in full and makes it only on Approve", async () => {
+  mount(<ChangeCard seq={7} change={change} response={undefined} />);
+  const card = screen.getByRole("group", { name: "Approve in Gmail: Send email" });
+  for (const text of ["Recipient email", "maya@example.com", "a@example.com, b@example.com", "Line one", "Line two", "Is html"]) expect(card.textContent).toContain(text);
+  expect(card.textContent).not.toContain("deletes");
+  api.approveRequest.mockRejectedValueOnce(new Error("this was already answered"));
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("already answered");
+  expect(api.approveRequest).toHaveBeenCalledWith(7, "r1");
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+  await waitFor(() => expect(api.declineRequest).toHaveBeenCalledWith(7, "r1"));
+});
+
+it("tells what became of a change", () => {
+  const states = [["approved", "Working on it"], ["done", "Done"], ["declined", "Not done"], ["failed", "Not done"], ["unknown", "May have been done"]] as const;
+  for (const [decision, text] of states) {
+    mount(<ChangeCard seq={7} change={change} response={answered(decision, decision === "unknown" ? "No answer came." : undefined)} />);
+    expect(screen.getByRole("status").textContent).toContain(text);
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    if (decision === "unknown") expect(screen.getByText(/Check in Gmail before you try again/)).toBeTruthy();
+    cleanup();
+  }
+  mount(<ChangeCard seq={7} change={{ ...change, deletes: true }} response={undefined} />);
+  expect(screen.getByText(/This deletes something/)).toBeTruthy();
+});
+
+it("shows the whole briefing of held work before it starts", async () => {
+  const work = { request_id: "r2", type: "delegate" as const, title: "Fix zoom", prompt: "Fix the zoom on small phones.", channel: "c1", channel_name: "backend", agent: "a2" };
+  const open = vi.fn();
+  mount(<HeldWorkCard seq={7} work={work} agents={agents} response={undefined} onOpenChannel={open} />);
+  expect(screen.getByRole("group").textContent).toContain("Fix the zoom on small phones.");
+  expect(screen.getByRole("group").textContent).toContain("backend · mara");
+  fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(api.approveRequest).toHaveBeenCalledWith(7, "r2"));
+  cleanup();
+  mount(<HeldWorkCard seq={7} work={work} agents={agents} response={answered("approved")} onOpenChannel={open} />);
+  fireEvent.click(screen.getByRole("button", { name: "Open channel" }));
+  expect(open).toHaveBeenCalledWith("c1");
+});
+
+it("names each app it looked in once, with what it asked", () => {
+  const look = (action: string, args: Record<string, unknown>) => ({ app: "gmail", app_name: "Gmail", action, arguments: args });
+  mount(<AppLooks looks={[look("Fetch emails", { query: "from:maya" }), look("Fetch message", { message_id: "m1" })]} />);
+  expect(screen.getByText("Looked in Gmail")).toBeTruthy();
+  expect(screen.getByText("from:maya")).toBeTruthy();
 });
 
 it("opens running work at the newest message and finished work at the request", () => {
@@ -120,6 +174,28 @@ it("opens running work at the newest message and finished work at the request", 
   expect(open).toHaveBeenLastCalledWith("c1", 7);
 });
 
+it("shows a task's details on the first tap where nothing can hover, and opens it on the second", () => {
+  const open = vi.fn();
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(hover: none)" }));
+  try {
+    mount(<TaskChip task={{ task_id: "t1", source_seq: 2, channel_id: "c1", channel_name: "backend", agent_id: "a2", title: "Fix login",
+      status: "finished", error: null, message_seq: 7 }} agents={agents} onOpen={open} />);
+    const chip = screen.getByRole("button", { name: /Fix login/ });
+    fireEvent.click(chip);
+    expect(open).not.toHaveBeenCalled();
+    expect(chip.classList.contains("is-grown")).toBe(true);
+    // Lifting the finger also leaves the button, just before the click.
+    const lift = new MouseEvent("pointerout", { bubbles: true });
+    Object.defineProperty(lift, "pointerType", { value: "touch" });
+    fireEvent(chip, lift);
+    fireEvent.click(chip);
+    expect(open).toHaveBeenCalledWith("c1", 7);
+    expect(chip.classList.contains("is-grown")).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("sets up with an agent, no channel preselected, and the chosen alias", async () => {
   useWorkspace.setState({ everything: state({ channel_id: null, agent_id: null, channels: [] }) });
   api.setupEverything.mockResolvedValue(state());
@@ -135,15 +211,39 @@ it("sets up with an agent, no channel preselected, and the chosen alias", async 
 
 it("connects, refreshes and disconnects channels from its panel", async () => {
   mount(<EverythingPanel state={state()} onOpenChannel={vi.fn()} />);
-  expect([...screen.getByLabelText("Connect a channel").querySelectorAll("option")].map((option) => option.textContent))
-    .toEqual(["Connect a channel…", "#design"]);
-  fireEvent.change(screen.getByLabelText("Connect a channel"), { target: { value: "c2" } });
+  fireEvent.keyDown(screen.getByRole("button", { name: "Connect a channel" }), { key: "Enter" });
+  const design = await screen.findByRole("menuitem");
+  expect(design.textContent).toBe("design");
+  fireEvent.click(design);
   await waitFor(() => expect(api.connectEverything).toHaveBeenCalledWith("c2"));
-  fireEvent.click(screen.getByRole("button", { name: "Update the summary of backend" }));
+  const actions = screen.getByRole("button", { name: "Actions for backend" });
+  fireEvent.keyDown(actions, { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Update summary" }));
   await waitFor(() => expect(api.summarizeForEverything).toHaveBeenCalledWith("c1"));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Disconnect backend" })).toHaveProperty("disabled", false));
-  fireEvent.click(screen.getByRole("button", { name: "Disconnect backend" }));
+  await waitFor(() => expect(actions).toHaveProperty("disabled", false));
+  fireEvent.keyDown(actions, { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
   await waitFor(() => expect(api.disconnectEverything).toHaveBeenCalledWith("c1"));
+});
+
+it("shows what a connected channel is for, and its full summary on request", () => {
+  const summary = "Auth work.\n\n### Open\n- **mara** has the login fix";
+  mount(<EverythingPanel state={state({ channels: [{ ...state().channels[0], summary }] })} onOpenChannel={vi.fn()} />);
+  expect(screen.getByText("Auth work.")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Open" })).toBeNull();
+  const toggle = screen.getByRole("button", { name: "Show the summary of backend" });
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("heading", { name: "Open" })).toBeTruthy();
+  expect(screen.getByText(/has the login fix/)).toBeTruthy();
+});
+
+it("offers another try when a summary failed", async () => {
+  mount(<EverythingPanel state={state({ channels: [{ ...state().channels[0], summary: "", summary_status: "failed", summary_error: "The CLI timed out" }] })}
+    onOpenChannel={vi.fn()} />);
+  expect(screen.getByText("The CLI timed out")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(api.summarizeForEverything).toHaveBeenCalledWith("c1"));
 });
 
 it("pins Everything in the sidebar and keeps it out of the channel list", () => {

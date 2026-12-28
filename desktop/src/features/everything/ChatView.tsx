@@ -1,4 +1,4 @@
-import { Check, CheckCheck, CornerUpLeft, Pencil, RotateCcw, Square, TriangleAlert } from "lucide-react";
+import { Check, CheckCheck, Pencil, Reply, RotateCcw, Settings2, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { api } from "../../api/client";
 import type { EverythingActivity, WorkspaceEvent } from "../../api/types";
@@ -12,6 +12,7 @@ import { reportError, useWorkspace } from "../../store/workspace";
 import { Attachments, type BlockContext } from "../channel/blocks";
 import { ReplyQuoteView } from "../channel/ReplyQuote";
 import { SaveMessageButton } from "../saved/SaveMessageButton";
+import { AppLooks, ChangeCard, HeldWorkCard } from "./AppCards";
 import { ProposalCard } from "./ProposalCard";
 import { QuestionCard } from "./QuestionCard";
 import { TaskChip } from "./TaskChip";
@@ -24,6 +25,7 @@ interface ChatViewProps {
   activity: EverythingActivity | null;
   hasChannels: boolean;
   alias: string;
+  /** The agent to edit when a reply fails; null when Everything's own settings decide how it runs. */
   agentId: string | null;
   onOpenChannel: (channelId: string, anchorSeq?: number) => void;
 }
@@ -46,12 +48,14 @@ export function ChatView({ events, ctx, activity, hasChannels, alias, agentId, o
           case "failed":
             return (
               <div key={item.key} className="chat-failed" role="alert" data-seq={item.seq}>
-                <span className="fv-chip fv-chip--failed"><TriangleAlert /> Couldn't reply</span>
+                <span className="fv-chip fv-chip--failed"><TriangleAlert /> {item.checkUp ? "Couldn't check on work" : "Couldn't reply"}</span>
                 <p>{item.text}</p>
                 {agentId ? (
                   <button className="fv-btn fv-btn--sm" onClick={() => navigate({ kind: "agent-edit", agentId,
                     returnTo: { kind: "channel", channelId: ctx.channelId } })}><Pencil /> Edit agent</button>
-                ) : null}
+                ) : (
+                  <button className="fv-btn fv-btn--sm" onClick={() => navigate({ kind: "settings", section: "everything" })}><Settings2 /> Change model</button>
+                )}
               </div>
             );
           case "bubble":
@@ -128,7 +132,7 @@ function Bubble({ item, chat, ctx, onOpenChannel }: {
           {isMessage ? (
             <div className="chat-actions">
               <button className="fv-icon-btn fv-icon-btn--sm" title="Reply" aria-label={`Reply to message #${item.seq}`}
-                onClick={() => { setActionsOpen(false); ctx.onReply(item.seq); }}><CornerUpLeft /></button>
+                onClick={() => { setActionsOpen(false); ctx.onReply(item.seq); }}><Reply /></button>
               <SaveMessageButton channelId={ctx.channelId} seq={item.seq} />
               <span className="fv-meta">{clockTime(event.ts)}{item.edited ? " · edited" : ""}</span>
             </div>
@@ -136,6 +140,14 @@ function Bubble({ item, chat, ctx, onOpenChannel }: {
         </div>
       ) : null}
       <Attachments items={item.attachments} />
+      {actions?.apps?.length ? <AppLooks looks={actions.apps} /> : null}
+      {actions?.changes?.map((change) => (
+        <ChangeCard key={change.request_id} seq={item.seq} change={change} response={chat.responses.get(responseKey(item.seq, change.request_id))} />
+      ))}
+      {actions?.held?.map((work) => (
+        <HeldWorkCard key={work.request_id} seq={item.seq} work={work} agents={ctx.agents}
+          response={chat.responses.get(responseKey(item.seq, work.request_id))} onOpenChannel={onOpenChannel} />
+      ))}
       {tasks.length ? (
         <div className="chat-tasks" role="group" aria-label="Handed over">
           {tasks.map((task) => <TaskChip key={task.task_id} task={task} agents={ctx.agents} onOpen={onOpenChannel} />)}

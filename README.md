@@ -37,7 +37,7 @@ The server binds to `127.0.0.1` by default. Requests use the same origin or an e
 
 ## Desktop startup
 
-After `uv sync`, run `pnpm install` and `pnpm tauri dev` from `desktop/`. The shell discovers or starts its backend automatically and shows a frosted launch screen until the workspace is ready. Closing the window keeps background runs alive. Use **Quit Lgt** in the sidebar to stop them and exit.
+After `uv sync`, run `pnpm install` and `pnpm tauri dev` from `desktop/`. The shell discovers or starts its backend automatically and shows a frosted launch screen until the workspace is ready. Closing the window keeps background runs alive and Lgt in the system tray, where it notifies you when an agent needs you. Use **Quit Lgt** in the sidebar or the tray menu to stop them and exit.
 
 An existing `config.local.json` is used in development and must allow the desktop origins. Without one, the shell writes an explicit configuration in its application config directory. See the [desktop README](desktop/README.md) for overrides and release packaging.
 

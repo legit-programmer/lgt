@@ -176,57 +176,77 @@
   overflow-wrap: anywhere;
 }
 
-/* Delegated work */
+/* Delegated work: capsules side by side under the bubble. On hover, keyboard focus or a tap one
+   grows into a small card, over what follows, so the chat never moves. */
 
 .chat-tasks {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-200);
+  gap: var(--space-150);
+  width: 100%;
+  margin-top: calc(var(--space-050) * -1);
+}
+
+/* Room for the last message's capsules to grow above the composer. */
+.chat-row:last-child > .chat-tasks {
+  padding-bottom: calc(var(--space-1000) * 2);
+}
+
+.chat-task-slot {
+  --capsule: 32px;
+  --task-width: min(17rem, 78cqi);
+  min-width: 0;
   max-width: 100%;
 }
 
 .chat-task {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: start;
-  gap: var(--space-050);
-  width: min(17rem, 78cqi);
-  padding: var(--space-250) var(--space-300);
-  border: 1px solid var(--stroke-2);
-  border-radius: var(--radius-lg);
-  background: var(--glass-pane-raised);
+  position: relative;
+  display: block;
+  max-width: 100%;
+  height: var(--capsule);
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--capsule) / 2);
+  background: var(--chat-task);
   color: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.chat-task:hover,
 .chat-task.is-open {
-  border-color: var(--stroke-control);
-  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--stroke-control);
 }
 
 .chat-task-head {
+  position: relative;
+  z-index: 1;
   display: flex;
-  width: 100%;
   align-items: center;
   gap: var(--space-150);
+  height: 100%;
   min-width: 0;
+  padding-inline: var(--space-300);
+  font-size: 13px;
 }
 
 .chat-task-head > svg {
   flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--text-3);
+  width: 13px;
+  height: 13px;
+  color: var(--text-2);
 }
 
 .chat-task-head .fv-status {
   flex: none;
+  padding-left: var(--space-100);
+}
+
+/* The capsule's fill is closer to the light theme's status colours than the bubble is. */
+:root[data-theme="light"] .chat-task-head .fv-status--success {
+  color: color-mix(in srgb, var(--success) 65%, var(--text-1));
 }
 
 .chat-task-channel {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   font-weight: 600;
@@ -234,13 +254,121 @@
   white-space: nowrap;
 }
 
+/* The grown card. A lone capsule becomes its top edge; beside others the card opens below them all,
+   so it never covers a neighbour and the pointer can move straight on to it. */
+.chat-task-more {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-template-rows: 0fr;
+  width: 100%;
+  min-width: 100%;
+  padding-top: var(--capsule);
+  border-radius: calc(var(--capsule) / 2);
+  background: var(--chat-task);
+  opacity: 0;
+  visibility: hidden;
+}
+
+.chat-task-slot:not(:only-child) .chat-task-more {
+  top: 100%;
+  left: calc(var(--shift, 0px) * -1);
+  width: var(--task-width);
+  margin-top: calc(var(--drop, 0px) + var(--space-100));
+  padding-top: 0;
+}
+
+.chat-task-more > span {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chat-task-details {
+  display: grid;
+  gap: var(--space-100);
+  width: var(--task-width);
+  padding: 0 var(--space-300) var(--space-250);
+}
+
+.chat-task-slot:not(:only-child) .chat-task-details {
+  padding-top: var(--space-250);
+}
+
+.chat-task-title {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
 .chat-task-line {
-  max-width: 100%;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   color: var(--text-2);
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.chat-task-line.fv-error-text {
+  color: var(--failed-text);
+}
+
+.chat-task-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-200);
+}
+
+.chat-task-go {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--text-2);
+  font: var(--type-label);
+}
+
+.chat-task-go svg {
+  width: 14px;
+  height: 14px;
+}
+
+.chat-task.is-grown {
+  z-index: 5;
+}
+
+.chat-task-slot:not(:only-child) .is-grown {
+  box-shadow: inset 0 0 0 1px var(--stroke-control);
+}
+
+.chat-task.is-grown .chat-task-more {
+  grid-template-rows: 1fr;
+  width: var(--task-width);
+  box-shadow: var(--shadow-overlay);
+  opacity: 1;
+  visibility: visible;
+}
+
+/* Keeps the pointer on the task while it crosses the gap to its card. */
+.chat-task-slot:not(:only-child) .is-grown .chat-task-more::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--space-150) * -1) 0 100%;
+}
+
+/* Grows once, after a beat, so passing over a capsule on the way elsewhere does nothing. */
+@media (prefers-reduced-motion: no-preference) {
+  .chat-task-more {
+    transition: grid-template-rows 160ms var(--ease), width 160ms var(--ease), opacity 120ms ease, visibility 160ms;
+  }
+
+  .chat-task.is-grown .chat-task-more {
+    transition-delay: 140ms;
+  }
 }
 
 /* Questions and proposals */
@@ -282,6 +410,115 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-200);
+}
+
+.chat-card-head .chat-card-title {
+  min-width: 0;
+}
+
+.chat-card-warning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-150);
+  margin: 0;
+  color: var(--failed-text);
+}
+
+.chat-card-warning svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.chat-app-logo {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+/* All of it, however long: the person approves exactly this. */
+.chat-fields {
+  display: grid;
+  gap: var(--space-200);
+  max-height: 22rem;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-fields dt {
+  color: var(--text-2);
+  font: var(--type-meta);
+}
+
+.chat-fields dd,
+.chat-briefing,
+.chat-card-more > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.chat-briefing {
+  max-height: 22rem;
+  overflow-y: auto;
+  padding: var(--space-250) var(--space-300);
+  border-radius: var(--radius-md);
+  background: var(--well);
+}
+
+.chat-card-more > summary,
+.chat-looks > summary {
+  color: var(--text-2);
+  font: var(--type-meta);
+  cursor: pointer;
+}
+
+.chat-card-more[open] > summary {
+  margin-bottom: var(--space-200);
+}
+
+.chat-looks {
+  max-width: min(34rem, 100%);
+  padding-inline: var(--space-150);
+}
+
+.chat-looks > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-150);
+  list-style: none;
+}
+
+.chat-looks > summary::-webkit-details-marker {
+  display: none;
+}
+
+.chat-looks > summary:hover {
+  color: var(--text-1);
+}
+
+.chat-looks .chat-app-logo {
+  width: 14px;
+  height: 14px;
+}
+
+.chat-looks ul {
+  display: grid;
+  gap: var(--space-300);
+  margin: var(--space-150) 0 0;
+  padding: var(--space-300);
+  border: 1px solid var(--stroke-1);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: 13px;
+  list-style: none;
+}
+
+.chat-looks .chat-fields {
+  gap: var(--space-100);
+  margin-top: var(--space-100);
 }
 
 .chat-options {
@@ -386,9 +623,9 @@
 
 .everything-channel {
   display: grid;
-  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-100);
-  padding-block: var(--space-250);
+  padding-block: var(--space-300);
 }
 
 .everything-channel + .everything-channel {
@@ -398,7 +635,11 @@
 .everything-channel-head {
   display: flex;
   align-items: center;
-  width: 100%;
+}
+
+/* The glyph, not its hit area, lines up with the text's right edge. */
+.everything-channel-head .fv-icon-btn {
+  margin-right: calc(var(--space-150) * -1);
 }
 
 .everything-channel-name {
@@ -435,17 +676,98 @@
   white-space: nowrap;
 }
 
-.everything-purpose,
 .everything-summary {
-  margin: 0;
   color: var(--text-2);
-  font-size: 13px;
+  font: 400 13px/1.55 var(--font-sans);
   overflow-wrap: anywhere;
 }
 
-.everything-summary {
-  width: 100%;
-  white-space: pre-wrap;
+/* At rest a row shows what the channel is for; the rest is behind Show summary. */
+.everything-summary.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.everything-summary > * {
+  margin: 0 0 var(--space-250);
+}
+
+.everything-summary > :last-child {
+  margin-bottom: 0;
+}
+
+.everything-summary :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--space-300) 0 var(--space-100);
+  color: var(--text-1);
+  font: var(--type-label);
+}
+
+.everything-summary :is(ul, ol) {
+  padding-left: 1.3em;
+}
+
+.everything-summary ul {
+  list-style: disc;
+}
+
+.everything-summary li + li {
+  margin-top: var(--space-100);
+}
+
+.everything-summary li::marker {
+  color: var(--text-3);
+}
+
+.everything-summary :is(strong, a) {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.everything-summary code {
+  font: 400 0.92em/1.4 var(--font-mono);
+}
+
+.everything-channel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-200);
+  min-height: 24px;
+}
+
+.everything-summary-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-100);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-2);
+  font: var(--type-label);
+  cursor: pointer;
+}
+
+.everything-summary-toggle:hover {
+  color: var(--text-1);
+}
+
+.everything-summary-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+
+.everything-summary-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.everything-channel-error {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-200);
 }
 
 .everything-empty {
@@ -520,18 +842,37 @@
     width: auto;
   }
 
-  .chat-task {
-    width: min(20rem, 88cqi);
+  .chat-task-slot {
+    --capsule: 36px;
+    --task-width: min(20rem, 82cqi);
+  }
+
+  .chat-tasks {
+    gap: var(--space-200);
+  }
+
+  /* A 44px target around the slimmer capsule. */
+  .chat-task::before {
+    content: "";
+    position: absolute;
+    inset: -5px 0;
   }
 
   .chat-option,
-  .chat-task,
   .chat-card-foot .fv-btn,
   .chat-answer .fv-icon-btn,
   .chat-card .pick-row,
+  .chat-card-more > summary,
+  .chat-looks > summary,
   .everything-setup .pick-row,
-  .everything-channel-name {
+  .everything-channel-name,
+  .everything-summary-toggle,
+  .everything-channel-error .fv-btn {
     min-height: 44px;
+  }
+
+  .chat-card-more > summary {
+    align-content: center;
   }
 
   .chat-answer .fv-icon-btn,

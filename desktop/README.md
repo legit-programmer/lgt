@@ -32,7 +32,7 @@ pnpm tauri dev
 
 The shell discovers or starts a persistent backend on an available loopback port. A frosted overlay shows **Setting up your Lgt workspace** until the daemon and initial workspace state are ready. Startup errors provide a Retry button.
 
-Closing the window leaves the daemon and agent runs active. The sidebar's **Quit Lgt** button shuts down the managed backend and exits. Reopening the app reconnects through `data_dir/daemon.json`; the shell verifies its launch token, PID, and API version before reuse.
+Closing the window hides it in the system tray and leaves the daemon and agent runs active. **Quit Lgt**, in the sidebar and the tray menu, shuts down the managed backend and exits. Reopening the app reconnects through `data_dir/daemon.json`; the shell verifies its launch token, PID, and API version before reuse.
 
 Configuration is selected in this order:
 
@@ -105,4 +105,4 @@ pnpm typecheck
 | `src/features/` | Sidebar, channel and DM views, detail panel, agent form, onboarding, command palette |
 | `src-tauri/` | The Rust shell: daemon discovery, detached startup, clean shutdown, and folder dialogs (desktop); QR scanning and file saving (mobile). `capabilities/default.json` is desktop-only and `capabilities/mobile.json` is mobile-only; `gen/android` is the generated Android project. `tauri.windows.conf.json` makes the Windows window frameless, and `src/components/TopBar.tsx` draws the combined title bar and app chrome. |
 
-Agent avatars are DiceBear avatars (Critters by default), rendered locally from the `{style, seed}` the backend stores. Each style's definition loads on first use. Fonts are bundled, so the app works offline.
+Agent avatars are Embers, drawn locally from the `{style, seed}` the backend stores (`src/components/Ember.tsx`). Fonts are bundled, so the app works offline.

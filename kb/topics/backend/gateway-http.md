@@ -3,8 +3,8 @@ id: 20261008-gateway-http
 title: Gateway HTTP API
 tags: [backend, api, security]
 created: 2026-10-08
-updated: 2026-12-24
-related: [20261008-websocket-protocol, 20261008-origins-and-media, 20261008-http-actions-ws-state, 20261008-attachments, 20261010-desktop-daemon, 20261012-device-pairing, 20261012-message-replies, 20261013-skill-invocation, 20261224-everything]
+updated: 2026-12-25
+related: [20261008-websocket-protocol, 20261008-origins-and-media, 20261008-http-actions-ws-state, 20261008-attachments, 20261010-desktop-daemon, 20261012-device-pairing, 20261012-message-replies, 20261013-skill-invocation, 20261224-everything, 20261225-connections]
 summary: The FastAPI app's local-origin policy, error envelope, request validation style, and a grouped map of HTTP routes with pointers to the authoritative reference.
 ---
 

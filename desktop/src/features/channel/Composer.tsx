@@ -11,7 +11,7 @@ import { reportError, useWorkspace } from "../../store/workspace";
 import { EverythingMark } from "../../components/EverythingMark";
 import { ReplyQuoteView, type ReplyDraft } from "./ReplyQuote";
 import { SkillDialog } from "./SkillDialog";
-import { harnessLabel } from "../../lib/agents";
+import { harnessTitle } from "../../lib/agents";
 import { ProviderLogo } from "../../components/ProviderLogo";
 
 interface Pending {
@@ -166,7 +166,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
         .filter((c: Command) => c.name.slice(1).startsWith(command[1]) && (!simple || c.name === "/new"))
         .map((c) => ({ key: c.name, label: c.usage, detail: c.description, insert: `${c.name} ` })),
         ...installed.map((skill) => ({ key: skill.skill_id, label: `/${skill.name}`, skill,
-          detail: `${harnessLabel(skill.harness)} · ${skill.plugin_id ?? skill.scope} · ${skill.status === "ready"
+          detail: `${harnessTitle(skill.harness)} · ${skill.plugin_id ?? skill.scope} · ${skill.status === "ready"
             ? `run with ${skill.agents.find((agent) => agent.agent_id === skill.default_agent_id)?.handle}`
             : skill.status === "choose_agent" ? "choose an agent" : skill.reason}`,
           insert: `/${skill.name} ` }))];
@@ -426,7 +426,7 @@ export function Composer({ channelId, label, members, allowMentions, disabled, r
       {text.startsWith("/") && skills.isFetching ? <span className="fv-meta"><Loader2 size={12} className="spin" /> Discovering skills…</span> : null}
       {text.startsWith("/") && skills.error ? <span className="fv-error-text">{skills.error.message}</span> : null}
       {text.startsWith("/") && skills.data?.errors.length ? <div className="fv-meta" role="status">
-        {skills.data.errors.map((error, index) => <div key={index}>{harnessLabel(error.harness)}: {error.message}</div>)}
+        {skills.data.errors.map((error, index) => <div key={index}>{harnessTitle(error.harness)}: {error.message}</div>)}
       </div> : null}
       {currentSkill ? <div className="composer-skill fv-meta">
         <ProviderLogo harness={currentSkill.harness} /><span>/{currentSkill.name} · {executor

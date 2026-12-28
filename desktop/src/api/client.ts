@@ -1,9 +1,10 @@
 import type {
   Artefact, ArtefactAttachment, ArtefactSource, Agent, AgentInput, AgentStatus, Attachment, ChannelSummary, Channel, Command, ContextStats,
   ConnectionInfo, Device, DevicePairing, Harness, HarnessModel, HarnessLimits, Member, Profile, QueueItem, Run, RunLog, SearchResults, Template,
-  UsageRow, SavedMessage, WorkspaceEvent, ReplyQuote, ReplyRequest, SendMessageRequest, SkillCatalog, SummarizerHarness, WorkspaceSettings, FinishedWork,
-  EverythingApproval, EverythingState,
+  UsageRow, SavedMessage, WorkspaceEvent, ReplyQuote, ReplyRequest, SendMessageRequest, SkillCatalog, SummarizerHarness, WorkspaceSettings, FinishedWork, ConnectionsState,
+  EverythingApproval, EverythingRuntime, EverythingState,
 } from "./types";
+import { sentence } from "../lib/format";
 import { isMobile } from "../lib/platform";
 
 const FALLBACK_URL = "http://127.0.0.1:8000";
@@ -166,7 +167,7 @@ async function request<T>(method: string, path: string, body?: unknown, init?: R
     const message = error?.message
       ?? (typeof detail === "string" ? detail : Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : null)
       ?? `Request failed with ${response.status}`;
-    throw new ApiError(response.status, error?.code ?? "request_failed", message);
+    throw new ApiError(response.status, error?.code ?? "request_failed", sentence(message));
   }
   return data as T;
 }
@@ -232,6 +233,12 @@ export const api = {
   workspaceSettings: () => get<WorkspaceSettings>("/workspace/settings"),
   setCheckpointSummarizer: (harness: SummarizerHarness, model: string | null) =>
     patch<WorkspaceSettings>("/workspace/settings", { checkpoint_summarizer: { harness, model } }),
+  connections: (refresh = false) => get<ConnectionsState>(`/connections${refresh ? "?refresh=true" : ""}`),
+  setConnectionKey: (key: string) => put<ConnectionsState>("/connections/key", { key }),
+  removeConnectionKey: () => del<ConnectionsState>("/connections/key"),
+  connectService: (id: string) => post<{ url: string; connections: ConnectionsState }>(`/connections/${enc(id)}/connect`),
+  setServiceAccess: (id: string, access: "read" | "full") => patch<ConnectionsState>(`/connections/${enc(id)}`, { access }),
+  disconnectService: (id: string) => del<ConnectionsState>(`/connections/${enc(id)}`),
 
   agents: () => get<Agent[]>("/agents"),
   agentModels: (agentId: string) => get<HarnessModel[]>(`/agents/${enc(agentId)}/models`),
@@ -272,7 +279,9 @@ export const api = {
 
   setupEverything: (body: { agent_id: string; channel_ids: string[]; alias: string }) =>
     post<EverythingState>("/everything", body),
-  updateEverything: (body: { agent_id?: string; alias?: string }) => patch<EverythingState>("/everything", body),
+  updateEverything: (body: {
+    agent_id?: string; alias?: string; runtime?: EverythingRuntime | null; check_ups?: { enabled: boolean; every_minutes: number };
+  }) => patch<EverythingState>("/everything", body),
   connectEverything: (channelId: string) => put<EverythingState>(`/everything/channels/${enc(channelId)}`),
   disconnectEverything: (channelId: string) => del<EverythingState>(`/everything/channels/${enc(channelId)}`),
   summarizeForEverything: (channelId: string) => post<EverythingState>(`/everything/channels/${enc(channelId)}/summary`),
@@ -280,6 +289,11 @@ export const api = {
     post<WorkspaceEvent>(`/everything/messages/${seq}/proposals/${enc(proposalId)}/approve`, body),
   declineProposal: (seq: number, proposalId: string) =>
     post<WorkspaceEvent>(`/everything/messages/${seq}/proposals/${enc(proposalId)}/decline`),
+  /** Make a change in a connected app, or start held work, exactly as its card shows it. */
+  approveRequest: (seq: number, requestId: string) =>
+    post<WorkspaceEvent>(`/everything/messages/${seq}/requests/${enc(requestId)}/approve`),
+  declineRequest: (seq: number, requestId: string) =>
+    post<WorkspaceEvent>(`/everything/messages/${seq}/requests/${enc(requestId)}/decline`),
 
   savedMessages: () => get<SavedMessage[]>("/saved-messages"),
   saveMessage: (channelId: string, seq: number) =>

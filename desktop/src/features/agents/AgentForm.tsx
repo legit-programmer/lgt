@@ -7,15 +7,15 @@ import { api, ApiError } from "../../api/client";
 import type { Agent, AgentInput, Avatar, Harness, HarnessModel } from "../../api/types";
 import { AgentAvatar } from "../../components/Avatar";
 import { TopBarSlot } from "../../components/TopBar";
-import { harnessLabel, hueStyle } from "../../lib/agents";
+import { activeAgents, cliState, cliTitle, harnessTitle, hueStyle } from "../../lib/agents";
+import { freshSeeds } from "../../lib/ember";
 import { pickFolder } from "../../lib/folder";
-import { displayPath } from "../../lib/format";
+import { displayPath, plural } from "../../lib/format";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
 
 const HANDLE = /^[a-z0-9_][a-z0-9_.:-]*$/;
-// New avatars use DiceBear Critters, the backend default style.
-const AVATAR_STYLE = "critters";
+const AVATAR_STYLE = "ember";
 
 /** Split a command line into argv, honouring double and single quotes. */
 export function splitArgs(value: string): string[] {
@@ -37,8 +37,10 @@ function reasoningHint(model: HarnessModel, effort: string | null): string {
   return fallback ? `Provider default · ${fallback.label}` : "Uses the provider's default reasoning mode.";
 }
 
-function randomSeed(): string {
-  return Math.random().toString(36).slice(2, 10);
+/** Faces for the picker whose bodies the active agents don't have yet. */
+function offerSeeds(count: number, own: string[] = []): string[] {
+  const team = activeAgents(useWorkspace.getState().agents).map((agent) => agent.avatar.seed);
+  return freshSeeds(count, [...team, ...own]);
 }
 
 interface FormState {
@@ -67,7 +69,7 @@ function initialState(agent: Agent | null): FormState {
     defaultCwd: agent?.default_cwd ?? "",
     extraArgs: joinArgs(agent?.extra_args ?? []),
     command: joinArgs(agent?.command ?? []),
-    avatar: agent?.avatar ?? { style: AVATAR_STYLE, seed: randomSeed() },
+    avatar: agent?.avatar ?? { style: AVATAR_STYLE, seed: offerSeeds(1)[0] },
   };
 }
 
@@ -89,7 +91,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retiring, setRetiring] = useState(false);
-  const [seeds] = useState(() => [randomSeed(), randomSeed(), randomSeed(), randomSeed()]);
+  const [seeds] = useState(() => offerSeeds(4, agent ? [] : [form.avatar.seed]));
 
   const returnTo = view.kind === "agent-new" || view.kind === "agent-edit" ? view.returnTo : undefined;
   const back = () => navigate(returnTo ?? { kind: "home" });
@@ -212,7 +214,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
 
   const model = catalog?.models.find((m) => m.id === form.model);
   const previewAgent = { name: form.handle || "new-agent", hue: agent?.hue ?? Object.keys(useWorkspace.getState().agents).length % 8, avatar: form.avatar };
-  const cliText = `${harnessLabel(form.harness || "cli")} · ${(model?.label ?? form.model) || "model"}`.toLowerCase();
+  const cliText = form.harness ? cliTitle({ harness: form.harness, model: form.model || "model" }, catalog ? [catalog] : undefined) : "Choose a CLI";
   const cwdText = form.defaultCwd ? displayPath(form.defaultCwd) : null;
 
   return (
@@ -288,7 +290,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
                     </button>
                   </div>
                   <span className="fv-hint">
-                    {probe ? `Speaks the protocol · ${probe.models.length} models · ${probe.tools.length} tools`
+                    {probe ? `Speaks the protocol · ${plural(probe.models.length, "model")} · ${plural(probe.tools.length, "tool")}`
                       : "Any command that speaks the Lgt stdio protocol. Probe it to load its models and tools."}
                   </span>
                 </div>
@@ -299,7 +301,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
                     <div className="fv-segmented model-picker" role="group" aria-label="Model">
                       {catalog.models.map((m) => (
                         <button type="button" key={m.id} aria-pressed={form.model === m.id} onClick={() => update({ model: m.id, reasoningEffort: m.default_reasoning_effort ?? null })}>
-                          {m.label.toLowerCase()}
+                          {m.label}
                         </button>
                       ))}
                     </div>
@@ -312,10 +314,10 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
                 <div className="fv-field">
                   <span className="fv-field-label">Reasoning</span>
                   <div className="fv-segmented model-picker" role="group" aria-label="Reasoning">
-                    <button type="button" aria-pressed={form.reasoningEffort === null} onClick={() => update({ reasoningEffort: null })}>default</button>
+                    <button type="button" aria-pressed={form.reasoningEffort === null} onClick={() => update({ reasoningEffort: null })}>Default</button>
                     {model.reasoning_modes.map((mode) => (
                       <button type="button" key={mode.id} aria-pressed={form.reasoningEffort === mode.id} onClick={() => update({ reasoningEffort: mode.id })}>
-                        {mode.label.toLowerCase()}
+                        {mode.label}
                       </button>
                     ))}
                   </div>
@@ -338,7 +340,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
                 <label htmlFor="agent-prompt">System prompt</label>
                 <textarea id="agent-prompt" className="fv-textarea" placeholder="You review diffs for correctness…"
                   value={form.systemPrompt} onChange={(e) => update({ systemPrompt: e.target.value })} />
-                <span className="fv-hint">{form.systemPrompt.length} characters · Markdown is fine.</span>
+                <span className="fv-hint">{plural(form.systemPrompt.length, "character")} · Markdown is fine.</span>
               </div>
             </section>
 
@@ -361,12 +363,12 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
                       })}
                     </div>
                     <span className="fv-hint">
-                      {form.tools.length ? `Only these ${form.tools.length} tools are allowed.` : "No allowlist: the agent can use every tool its CLI provides."}
+                      {form.tools.length ? `Only ${form.tools.length === 1 ? "this tool is" : `these ${form.tools.length} tools are`} allowed.` : "No allowlist: the agent can use every tool its CLI provides."}
                     </span>
                   </>
                 ) : (
                   <span className="fv-hint">
-                    {catalog ? `${harnessLabel(catalog.harness)} doesn't enforce tool allowlists, so this agent can use every tool its CLI provides.` : "Choose a CLI first."}
+                    {catalog ? `${harnessTitle(catalog.harness)} doesn't enforce tool allowlists, so this agent can use every tool its CLI provides.` : "Choose a CLI first."}
                   </span>
                 )}
               </div>
@@ -385,14 +387,14 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
           <aside className="form-preview" aria-label="Preview">
             <h2 className="fv-label">Preview</h2>
             <div className="fv-card preview-card">
-              <AgentAvatar agent={previewAgent} status="idle" size="xl" />
+              <AgentAvatar agent={previewAgent} state="idle" size="xl" />
               <span className="fv-name preview-name" style={hueStyle(previewAgent)}>{form.handle || "new-agent"}</span>
               <p className="preview-desc">{form.description || "Add a description so routing knows when to pick this agent."}</p>
               <span className="fv-chip fv-chip--mono"><ProviderLogo harness={form.harness} /> {cliText}</span>
             </div>
             <h2 className="fv-label">In the sidebar</h2>
             <div className="fv-card preview-row">
-              <AgentAvatar agent={previewAgent} status="idle" />
+              <AgentAvatar agent={previewAgent} state="idle" />
               <span className="sidebar-row-text">
                 <span className="sidebar-row-top">
                   <span className="fv-name">{form.handle || "new-agent"}</span>
@@ -411,7 +413,7 @@ export function AgentForm({ agentId }: { agentId: string | null }) {
                 </div>
                 <p className="preview-text">
                   Hi — I'm set up in {cwdText ? <code>{cwdText}</code> : "my channel's directory"}
-                  {catalog?.capabilities.allowed_tools && form.tools.length ? ` with ${form.tools.length} tools.` : "."}
+                  {catalog?.capabilities.allowed_tools && form.tools.length ? ` with ${plural(form.tools.length, "tool")}.` : "."}
                 </p>
               </div>
             </div>
@@ -453,22 +455,14 @@ function CliCard({ harness, selected, onSelect }: { harness: Harness; selected: 
     : harness.found
       ? [harness.path ? displayPath(harness.path, 34) : null, harness.version].filter(Boolean).join(" · ")
       : "not found on PATH");
-  const badge = custom
-    ? { text: "command", tone: "" }
-    : missing
-      ? { text: "install", tone: "fv-chip--failed" }
-      : harness.error
-        ? { text: "check CLI", tone: "fv-chip--failed" }
-      : harness.auth === "signed_out"
-        ? { text: "sign in", tone: "fv-chip--failed" }
-        : { text: "detected", tone: "fv-chip--success" };
+  const badge = custom ? { text: "Command", tone: "" } : cliState(harness);
   return (
     <button type="button" role="radio" aria-checked={selected} disabled={missing}
       className={`cli-card${selected ? " is-selected" : ""}`} onClick={onSelect} title={detail}>
       <span className="fv-radio" data-checked={selected} />
       <span className="cli-icon"><ProviderLogo harness={harness.harness} /></span>
       <span className="cli-text">
-        <span className="cli-name">{harnessLabel(harness.harness)}</span>
+        <span className="cli-name">{harnessTitle(harness.harness)}</span>
         <span className="cli-detail">{detail}</span>
       </span>
       <span className={`fv-chip ${badge.tone}`}>{badge.text}</span>

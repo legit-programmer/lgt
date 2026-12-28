@@ -12,7 +12,7 @@ function makeAgent(id: string, handle: string): Agent {
   return {
     agent_id: id, handle, name: handle, description: `${handle} agent`, harness: "codex", model: "m",
     reasoning_effort: null, system_prompt: "", allowed_tools: [], default_cwd: null, permission_mode: "full",
-    created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", avatar: { style: "critters", seed: id },
+    created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", avatar: { style: "ember", seed: id },
     hue: 0, extra_args: [], command: [], retired_at: null, dm_channel_id: null,
   };
 }
@@ -37,16 +37,20 @@ describe("new channel setup", () => {
     fireEvent.click(screen.getByRole("button", { name: /builder/ }));
     expect(create.disabled).toBe(true);
 
-    const primary = screen.getByLabelText("Primary agent") as HTMLSelectElement;
-    fireEvent.change(primary, { target: { value: "a1" } });
+    const primary = screen.getByLabelText("Primary agent");
+    const choosePrimary = async (name: RegExp) => {
+      fireEvent.keyDown(primary, { key: "Enter" });
+      fireEvent.click(await screen.findByRole("menuitemradio", { name }));
+    };
+    await choosePrimary(/builder/);
     expect(create.disabled).toBe(false);
 
-    fireEvent.click(screen.getByRole("button", { name: /builder/ }));
-    expect(primary.value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: /builder agent/ }));
+    expect(primary.getAttribute("aria-label")).toBe("Primary agent: Choose who leads this conversation");
     expect(create.disabled).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: /reviewer/ }));
-    fireEvent.change(primary, { target: { value: "a2" } });
+    await choosePrimary(/reviewer/);
     fireEvent.click(create);
 
     await waitFor(() => expect(mocks.createChannel).toHaveBeenCalledWith({

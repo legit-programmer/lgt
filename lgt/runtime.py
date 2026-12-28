@@ -110,6 +110,13 @@ class BackendRuntime:
         self.harness_info: dict[str, Any] = {}
         self.harness_registry: HarnessRegistry | None = None
         self._limits_task: asyncio.Task[None] | None = None
+        self._port: int | None = None
+
+    def listening(self, port: int) -> None:
+        """The port this process serves on; agents reach their connections there."""
+        self._port = port
+        if self._orch is not None:
+            self._orch.connections.listening(port)
 
     def __getattr__(self, name: str) -> Any:
         if self._orch is None:
@@ -160,6 +167,8 @@ class BackendRuntime:
                 summarizer=summarizer,
                 harness_registry=self.harness_registry,
             )
+            if self._port is not None:
+                self._orch.connections.listening(self._port)
             await self._orch.start()
             if self.settings.refresh_limits_on_start:
                 self._limits_task = asyncio.create_task(self._orch.refresh_limits())

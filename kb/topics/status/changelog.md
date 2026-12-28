@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-12-24
+updated: 2026-12-27
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,41 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2026-12-27
+
+- Let Everything use connected apps itself, following each app's own setting. It looks things up in its reply. A change waits on a card with the exact content until the person approves it, and so does work that follows from what an app returned. Check-ups don't open the apps. Tried against a stand-in for Composio only. See [Connected apps](../backend/connections.md#everything-in-the-apps).
+- Take away file reading, web search, the shell and the person's own MCP servers from Everything on Codex and Gemini. Only Claude Code did that before. See [Harness adapters](../backend/harness-adapters.md#chat-only-turns).
+
+## 2026-12-26
+
+- Show the real Gmail, Google Drive, Outlook and OneDrive logos in **Settings → Connected apps**, in place of a mail and a file icon. They ship with the app. See [Ember design system](../desktop/design-system.md).
+
+## 2026-12-25
+
+- Add **Settings → Connected apps**: connect Gmail, Google Drive, Outlook or OneDrive once with your own Composio key, and every Claude Code and Codex agent can use it. Apps start read only, and the key stays in the daemon. Tried against a stand-in for Composio only. See [Connected apps](../backend/connections.md).
+- Let the desktop and phone apps open web links. The opener permission had no addresses in its scope, so a click on a link did nothing.
+- Keep Lgt in the system tray when its window closes. The icon gets an amber dot while an agent needs you, its menu lists those questions, and a notification shows a new one while the window isn't in front; clicking it opens the conversation. Settings → Window turns notifications off. Starting Lgt again shows the open window. See [Tray icon and notifications](../desktop/tray-and-notifications.md).
+- Give agent statuses the `question` behind "needs you", also while the agent is busy again. Everything's question cards and proposals now count, and questions on tasks Everything handed out don't, because Everything passes them on. See [Live state frames](../backend/live-state.md).
+- Mark replies as read only while the desktop window has the focus, so a question in an open window behind others isn't marked read unseen.
+- Show each agent's Ember, CLI and model in the "Primary agent" menu of Everything's proposals, like every other agent menu.
+- Keep long channels fast. Publishing an event no longer reads the channel's whole log, every run and the whole search index: in a channel with 11,000 events it went from about 640 ms to 4 ms. The database moves to version 4, which rebuilds the search index once. See [Event store](../backend/event-store.md).
+- Make search find messages by the beginning of their words, in any order. "slow zoom" finds "the zoom is slow", "screenshot" finds "screenshots", and quotes keep words together. A hit's excerpt starts at the match.
+- Keep track of work that quitting cuts off. Runs stopped by quitting end with error code `interrupted`, Everything asks on the next start whether to pick its tasks up again and gives an answer it still owed, and the sidebar's Quit asks first while agents are working. See [Run lifecycle](../backend/run-lifecycle.md).
+- Give every agent an **Ember** for an avatar: a dark coal whose glow and eyes show what the agent is doing. Existing agents switch on the first start, and DiceBear is gone from the app. See [Ember design system](../desktop/design-system.md).
+- Make the desktop UI say and draw the same thing the same way: one bubble for the person's messages, one set of words and glyphs for runs and for CLIs, one name for Everything, one header layout for channels and DMs, one frame for every page, one width for run cards, and amber for every selection. See [Ember design system](../desktop/design-system.md).
+- Quiet the UI: disabled primary buttons are grey, Focus on no longer looks like Send, sidebar channel rows keep one height, folder paths stay on one line, and the "Latest reply" label is gone. Code blocks have a Copy button, and task lists show only their checkboxes.
+- Add two agent statuses, **done** and **needs you**. An agent shows one of them after it replies, until you read the reply; "needs you" means the reply ends with a question for you. See [Live state frames](../backend/live-state.md).
+- Fix what looked broken in the desktop UI: Steer and Cancel no longer cover a queued message on a phone, toasts sit above the composer instead of on Send, the person's avatar keeps its circle in the light theme, and counts read "1 tool" and "1 line". Saved messages, sidebar previews and search hits show plain words instead of Markdown marks (`plainText` in `lib/format.ts`), and backend errors start with a capital.
+- Set Everything's task capsules side by side under the bubble, in a fill of their own. Beside others, a capsule's details open below the row.
+- Show work Everything handed over as a slim capsule under its message, instead of a card that looked foreign to the chat. It grows on hover, focus or tap to say what the work is and who has it.
+- Make Everything's side panel calm: each connected channel is a short row whose summary opens on request as Markdown, with its actions in a menu. New summaries are written with headings and bullets instead of one block of text.
+- Replace the system dropdowns with the app's own menus in Everything, its proposals, the new-channel dialog and onboarding. Agents show their avatar, CLI and model. See [Ember design system](../desktop/design-system.md).
+- Let Everything read the threads and messages of its connected channels, so it answers "how is it going?" from the work itself. The last part of each open thread is in every prompt; the `read` action fetches more without a message in between.
+- Let Everything check on work it handed out. It looks when a thread has news, goes silent, or a look it scheduled is due, at most every 30 minutes by default, and stays quiet unless the person would want to know.
+- Let Everything choose focus mode for each thread it starts, without changing the channel's setting.
+- Let Everything run on its own CLI, model and reasoning effort. `PATCH /everything` accepts `runtime` and `check_ups`.
+- Add **Settings → Everything** to change its agent, alias, backend, model, reasoning, check-ups and channels any time after setup.
 
 ## 2026-12-24
 

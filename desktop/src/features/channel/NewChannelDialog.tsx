@@ -3,6 +3,7 @@ import { Check, Folder } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 import { AgentAvatar } from "../../components/Avatar";
+import { Select, agentOption } from "../../components/Select";
 import { activeAgents, hueStyle } from "../../lib/agents";
 import { pickFolder } from "../../lib/folder";
 import { useUi } from "../../store/ui";
@@ -95,13 +96,9 @@ export function NewChannelDialog() {
             </div>
             <div className="fv-field">
               <label htmlFor="channel-primary-agent">Primary agent</label>
-              <select id="channel-primary-agent" className="fv-input" value={primaryAgentId}
-                onChange={(e) => setPrimaryAgentId(e.target.value)} disabled={!selected.length} required>
-                <option value="">Choose who leads this conversation</option>
-                {agents.filter((agent) => selected.includes(agent.agent_id)).map((agent) => (
-                  <option key={agent.agent_id} value={agent.agent_id}>{agent.handle}</option>
-                ))}
-              </select>
+              <Select id="channel-primary-agent" label="Primary agent" value={primaryAgentId} disabled={!selected.length}
+                placeholder="Choose who leads this conversation" onChange={setPrimaryAgentId}
+                options={agents.filter((agent) => selected.includes(agent.agent_id)).map(agentOption)} />
               <span className="fv-hint">You can mention another agent or accept a handoff later.</span>
             </div>
             <div className="fv-field">

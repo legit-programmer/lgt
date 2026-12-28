@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from lgt.models import Agent, Attachment, Channel, Run, WorkspaceError
+from lgt.models import Agent, Attachment, Channel, Run, WorkspaceError, avatar_shape
 from lgt.store import Store
 
 
@@ -28,7 +28,7 @@ def store(tmp_path):
 def test_agent_identity_lifecycle_and_dm(store):
     first = store.get_agent("a")
     assert first.hue == 0
-    assert first.avatar == {"style": "critters", "seed": "a"}
+    assert first.avatar == {"style": "ember", "seed": "a"}
     store.put_agent(replace(first, name="Renamed", hue=7, created_at="later"))
     updated = store.get_agent("a")
     assert (updated.hue, updated.created_at, updated.avatar) == (0, first.created_at, first.avatar)
@@ -43,21 +43,40 @@ def test_agent_identity_lifecycle_and_dm(store):
     assert store.get_agent("b").hue == 1
 
 
-def test_default_bottts_avatars_move_to_critters_once(tmp_path):
+def test_stored_critters_become_embers_with_distinct_shapes_once(tmp_path):
     db = Store(tmp_path / "old.db")
-    db.put_agent(replace(agent("old"), avatar={"style": "bottts", "seed": "old"}))
+    seeds = ["one", "two", "three", "four", "five", "six", "seven", "eight"]
+    for index, seed in enumerate(seeds):
+        style = "bottts" if index == 0 else "critters"  # bottts was the default before critters
+        db.put_agent(replace(agent(seed), avatar={"style": style, "seed": seed}, created_at=f"2026-10-0{index + 1}"))
     db.put_agent(replace(agent("lorelei"), avatar={"style": "lorelei", "seed": "x"}))
-    db.conn.execute("PRAGMA user_version = 0")  # a database from before the change
+    db.conn.execute("PRAGMA user_version = 0")  # a database from before both changes
     db.close()
     db = Store(tmp_path / "old.db")
-    assert db.get_agent("old").avatar == {"style": "critters", "seed": "old"}
+    avatars = {seed: db.get_agent(seed).avatar for seed in seeds}
+    assert {avatar["style"] for avatar in avatars.values()} == {"ember"}
+    assert {avatar_shape(avatar["seed"]) for avatar in avatars.values()} == set(range(8))
+    assert avatars["one"]["seed"] == "one"  # the first keeps its seed; later ones move on when a shape is taken
+    assert all(avatar["seed"].split("~")[0] == seed for seed, avatar in avatars.items())
     assert db.get_agent("lorelei").avatar == {"style": "lorelei", "seed": "x"}
-    # Later opens leave a deliberately chosen bottts avatar alone.
-    db.put_agent(replace(db.get_agent("old"), avatar={"style": "bottts", "seed": "old"}))
     db.close()
     db = Store(tmp_path / "old.db")
-    assert db.get_agent("old").avatar["style"] == "bottts"
+    assert {seed: db.get_agent(seed).avatar for seed in seeds} == avatars
     db.close()
+
+
+def test_new_agents_take_an_unused_avatar_shape_unless_one_was_chosen(store):
+    for index in range(7):
+        store.put_agent(agent(f"new-{index}"))
+    seeds = [item.avatar["seed"] for item in store.list_agents()]
+    assert len(seeds) == 8 and {avatar_shape(seed) for seed in seeds} == set(range(8))
+    store.put_agent(replace(agent("chosen"), avatar={"style": "ember", "seed": "mine"}))
+    assert store.get_agent("chosen").avatar["seed"] == "mine"
+
+
+def test_avatar_shapes_match_the_desktop():
+    # The same pairs are in desktop/src/lib/ember.test.ts.
+    assert [avatar_shape(seed) for seed in ("scout", "mason", "a~1", "01JFZ0")] == [5, 1, 5, 0]
 
 
 def test_ownership_columns_migrate_existing_database_without_changing_log(tmp_path):
@@ -126,6 +145,44 @@ def test_summaries_read_cursor_edits_search_and_reopen(store):
     assert reopened.set_read_cursor("c", "h", 1) == 2
     # Fixture tearDown closes the original connection a second time harmlessly.
     reopened.close()
+
+
+def test_search_finds_words_in_any_order_by_their_beginning(store):
+    def say(text):
+        return store.append_event("c", "message", "human", "h", {"text": text}).seq
+
+    def found(q):
+        return [row["seq"] for row in store.search(q)["messages"]]
+
+    apart = say("Zoomed out, the map is slow. See jump.lua")
+    together = say("Fix the slow zoom")
+    shots = say("Three screenshots of the zoo")
+    assert found("slow zoom") == [together, apart]
+    assert found("map slo") == [apart]
+    # The word as typed comes before words it only starts, whatever their age.
+    assert found("zoo") == [shots, together, apart]
+    assert found("screenshot") == [shots]
+    assert found('"slow zoom"') == [together]
+    assert found("jump.lu") == [apart]
+    assert found("slow missing") == []
+    # What a person types never becomes search syntax.
+    assert found("zoom OR") == found("text:zoom") == found("NEAR(zoom") == []
+    assert found("slow - zoom *") == [together, apart]
+    assert found('"slow') == found("slow") == [together, apart]
+    for nothing in ('""', '"', "***", "(", "' OR 1=1"):
+        assert found(nothing) == []
+
+
+def test_reopening_an_older_index_keeps_its_hits(store, tmp_path):
+    say = store.append_event("c", "message", "human", "h", {"text": "Clay bowl"})
+    store.conn.execute("DELETE FROM search_fts")
+    store.conn.execute("INSERT INTO search_fts(rowid, kind, channel_id, seq, text) VALUES (77, 'message', 'c', ?, 'Clay bowl')",
+                       (say.seq,))
+    store.conn.execute("PRAGMA user_version = 3")
+    store.close()
+    with closing(Store(tmp_path / "test.db")) as reopened:
+        assert [row["seq"] for row in reopened.search("bowl")["messages"]] == [say.seq]
+        assert reopened.channel_summary("c", "h")["preview"]["text_excerpt"] == "Clay bowl"
 
 
 def test_text_only_edit_keeps_deleted_message_out_of_search_and_preview(store, tmp_path):

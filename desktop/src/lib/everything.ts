@@ -38,7 +38,7 @@ export type ChatItem =
   | { type: "time"; key: string; ts: string }
   | { type: "reset"; key: string; ts: string }
   | { type: "stopped"; key: string; seq: number }
-  | { type: "failed"; key: string; seq: number; text: string };
+  | { type: "failed"; key: string; seq: number; text: string; /** It was looking after its work, not answering. */ checkUp: boolean };
 
 export interface Chat {
   items: ChatItem[];
@@ -71,6 +71,7 @@ export function buildChat(events: WorkspaceEvent[], queue: QueueItem[] = []): Ch
   const answers = new Map<number, string>();
   const receipts = new Map<number, Receipt>([...queued].map((seq) => [seq, { state: "delivered" }]));
   const pickedUp = new Map<string, number[]>();
+  const checkUps = new Set<number>();
   const seen = (seq: number, ts: string) => {
     if (receipts.get(seq)?.state !== "seen") receipts.set(seq, { state: "seen", ts });
   };
@@ -81,6 +82,8 @@ export function buildChat(events: WorkspaceEvent[], queue: QueueItem[] = []): Ch
     } else if (event.kind === "everything_task") {
       const task = event.payload as unknown as EverythingTaskPayload;
       latest.set(task.task_id, task);
+    } else if (event.kind === "everything_inbox") {
+      if ((event.payload as unknown as InboxPayload).type === "check_up") checkUps.add(event.seq);
     } else if (event.kind === "everything_response") {
       const response = event.payload as unknown as EverythingResponsePayload;
       responses.set(responseKey(response.target_seq, response.proposal_id), response);
@@ -133,9 +136,11 @@ export function buildChat(events: WorkspaceEvent[], queue: QueueItem[] = []): Ch
       }
       case "run_status": {
         const run = event.payload as unknown as RunStatusPayload;
+        const started = pickedUp.get(run.run_id) ?? [];
+        const checkUp = started.length > 0 && started.every((seq) => checkUps.has(seq));
         if (run.status === "failed") {
-          items.push({ type: "failed", key: `end:${event.seq}`, seq: event.seq, text: run.text ?? run.error?.message ?? "The harness reported an error." });
-        } else if (run.status === "cancelled") items.push({ type: "stopped", key: `end:${event.seq}`, seq: event.seq });
+          items.push({ type: "failed", key: `end:${event.seq}`, seq: event.seq, text: run.text ?? run.error?.message ?? "The harness reported an error.", checkUp });
+        } else if (run.status === "cancelled" && !checkUp) items.push({ type: "stopped", key: `end:${event.seq}`, seq: event.seq });
         break;
       }
       case "context_reset":
@@ -184,7 +189,9 @@ export function activityLines({ phase, channel_name: channel }: EverythingActivi
     case "thinking":
       return ["Working on it", ...(hasChannels ? ["Looking through your channels"] : []), "Still on it"];
     case "reading":
-      return [channel ? `Reading the update from ${channel}` : "Reading the update", "Still on it"];
+      return [`Reading ${channel ?? "the update"}`, "Still on it"];
+    case "looking":
+      return [`Looking in ${channel ?? "your apps"}`, "Still on it"];
     case "retrying":
       return ["Trying another way", "Still on it"];
     case "writing":
@@ -200,8 +207,23 @@ export function activityLines({ phase, channel_name: channel }: EverythingActivi
   }
 }
 
+/** A tool's argument name as a label: `recipient_email` becomes "Recipient email". */
+export function fieldLabel(name: string): string {
+  const words = name.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
+  return words ? words[0].toUpperCase() + words.slice(1) : name;
+}
+
+/** Everything a tool is given, in full: the person approves exactly this. */
+export function fieldText(value: unknown): string {
+  if (typeof value === "string") return value || "(empty)";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (value === null || value === undefined) return "(empty)";
+  if (Array.isArray(value) && value.every((item) => typeof item === "string" || typeof item === "number")) return value.join(", ") || "(none)";
+  return typeof value === "number" ? String(value) : JSON.stringify(value, null, 2);
+}
+
 export interface TaskView {
-  state: "working" | "queued" | "success" | "failed" | "idle";
+  state: "working" | "queued" | "success" | "failed" | "stopped";
   label: string;
   /** What is happening now, or why it failed. */
   detail: string | null;
@@ -227,6 +249,6 @@ export function taskView(task: EverythingTaskPayload, live: EverythingLiveTask |
     case "failed":
       return { state: "failed", label: "Failed", detail: task.error, agentIds: fallback };
     case "cancelled":
-      return { state: "idle", label: "Stopped", detail: task.error, agentIds: fallback };
+      return { state: "stopped", label: "Stopped", detail: task.error, agentIds: fallback };
   }
 }

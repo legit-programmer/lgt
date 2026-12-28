@@ -32,9 +32,9 @@ it("renders the workspace snapshot, jumps to the exact result and waits for revi
   const rows = screen.getAllByRole("listitem");
   expect(rows).toHaveLength(2);
   expect(within(rows[0]).getByText("#fixture")).toBeTruthy();
-  expect(within(rows[0]).getByText("Completed")).toBeTruthy();
+  expect(within(rows[0]).getByText("done")).toBeTruthy();
   expect(within(rows[1]).getByText("DM · Beta")).toBeTruthy();
-  expect(within(rows[1]).getByText("Failed")).toBeTruthy();
+  expect(within(rows[1]).getByText("failed")).toBeTruthy();
   fireEvent.click(within(rows[0]).getByRole("button", { name: "Open reply" }));
   expect(useUi.getState().view).toEqual({ kind: "channel", channelId: "channel-one", anchorSeq: 42 });
   fireEvent.click(within(rows[1]).getByRole("button", { name: "Open failure" }));

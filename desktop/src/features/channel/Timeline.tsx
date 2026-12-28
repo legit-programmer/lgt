@@ -2,6 +2,7 @@ import { ArrowDown } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { WorkspaceEvent } from "../../api/types";
+import { isWatching } from "../../lib/attention";
 import { buildTimeline, sortedEvents, type Block } from "../../lib/timeline";
 import { useUi, type View } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
@@ -45,9 +46,6 @@ export function Timeline({ channelId, ctx, anchorSeq, empty, render }: TimelineP
   const events = useMemo(() => (timeline ? sortedEvents(timeline.events) : []), [timeline]);
   const blocks = useMemo(() => buildTimeline(events, runs, queue), [events, runs, queue]);
   const latestSeq = events.length ? events[events.length - 1].seq : 0;
-  const latestReplySeq = blocks.reduce((latest, block) => (
-    block.type === "run" && !block.live ? Math.max(latest, block.messages.at(-1)?.seq ?? 0) : latest
-  ), 0);
   const hasNewActivity = awayAt !== null && latestSeq > awayAt;
 
   // Keep the view pinned to the newest block while content grows (streaming).
@@ -95,14 +93,14 @@ export function Timeline({ channelId, ctx, anchorSeq, empty, render }: TimelineP
   }, [anchorSeq, timeline, blocks, view]);
 
   // Advance the read cursor after the newest message has been in view for 400ms.
-  // Scroll and visibility changes can make the same seq readable (or unreadable)
-  // without any new events. Use actual geometry, including during a smooth jump.
+  // Scroll, visibility and focus changes can make the same seq readable (or
+  // unreadable) without any new events. Use actual geometry, including during a smooth jump.
   useLayoutEffect(() => {
     if (lastRead.current.channelId !== channelId) lastRead.current = { channelId, seq: 0 };
     const element = scroller.current;
     if (!element || !latestSeq || latestSeq <= lastRead.current.seq) return;
     let timer: number | undefined;
-    const canRead = () => !document.hidden && isNearBottom(element);
+    const canRead = () => isWatching() && isNearBottom(element);
     const cancel = () => {
       window.clearTimeout(timer);
       timer = undefined;
@@ -122,11 +120,15 @@ export function Timeline({ channelId, ctx, anchorSeq, empty, render }: TimelineP
     };
     element.addEventListener("scroll", schedule);
     document.addEventListener("visibilitychange", schedule);
+    window.addEventListener("focus", schedule);
+    window.addEventListener("blur", schedule);
     schedule();
     return () => {
       cancel();
       element.removeEventListener("scroll", schedule);
       document.removeEventListener("visibilitychange", schedule);
+      window.removeEventListener("focus", schedule);
+      window.removeEventListener("blur", schedule);
     };
   }, [channelId, latestSeq]);
 
@@ -166,7 +168,7 @@ export function Timeline({ channelId, ctx, anchorSeq, empty, render }: TimelineP
             ? <TimelineSkeleton rows={2} />
             : <div className="timeline-older fv-meta">Scroll up for earlier messages</div>
         ) : null}
-        {render ? render(events) : blocks.map((block) => <BlockView key={block.key} block={block} ctx={ctx} latestReplySeq={latestReplySeq} />)}
+        {render ? render(events) : blocks.map((block) => <BlockView key={block.key} block={block} ctx={ctx} />)}
       </div>
       {awayAt !== null ? (
         <div className="timeline-jump">
@@ -207,14 +209,14 @@ function TimelineSkeleton({ rows }: { rows: number }) {
   );
 }
 
-function BlockView({ block, ctx, latestReplySeq }: { block: Block; ctx: BlockContext; latestReplySeq: number }) {
+function BlockView({ block, ctx }: { block: Block; ctx: BlockContext }) {
   switch (block.type) {
     case "human":
       return block.deleted ? null : <HumanMessage block={block} ctx={ctx} />;
     case "delegated":
       return <DelegatedMessage block={block} ctx={ctx} />;
     case "run":
-      return <RunSegment block={block} ctx={ctx} latestReplySeq={latestReplySeq} />;
+      return <RunSegment block={block} ctx={ctx} />;
     case "routing":
       return <RoutingNotice event={block.event} ctx={ctx} />;
     case "run_end":

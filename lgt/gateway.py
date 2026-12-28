@@ -20,11 +20,13 @@ from urllib.parse import urlsplit
 import anyio
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from lgt import artefacts
 from lgt.attachments import VIEWABLE_IMAGE_TYPES, AttachmentTooLarge
+from lgt.check_ups import MAX_MINUTES, MIN_MINUTES
+from lgt.connections import MAX_REQUEST_BYTES, MCP_PATH, ComposioError
 from lgt.device_auth import DeviceAuth
 from lgt.models import Agent, Attachment, Event, WorkspaceError, new_id, utc_now
 from lgt.services import COMMANDS, template_catalog
@@ -129,6 +131,14 @@ class WorkspaceSettingsPatch(_StrictModel):
     checkpoint_summarizer: CheckpointSummarizerChoice
 
 
+class ConnectionKey(_StrictModel):
+    key: str = Field(min_length=1, max_length=512, repr=False)
+
+
+class ConnectionPatch(_StrictModel):
+    access: Literal["read", "full"]
+
+
 class FinishedWorkPatch(_StrictModel):
     enabled: bool
 
@@ -139,14 +149,29 @@ class EverythingSetup(_StrictModel):
     alias: str = Field(default="chief", min_length=1, max_length=33)
 
 
+class EverythingRuntime(_StrictModel):
+    harness: Literal["codex", "claude", "gemini"]
+    model: str = Field(min_length=1)
+    reasoning_effort: str | None = Field(default=None, min_length=1)
+
+
+class EverythingCheckUps(_StrictModel):
+    enabled: bool
+    every_minutes: int = Field(ge=MIN_MINUTES, le=MAX_MINUTES)
+
+
 class EverythingPatch(_StrictModel):
     agent_id: str | None = Field(default=None, min_length=1)
     alias: str | None = Field(default=None, min_length=1, max_length=33)
+    # Null goes back to the agent's own CLI and model.
+    runtime: EverythingRuntime | None = None
+    check_ups: EverythingCheckUps | None = None
 
     @model_validator(mode="after")
     def require_change(self) -> EverythingPatch:
-        if self.agent_id is None and self.alias is None:
-            raise ValueError("provide agent_id or alias")
+        if (self.agent_id is None and self.alias is None and self.check_ups is None
+                and "runtime" not in self.model_fields_set):
+            raise ValueError("provide agent_id, alias, runtime or check_ups")
         return self
 
 
@@ -534,6 +559,14 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     async def require_origin_and_credentials(request: Request, call_next):
         if request.method == "GET" and request.url.path.startswith("/artefact-preview/"):
             return await call_next(request)  # Exact capability validated by the route below.
+        if request.url.path == MCP_PATH:
+            # Agents' CLIs call this with a token for one run. No browser page may, whatever its origin.
+            token = request.headers.get("authorization", "").removeprefix("Bearer ")
+            if ("origin" in request.headers or not _scope_has_approved_origin(request.scope)
+                    or not orch.connections.accepts(token)):
+                # Not a 401: that would make a CLI look for a way to sign in.
+                return _http_error(403, "forbidden", "This address only serves running agents.")
+            return await call_next(request)
         allowed = getattr(orch.settings, "allowed_origins", ())
         if not _scope_has_approved_origin(request.scope, allowed, remote=remote):
             return _http_error(403, "forbidden_origin" if remote else "local_only", "This workspace accepts approved origins only.")
@@ -555,11 +588,11 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
             admin, device_id = authenticate(request.scope, token) if daemon is not None else (False, None)
             request.state.local_admin = admin
             request.state.device_id = device_id
-            administration = request.url.path == "/shutdown" or request.url.path == "/devices" or request.url.path.startswith("/devices/")
+            administration = request.url.path == "/shutdown" or request.url.path == "/devices" or request.url.path.startswith("/devices/") or request.url.path == "/connections/key"
             if daemon is not None and not admin and device_id is None:
                 response = _http_error(401, "unauthorized", "A valid workspace token is required.")
             elif administration and daemon is not None and not admin:
-                response = _http_error(403, "local_only", "Device administration and shutdown require the local daemon token over loopback.")
+                response = _http_error(403, "local_only", "Do this on the computer that runs the workspace.")
             else:
                 response = await call_next(request)
         if origin is not None:
@@ -703,7 +736,8 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
 
     @app.patch("/everything")
     async def patch_everything(body: EverythingPatch):
-        return _plain(await orch.everything.update(body.agent_id, body.alias))
+        changes = body.model_dump(include=body.model_fields_set)
+        return _plain(await orch.everything.update(**changes))
 
     @app.put("/everything/channels/{channel_id}")
     async def connect_everything(channel_id: str):
@@ -728,6 +762,58 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     @app.post("/everything/messages/{seq}/proposals/{proposal_id}/decline", status_code=201)
     async def decline_proposal(seq: int, proposal_id: str):
         return _plain(await orch.everything.decline(seq, proposal_id))
+
+    @app.post("/everything/messages/{seq}/requests/{request_id}/approve", status_code=201)
+    async def approve_request(seq: int, request_id: str):
+        return _plain(await orch.everything.approve_request(seq, request_id))
+
+    @app.post("/everything/messages/{seq}/requests/{request_id}/decline", status_code=201)
+    async def decline_request(seq: int, request_id: str):
+        return _plain(await orch.everything.decline_request(seq, request_id))
+
+    @app.get("/connections")
+    async def get_connections(refresh: bool = False):
+        return await orch.connections.refresh() if refresh else orch.connections.state()
+
+    @app.put("/connections/key")
+    async def set_connection_key(body: ConnectionKey):
+        return await orch.connections.set_key(body.key)
+
+    @app.delete("/connections/key")
+    async def remove_connection_key():
+        return await orch.connections.remove_key()
+
+    @app.api_route(MCP_PATH, methods=["GET", "POST", "DELETE"], include_in_schema=False)
+    async def agent_connections(request: Request):
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_REQUEST_BYTES:
+                return _http_error(413, "too_large", "This request is too large.")
+        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if (tools := orch.connections.chat_behind(token)) is not None:
+            # Everything's own run. Lgt answers it, so nothing else of Composio is in reach.
+            if request.method != "POST":
+                return Response(status_code=405, headers={"Allow": "POST"})
+            answer = await tools.answer(bytes(body))
+            return Response(status_code=202) if answer is None else JSONResponse(answer)
+        try:
+            status, headers, stream = await orch.connections.forward(request.method, request.headers, bytes(body))
+        except ComposioError as error:
+            return _http_error(502, "composio_unavailable", str(error))
+        return StreamingResponse(stream, status_code=status, headers=headers)
+
+    @app.post("/connections/{service_id}/connect", status_code=201)
+    async def connect_service(service_id: str):
+        return await orch.connections.connect(service_id)
+
+    @app.patch("/connections/{service_id}")
+    async def patch_service(service_id: str, body: ConnectionPatch):
+        return await orch.connections.set_access(service_id, body.access)
+
+    @app.delete("/connections/{service_id}")
+    async def disconnect_service(service_id: str):
+        return await orch.connections.disconnect(service_id)
 
     @app.get("/finished-work")
     async def get_finished_work():

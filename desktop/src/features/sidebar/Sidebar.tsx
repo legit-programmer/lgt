@@ -4,9 +4,10 @@ import { isRemoteConnection, isTauri, quitWorkspace } from "../../api/client";
 import type { Agent, AgentStatus, ChannelSummary } from "../../api/types";
 import { AgentAvatar, PersonAvatar } from "../../components/Avatar";
 import { EverythingMark } from "../../components/EverythingMark";
+import { QuitPrompt, useWorkCutOff } from "../../components/ClosePrompt";
 import { StatusBadge } from "../../components/Status";
 import { activeAgents } from "../../lib/agents";
-import { plural, relativeTime } from "../../lib/format";
+import { plainText, plural, relativeTime } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
@@ -31,7 +32,14 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
   const [editingProfile, setEditingProfile] = useState(false);
   const [quitting, setQuitting] = useState(false);
 
+  const [askingToQuit, setAskingToQuit] = useState(false);
+  const cutOff = useWorkCutOff();
+
   const quit = async () => {
+    if (cutOff.length) {
+      setAskingToQuit(true);
+      return;
+    }
     setQuitting(true);
     try {
       await quitWorkspace();
@@ -159,6 +167,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
             <Power />
           </button>
         ) : null}
+        <QuitPrompt open={askingToQuit} onOpenChange={setAskingToQuit} working={cutOff} />
       </div>
     </aside>
   );
@@ -195,7 +204,7 @@ function EverythingRow({ channel, tasks, active, now, onOpen }: {
   channel: ChannelSummary | undefined; tasks: number; active: boolean; now: number; onOpen: () => void;
 }) {
   const line = !channel ? "One chat for all your channels"
-    : channel.preview ? `${channel.preview.author_id === "local" ? "You: " : ""}${channel.preview.text_excerpt || "Sent you something to review"}`
+    : channel.preview ? `${channel.preview.author_id === "local" ? "You: " : ""}${plainText(channel.preview.text_excerpt) || "Sent you something to review"}`
       : "Say what you need done";
   return (
     <button className={`sidebar-everything${active ? " is-active" : ""}`} onClick={onOpen} aria-current={active ? "page" : undefined}
@@ -225,7 +234,7 @@ interface DmRowProps {
 
 function DmRow({ agent, channel, status, active, now, onOpen }: DmRowProps) {
   const state = status?.state ?? "idle";
-  let line = channel.preview?.text_excerpt ?? agent.description;
+  let line = channel.preview ? plainText(channel.preview.text_excerpt) : agent.description;
   if (state === "working" && status?.activity) {
     line = `${status.activity.summary}…`;
   } else if (state === "failed" && status?.last_failure) {
@@ -236,9 +245,9 @@ function DmRow({ agent, channel, status, active, now, onOpen }: DmRowProps) {
   }
   return (
     <button className={`sidebar-row${active ? " is-active" : ""}`} onClick={onOpen} aria-current={active ? "page" : undefined}
-      aria-label={`${agent.handle}, ${state}${channel.unread_count ? `, ${channel.unread_count} unread` : ""}`}
+      aria-label={`${agent.handle}, ${state.replace("_", " ")}${channel.unread_count ? `, ${channel.unread_count} unread` : ""}`}
       title={`${agent.handle} · ${relativeTime(channel.last_activity_at, now)} — ${line}`}>
-      <AgentAvatar agent={agent} />
+      <AgentAvatar agent={agent} state={state} />
       <span className="sidebar-row-name">{agent.handle}</span>
       <StatusBadge state={state} plain />
       <Unread count={channel.unread_count} />
@@ -261,7 +270,8 @@ function ChannelRow({ channel, agents, active, now, onOpen }: ChannelRowProps) {
     line = `${workingIds.length} working · ${workingIds.map((id) => agents[id]?.handle ?? "agent").join(", ")}`;
   } else if (channel.preview) {
     const author = channel.preview.author_id === "local" ? "you" : channel.preview.author_id === "everything" ? "Everything" : agents[channel.preview.author_id]?.handle;
-    line = author ? `${author}: ${channel.preview.text_excerpt}` : channel.preview.text_excerpt;
+    const excerpt = plainText(channel.preview.text_excerpt);
+    line = author ? `${author}: ${excerpt}` : excerpt;
   } else {
     line = "No messages yet";
   }
@@ -272,12 +282,13 @@ function ChannelRow({ channel, agents, active, now, onOpen }: ChannelRowProps) {
       title={`#${channel.name} — ${line}`}>
       <span className="channel-tile" aria-hidden="true"><Hash /></span>
       <span className="sidebar-row-text">
+        {/* One line in every state, so opening a channel never moves the rows below it; the last message is in the tooltip. */}
         <span className="sidebar-row-top">
           <span className="sidebar-row-name channel-name">{channel.name}</span>
+          {workingIds.length ? <StatusBadge state="working" label={workingIds.length > 1 ? `${workingIds.length} working` : undefined} plain /> : null}
           {channel.unread_count > 0 ? <Unread count={channel.unread_count} />
-            : <span className="fv-meta">{fresh ? "new" : relativeTime(channel.last_activity_at, now)}</span>}
+            : workingIds.length ? null : <span className="fv-meta">{fresh ? "new" : relativeTime(channel.last_activity_at, now)}</span>}
         </span>
-        {active || workingIds.length ? <span className="sidebar-row-line">{line}</span> : null}
       </span>
     </button>
   );

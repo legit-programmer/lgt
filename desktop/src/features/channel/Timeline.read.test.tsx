@@ -13,6 +13,7 @@ vi.mock("./blocks", () => ({
 const base = useWorkspace.getState();
 let top: number;
 let hidden: boolean;
+let focused: boolean;
 
 function event(channelId: string, seq: number): WorkspaceEvent {
   return {
@@ -51,7 +52,9 @@ beforeEach(() => {
   vi.useFakeTimers();
   top = 900;
   hidden = false;
+  focused = true;
   vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  vi.spyOn(document, "hasFocus").mockImplementation(() => focused);
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1000);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
   vi.spyOn(HTMLElement.prototype, "scrollTop", "get").mockImplementation(() => top);
@@ -175,4 +178,20 @@ it("debounces newer visible sequences and cancels stale channel and unmount time
   unmount();
   advance(800);
   expect(api.markRead).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a reply unread while the window is behind others, so its agent still needs you", () => {
+  focused = false;
+  render(view("c1"));
+  advance(800);
+  expect(api.markRead).not.toHaveBeenCalled();
+  focused = true;
+  fireEvent.focus(window);
+  advance(400);
+  expect(api.markRead).toHaveBeenCalledExactlyOnceWith("c1", 10);
+  focused = false;
+  fireEvent.blur(window);
+  receive(11);
+  advance(800);
+  expect(api.markRead).toHaveBeenCalledTimes(1);
 });

@@ -1,7 +1,9 @@
-import { memo } from "react";
+import { Check, Copy } from "lucide-react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { hueName } from "../lib/agents";
+import { reportError } from "../store/workspace";
 
 interface MdNode {
   type: string;
@@ -74,7 +76,34 @@ function hueClass(agent: { hue?: number | null } | undefined): string[] {
   return agent && agent.hue !== undefined ? [`fv-hue-${hueName(agent.hue)}`] : [];
 }
 
+/** Long lines scroll inside the block, and Copy takes the code exactly as written. */
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const code = useRef<HTMLPreElement>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText((code.current?.textContent ?? "").replace(/\n$/, ""));
+      setCopied(true);
+    } catch {
+      reportError("The code could not be copied. Select it and copy it instead.");
+    }
+  };
+  return (
+    <div className="fv-code">
+      <pre ref={code}>{children}</pre>
+      <button type="button" className="fv-icon-btn fv-icon-btn--sm fv-code-copy" title={copied ? "Copied" : "Copy"}
+        aria-label={copied ? "Copied" : "Copy code"} onClick={() => void copy()}>{copied ? <Check /> : <Copy />}</button>
+    </div>
+  );
+}
+
 const components: Components = {
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   a: ({ href, children }) => (
     <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>
   ),

@@ -234,9 +234,12 @@ export interface Activity {
 
 export interface AgentStatus {
   agent_id: string;
-  state: "idle" | "working" | "queued" | "failed";
+  /** `done` and `needs_you` (the reply ends with a question) last until the person reads the reply. */
+  state: "idle" | "working" | "queued" | "failed" | "done" | "needs_you";
   active_runs: { run_id: string; channel_id: string; started_at: string | null }[];
   activity: Activity | null;
+  /** The unread question its latest reply ended with, also while it is busy with other work. Absent on servers without it. */
+  question?: { run_id: string; channel_id: string; seq: number; text: string } | null;
   last_failure: { run_id: string; error: RunError | null; at: string | null } | null;
 }
 
@@ -299,6 +302,24 @@ export interface WorkspaceSettings {
     tail_chars: number;
     summary_chars: number;
   };
+}
+
+/** GET /connections and the connections frame: services the person connects once for every agent. */
+export interface ConnectionService {
+  id: string;
+  name: string;
+  description: string;
+  /** waiting: a sign-in page is open. expired: the service ended the connection. */
+  status: "disconnected" | "waiting" | "connected" | "expired";
+  access: "read" | "full";
+}
+
+export interface ConnectionsState {
+  configured: boolean;
+  /** Where the Composio key is kept; null without one. The key itself never leaves the backend. */
+  key_storage: "keychain" | "file" | null;
+  error: string | null;
+  services: ConnectionService[];
 }
 
 /** Server-owned review inbox, independent of unread counts and loaded timelines. */
@@ -411,7 +432,7 @@ export interface MessagePayload {
   /** Everything only: what a reply set in motion. */
   everything?: EverythingActions;
   /** On a message handed to a channel: the task it starts or continues. */
-  everything_task?: { task_id: string; title: string };
+  everything_task?: { task_id: string; title: string; /** Set when Everything chose it for this thread. */ focus_mode?: boolean };
   answers_seq?: number;
   artefact?: Artefact & { cwd: string };
   text: string;
@@ -517,9 +538,16 @@ export interface EverythingLiveTask {
 
 /** What Everything is doing on its current reply. */
 export interface EverythingActivity {
-  phase: "thinking" | "reading" | "retrying" | "writing" | "delegating" | "summarizing" | "asking" | "proposing";
-  /** The conversation whose update it is reading. */
+  phase: "thinking" | "reading" | "looking" | "retrying" | "writing" | "delegating" | "summarizing" | "asking" | "proposing";
+  /** The conversation whose update it is reading, or the connected app it is looking in. */
   channel_name: string | null;
+}
+
+/** The CLI and model for Everything alone, in place of its agent's own. */
+export interface EverythingRuntime {
+  harness: string;
+  model: string;
+  reasoning_effort: string | null;
 }
 
 export interface EverythingState {
@@ -529,6 +557,10 @@ export interface EverythingState {
   agent_id: string | null;
   /** Null while it isn't replying, or its agent is still starting. */
   activity: EverythingActivity | null;
+  /** Null uses the agent's own CLI and model. Absent on servers without it. */
+  runtime?: EverythingRuntime | null;
+  /** How it looks after its work unasked; `running` during such a look, which may end without a message. Absent on servers without it. */
+  check_ups?: { enabled: boolean; every_minutes: number; last_at: string | null; running: boolean };
   channels: EverythingChannel[];
   tasks: EverythingLiveTask[];
 }
@@ -562,8 +594,39 @@ export interface EverythingActions {
   tasks?: { task_id: string; channel_id: string; channel_name: string; title: string }[];
   proposals?: EverythingProposal[];
   question?: { question: string; options: string[] };
+  /** What it looked up in connected apps for this message. */
+  apps?: EverythingLook[];
+  /** Changes in connected apps that wait for the person. */
+  changes?: EverythingChange[];
+  /** Work that follows from what an app returned, so it waits for the person too. */
+  held?: EverythingHeldWork[];
   /** Why a requested action was rejected, once the agent could not correct it. */
   failed?: string;
+}
+
+export interface EverythingLook {
+  /** The service's id, as in `ConnectionService`. */
+  app: string;
+  app_name: string;
+  action: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface EverythingChange extends EverythingLook {
+  request_id: string;
+  tool: string;
+  deletes: boolean;
+}
+
+export interface EverythingHeldWork {
+  request_id: string;
+  type: "delegate" | "follow_up";
+  title: string;
+  prompt: string;
+  channel: string;
+  channel_name: string;
+  /** Absent when the work goes on with whoever has it. */
+  agent?: string;
 }
 
 /** An `everything_task` event: a task's status after each change. */
@@ -580,12 +643,17 @@ export interface EverythingTaskPayload {
   message_seq: number | null;
 }
 
-/** An `everything_response` event: the person's decision on a proposal. */
+/**
+ * An `everything_response` event: the person's decision on a proposal, a change or held work, by its id.
+ * An approved change gets a second one with its outcome.
+ */
 export interface EverythingResponsePayload {
   target_seq: number;
   proposal_id: string;
-  decision: "approved" | "declined";
+  decision: "approved" | "declined" | "done" | "failed" | "unknown";
   text: string;
+  /** Why a change failed, or why nobody knows whether it was made. */
+  error?: string;
   channel_id?: string;
   agent_ids?: string[];
 }
@@ -661,6 +729,7 @@ export type ServerFrame =
   | ({ type: "workspace_settings" } & WorkspaceSettings)
   | ({ type: "finished_work" } & FinishedWork)
   | ({ type: "everything" } & EverythingState)
+  | ({ type: "connections" } & ConnectionsState)
   | ({ type: "agent" } & Agent)
   | { type: "cursor"; last_id: number }
   | { type: "resync"; channels: string[]; last_id?: number }

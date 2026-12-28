@@ -1,5 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { MoreHorizontal, PanelRight, RotateCcw, Search, Square } from "lucide-react";
+import { MoreHorizontal, PanelRight, RotateCcw, Search, Settings2, Square } from "lucide-react";
 import { useCallback, useEffect, useRef } from "react";
 import { api } from "../../api/client";
 import type { ChannelSummary, EverythingState } from "../../api/types";
@@ -50,7 +50,7 @@ function Conversation({ channelId, anchorSeq, state }: EverythingScreenProps & {
   return (
     <div className={`channel-screen everything-screen${sideChannel ? " has-side-channel" : ""}`}>
       <section ref={pane} inert={compact && detailOpen} className="fv-pane-glass conversation" aria-label="Everything">
-        <EverythingHeader channel={channel} alias={state.alias} />
+        <EverythingHeader channel={channel} alias={state.alias} checking={state.check_ups?.running ?? false} />
         <Timeline channelId={channelId} ctx={ctx} anchorSeq={anchorSeq}
           empty={(
             <div className="everything-empty">
@@ -60,7 +60,7 @@ function Conversation({ channelId, anchorSeq, state }: EverythingScreenProps & {
             </div>
           )}
           render={(events) => (
-            <ChatView events={events} ctx={ctx} activity={state.activity} hasChannels={state.channels.length > 0} alias={state.alias} agentId={state.agent_id} onOpenChannel={openChannel} />
+            <ChatView events={events} ctx={ctx} activity={state.activity} hasChannels={state.channels.length > 0} alias={state.alias} agentId={state.runtime ? null : state.agent_id} onOpenChannel={openChannel} />
           )} />
         <div ref={composerArea} className="conversation-composer">
           <Composer channelId={channelId} members={[]} allowMentions={false} simple reply={reply} replyLoading={replyLoading}
@@ -74,7 +74,8 @@ function Conversation({ channelId, anchorSeq, state }: EverythingScreenProps & {
   );
 }
 
-function EverythingHeader({ channel, alias }: { channel: ChannelSummary; alias: string }) {
+function EverythingHeader({ channel, alias, checking }: { channel: ChannelSummary; alias: string; checking: boolean }) {
+  const navigate = useUi((s) => s.navigate);
   const detailOpen = useUi((s) => s.detailOpen);
   const setDetailOpen = useUi((s) => s.setDetailOpen);
   const setPaletteOpen = useUi((s) => s.setPaletteOpen);
@@ -86,7 +87,7 @@ function EverythingHeader({ channel, alias }: { channel: ChannelSummary; alias: 
         <EverythingMark />
         <h1 className="topbar-heading">Everything</h1>
         <span className="fv-meta">@{alias}</span>
-        {run ? <span className="topbar-passive"><StatusBadge state="working" label="Typing" plain /></span> : null}
+        {run ? <span className="topbar-passive"><StatusBadge state="working" label={checking ? "Checking on work" : "Typing"} plain /></span> : null}
       </TopBarSlot>
       <TopBarSlot target="actions">
         <button className="fv-icon-btn" aria-label="Search" onClick={() => setPaletteOpen(true)}><Search /></button>
@@ -101,9 +102,10 @@ function EverythingHeader({ channel, alias }: { channel: ChannelSummary; alias: 
           <DropdownMenu.Portal>
             <DropdownMenu.Content className="fv-menu fv-glass" align="end" sideOffset={6}>
               {run ? (
-                <DropdownMenu.Item className="fv-menu-item" onSelect={() => attempt(() => api.cancelRun(run.run_id))}><Square /> Stop this reply</DropdownMenu.Item>
+                <DropdownMenu.Item className="fv-menu-item" onSelect={() => attempt(() => api.cancelRun(run.run_id))}><Square /> {checking ? "Stop this check-up" : "Stop this reply"}</DropdownMenu.Item>
               ) : null}
               <DropdownMenu.Item className="fv-menu-item" onSelect={() => attempt(() => api.newContext(channel.channel_id))}><RotateCcw /> Fresh start</DropdownMenu.Item>
+              <DropdownMenu.Item className="fv-menu-item" onSelect={() => navigate({ kind: "settings", section: "everything" })}><Settings2 /> Settings</DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>

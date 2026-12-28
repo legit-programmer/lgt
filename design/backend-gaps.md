@@ -24,13 +24,13 @@ These gaps came up while wiring the Tauri app in [`desktop/`](../desktop/) to a 
 
 The Tauri shell discovers an existing daemon through `data_dir/daemon.json`, verifies its identity and API version with an authenticated health request, or starts a detached backend on an available loopback port. The file is published atomically only after startup and binding, with owner-private access.
 
-HTTP uses a per-launch Bearer token. WebSocket clients send the token in their first frame. `POST /shutdown` stops the runtime cleanly. Closing the window keeps the daemon running; **Quit Lgt** stops the managed daemon. Logs rotate in `data_dir/logs/daemon.log`.
+HTTP uses a per-launch Bearer token. WebSocket clients send the token in their first frame. `POST /shutdown` stops the runtime cleanly. Closing the window keeps the daemon running and Lgt in the system tray; **Quit Lgt** stops the managed daemon. Logs rotate in `data_dir/logs/daemon.log`.
 
 The launch overlay shows **Setting up your Lgt workspace** until discovery and the initial state load finish. It uses CSS frost, an animated Lgt mark, and reduced-motion support. Failed startup offers Retry.
 
 The desktop release build bundles a real Python runtime and dependencies. See the [desktop README](../desktop/README.md) and [daemon lifecycle](../kb/topics/backend/desktop-daemon.md).
 
-Tray controls, notifications, start at login, and automatic restart of an incompatible daemon after updates remain separate follow-up work. An incompatible live daemon is reported rather than terminated by PID.
+The tray icon and "needs you" notifications are built on it. Start at login and automatic restart of an incompatible daemon after updates remain separate follow-up work. An incompatible live daemon is reported rather than terminated by PID.
 
 Device pairing now reuses the gateway with named persistent credentials, local-only administration, and immediate socket revocation. The host desktop displays QR codes in Settings → Devices. A native mobile scanner remains client work; see [the pairing contract](../docs/backend-reference.md#device-pairing-and-remote-access).
 
@@ -48,7 +48,7 @@ Claude `tool_result` events carry `duration_ms: null`. The design shows per-tool
 
 ### D5. Who cancelled a run
 
-A cancelled `run_status` doesn't say what cancelled it. Possible causes are the person, removing the agent, archiving the channel, retiring the agent, or shutdown. The design reads "run cancelled by you after 48s"; the UI shows "run cancelled after 48s". Needed: `cancelled_by: "human" | "member_removed" | "channel_archived" | "agent_retired" | "shutdown"` on the terminal payload.
+A cancelled `run_status` doesn't say what cancelled it. Possible causes are the person, removing the agent, archiving the channel, retiring the agent, or shutdown. The design reads "run cancelled by you after 48s"; the UI shows "run cancelled after 48s". A run stopped because Lgt was quit carries error code `interrupted`; the other causes still look alike. Needed: `cancelled_by: "human" | "member_removed" | "channel_archived" | "agent_retired" | "shutdown"` on the terminal payload.
 
 ### D6. Cancelling a single tool call
 
@@ -136,7 +136,7 @@ The gateway accepts only same-origin loopback requests. A Tauri or Electron orig
 
 | Field / route | Purpose |
 | --- | --- |
-| `avatar: {style, seed}` | The chosen DiceBear avatar. The seed defaults to `agent_id`, so renaming an agent keeps its face. |
+| `avatar: {style, seed}` | The chosen avatar: style `ember` and the seed it is drawn from. The seed defaults to `agent_id`, or a variant of it whose shape no teammate has, so renaming an agent keeps its face. |
 | `hue` | Assigned by the server in creation order from the eight agent hues and fixed for life. The client never computes it. |
 | `extra_args: list[str]` | "Extra CLI flags", validated per harness and passed to every run. |
 | Server-generated `agent_id` | `POST /agents` should not require the client to choose an ID. |
@@ -162,9 +162,10 @@ Read cursors live in a new `read_cursors` table, so unread markers are the same 
 These drive the footer ("5 AGENTS · 2 WORKING"), each agent row's status dot and activity line ("Running pnpm lint…", "Writing PR note…"), and "Runs · 2 running".
 
 ```
-GET /agents/status -> [{agent_id, state: "idle"|"working"|"queued"|"failed",
+GET /agents/status -> [{agent_id, state: "idle"|"working"|"queued"|"failed"|"done"|"needs_you",
                         active_runs: [{run_id, channel_id, started_at}],
                         activity: {kind: "tool"|"writing", summary, since} | null,
+                        question: {run_id, channel_id, seq, text} | null,
                         last_failure: {run_id, error, at} | null}]
 WS {"type": "agent_status", ...same shape}
 GET /runs?agent_id=&channel_id=&status=active|terminal&limit=

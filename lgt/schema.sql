@@ -185,6 +185,10 @@ CREATE INDEX IF NOT EXISTS events_global_cursor_idx ON events(id);
 CREATE INDEX IF NOT EXISTS events_run_kind_idx ON events(run_id, kind);
 CREATE INDEX IF NOT EXISTS events_channel_seq_idx ON events(channel_id, seq);
 CREATE INDEX IF NOT EXISTS runs_channel_status_idx ON runs(channel_id, status);
+-- What every published event asks for, so its cost doesn't grow with the workspace.
+CREATE INDEX IF NOT EXISTS runs_active_idx ON runs(channel_id) WHERE status NOT IN ('completed', 'failed', 'cancelled');
+CREATE INDEX IF NOT EXISTS runs_agent_ended_idx ON runs(agent_id, status, COALESCE(ended_at, started_at, ''), run_id);
+CREATE INDEX IF NOT EXISTS dispatch_queue_state_idx ON dispatch_queue(state, created_at, queue_id);
 CREATE INDEX IF NOT EXISTS dispatch_queue_order_idx ON dispatch_queue(created_at, queue_id);
 CREATE INDEX IF NOT EXISTS dispatch_queue_channel_state_idx ON dispatch_queue(channel_id, state, created_at, queue_id);
 
@@ -274,10 +278,26 @@ CREATE TABLE IF NOT EXISTS everything_tasks (
     message_seq INTEGER,
     reported_seq INTEGER NOT NULL DEFAULT 0,
     depth INTEGER NOT NULL DEFAULT 0,
+    -- Whether the task's runs use focus mode; NULL follows the channel.
+    focus_mode INTEGER CHECK (focus_mode IN (0, 1)),
+    -- The latest look at the work: when, through which message, and how many since the briefing.
+    looked_at TEXT,
+    looked_seq INTEGER NOT NULL DEFAULT 0,
+    looks INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS everything_tasks_channel_idx ON everything_tasks(channel_id, status);
+
+-- Check-ups the Everything agent scheduled for itself, with or without a task.
+CREATE TABLE IF NOT EXISTS everything_checks (
+    check_id TEXT PRIMARY KEY,
+    task_id TEXT REFERENCES everything_tasks(task_id),
+    note TEXT NOT NULL,
+    due_at TEXT NOT NULL,
+    depth INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
 
 -- Device credentials are independent of the append-only workspace event log.
 CREATE TABLE IF NOT EXISTS devices (

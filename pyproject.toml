@@ -9,6 +9,8 @@ dependencies = [
     "uvicorn[standard]>=0.54.0",
     "pillow>=12.0.0",
     "pyyaml>=6.0.3",
+    "keyring>=25.7.0",
+    "httpx>=0.28.1",
 ]
 
 [tool.uv]
@@ -23,7 +25,6 @@ requires-dist = ["pydantic>=2.12", "packaging>=26.2"]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28.1",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
 ]

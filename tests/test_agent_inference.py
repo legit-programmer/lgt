@@ -29,7 +29,7 @@ def test_inference_routes_validate_preserve_and_broadcast(tmp_path):
     orch = Orchestrator(store, settings(tmp_path), ControlledFactory(),
                         lambda *args: True, human_id='local', harness_registry=catalog)
     original = Agent('a', 'builder', 'Builder', 'Help', 'codex', 'one', 'Prompt',
-                     extra_args=[], avatar={'style': 'critters', 'seed': 'seed'})
+                     extra_args=[], avatar={'style': 'ember', 'seed': 'seed'})
     orch.put_agent(original)
     before = store.get_agent('a')
     frames = []

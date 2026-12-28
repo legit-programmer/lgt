@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import { AgentAvatar } from "../../components/Avatar";
 import { EverythingMark } from "../../components/EverythingMark";
 import { activeAgents, hueStyle } from "../../lib/agents";
+import { excerpt, plainText } from "../../lib/format";
 import { windowGlassAvailable } from "../../lib/windowGlass";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
@@ -33,7 +34,6 @@ export function CommandPalette() {
   const setNewChannelOpen = useUi((s) => s.setNewChannelOpen);
   const agentsById = useWorkspace((s) => s.agents);
   const channels = useWorkspace((s) => s.channels);
-  const alias = useWorkspace((s) => s.everything?.alias);
   const [query, setQuery] = useState("");
   const term = useDebounced(query.trim(), 180);
 
@@ -81,7 +81,7 @@ export function CommandPalette() {
     }
   };
   const messages = term ? results.data?.messages ?? [] : [];
-  const nameFor = (authorId: string) => (authorId === "local" ? "you" : authorId === "everything" ? alias ?? "Everything" : agentsById[authorId]?.handle ?? "agent");
+  const nameFor = (authorId: string) => (authorId === "local" ? "you" : authorId === "everything" ? "Everything" : agentsById[authorId]?.handle ?? "agent");
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -116,7 +116,7 @@ export function CommandPalette() {
                       <MessageSquare />
                       <span className="palette-hit-text">
                         <span className="fv-meta">{nameFor(hit.author_id)} in {channels[hit.channel_id]?.kind === "dm" ? channels[hit.channel_id]?.name : `#${channels[hit.channel_id]?.name ?? "channel"}`}</span>
-                        <span className="palette-hit-body">{hit.text}</span>
+                        <span className="palette-hit-body">{excerpt(plainText(hit.text), term)}</span>
                       </span>
                     </Command.Item>
                   ))}

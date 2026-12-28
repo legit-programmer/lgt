@@ -37,7 +37,7 @@ The descriptor has owner-only access on POSIX and a protected owner-and-SYSTEM D
 
 In daemon mode, every HTTP request except an allowed CORS preflight requires `Authorization: Bearer <token>`. This includes health, attachments, and API documentation. The per-launch token is accepted only from a loopback peer; persistent paired-device credentials work locally and remotely when remote listening is enabled. Missing or invalid credentials return `401 unauthorized`. Origin checks still apply. The first WebSocket frame must include the token within five seconds; authentication failure closes the socket with code 1008 before replay or snapshots.
 
-`POST /shutdown` requires the local launch token over loopback, returns `{"status":"stopping"}`, and requests graceful shutdown. The runtime stops active runs and closes SQLite. Closing the desktop window preserves the background server. The sidebar's **Quit Lgt** action shuts down the managed daemon and exits the shell. Paired and explicitly external clients do not shut down the backend.
+`POST /shutdown` requires the local launch token over loopback, returns `{"status":"stopping"}`, and requests graceful shutdown. The runtime stops active runs, which end `cancelled` with error code `interrupted`, and closes SQLite. On the next start Everything hears which of its tasks were cut off. Closing the desktop window preserves the background server. The sidebar's **Quit Lgt** action shuts down the managed daemon and exits the shell. Paired and explicitly external clients do not shut down the backend.
 
 Logs rotate at 5 MiB with three backups in `data_dir/logs/daemon.log`. Manual loopback startup without `--daemon` retains the unauthenticated local API; device administration and `/shutdown` return 404. Non-loopback startup automatically enables daemon mode. Constructing a remote gateway without daemon authentication is rejected.
 
@@ -158,12 +158,16 @@ Absent requirements remain unknown; an empty array explicitly declares none. Cla
 | GET | `/runs?agent_id=&channel_id=&status=&limit=` | Recent runs. Status is `active` or `terminal`; limit defaults to 100 and is capped at 500. |
 | GET | `/runs/{run_id}/log?tail=` | Last stderr lines. Tail defaults to 200 and is capped at 10000. |
 | GET | `/usage?group_by=&since=` | Token totals by `agent`, `channel`, or `day`. Since accepts an ISO date or timestamp. |
-| GET | `/search?q=&channel_id=&kinds=` | Matching channels, agents, and messages with sequence anchors. Kinds is a comma-separated filter. |
+| GET | `/search?q=&channel_id=&kinds=` | Matching channels, agents, and messages with sequence anchors. Every word of `q` must start a word of the message, in any order; words in double quotes stay together. Messages with the words exactly as typed come first, then the newest. Kinds is a comma-separated filter. |
 | GET | `/commands` | Server command registry: `/new`, `/cwd`, `/cancel`, and `/list`. |
 | GET | `/templates` | Starter presets filtered by detected harnesses, models, and tools. |
 | POST | `/bootstrap` | Atomically create `agent_templates` and #general in the supplied existing `cwd`, with explicit `primary_agent_template` from those templates. |
 | GET, PATCH | `/me` | Persistent local display name. PATCH accepts `{"display_name": "..."}`. |
 | GET, PATCH | `/workspace/settings` | Workspace preferences: the checkpoint summarizer and the configured checkpoint limits. PATCH accepts `{"checkpoint_summarizer": {"harness": "claude" \| "codex", "model": "..." \| null}}`; see [Configuration](#configuration). |
+| GET | `/connections?refresh=` | [Connected apps](#connected-apps). `refresh=true` asks Composio first. |
+| PUT, DELETE | `/connections/key` | Local administration: check and save the person's Composio project key (`{"key": "..."}`), or remove it. |
+| POST | `/connections/{service_id}/connect` | Start a sign-in. Returns `{url, connections}`; the person finishes at `url`. |
+| PATCH, DELETE | `/connections/{service_id}` | Set `{"access": "read" \| "full"}`, or disconnect the app. |
 | GET, PATCH | `/finished-work` | Workspace review inbox. PATCH accepts `{"enabled": true}` or `{"enabled": false}`; returns the full inbox state. |
 | POST | `/finished-work/{run_id}/review` | Mark an eligible terminal run reviewed (idempotent); returns the updated inbox state. |
 | POST | `/runs/{run_id}/cancel` | Cancel a run. |
@@ -199,7 +203,7 @@ Replying to an agent targets its author and selects it as channel primary. Expli
 
 ## Agent identity and harness choices
 
-`POST /agents` accepts an optional `agent_id`. Omitting it generates a ULID. The response includes `avatar`, `hue`, and `dm_channel_id`. The avatar defaults to `{"style": "critters", "seed": agent_id}` (DiceBear Critters, CC0). Databases from before this default switch their default `bottts` avatars to `critters` once, on first open. Hue is a fixed index from 0 through 7, assigned in creation order to violet, sky, pink, green, lime, plum, indigo, and sand. Renaming preserves identity and the DM.
+`POST /agents` accepts an optional `agent_id`. Omitting it generates a ULID. The response includes `avatar`, `hue`, and `dm_channel_id`. The avatar defaults to `{"style": "ember", "seed": agent_id}`. If a teammate already has the shape that seed draws, the server uses `agent_id~1`, `agent_id~2` and so on until the shape is free, or as rare as possible past eight agents. Databases from before this default turn their `critters` and `bottts` avatars into Embers once, on first open. Hue is a fixed index from 0 through 7, assigned in creation order to violet, sky, pink, green, lime, plum, indigo, and sand. Renaming preserves identity and the DM.
 
 `model` must match an advertised harness model ID. `claude_code` is an alias for `claude`. `command` is an argv array for custom agents. `extra_args` accepts only flags that the adapter validates; protocol, model, and tool-policy overrides are rejected. A retirement sets `retired_at`, removes memberships from active and archived regular channels, cancels deliveries and runs, and archives the DM. Repeating the request resumes any incomplete cleanup. Historical runs and events retain their agent references.
 
@@ -211,7 +215,7 @@ The harness catalog reports `resume`, `interrupt`, `text_delta`, `allowed_tools`
 
 Channels also persist `primary_agent_id` (nullable), `ownership_version` (monotonically increasing), and `allow_handoff` (defaults to true for new and existing channels). Summaries include backend-computed `routing_mode: "primary" | "unassigned" | "dm"` and `active_task_agent_ids`, covering active runs and pending agent deliveries. `primary_agent_id` retains the last assignment even if that agent leaves or retires; such an unavailable primary reports `unassigned` until the next explicit selection. These fields arrive through `channel_summary` frames and survive reconnects and restarts. DMs retain their single-recipient behavior. The desktop displays the current destination and a channel action to enable or disable ownership handoffs.
 
-`GET /agents/status` returns `idle`, `working`, `queued`, or `failed`. An activity has `kind`, `summary`, and `since`. A terminal `run_status` includes `agent_id`, `started_at`, `ended_at`, and `duration_ms`. Failure errors contain `code`, `message`, `exit_code`, and `signal`. The server supplies the human-readable failure `text`.
+`GET /agents/status` returns `idle`, `working`, `queued`, `failed`, `done`, or `needs_you`. After a completed run, the agent is `done` until the person's read cursor reaches the run's final reply (`final_seq`), then `idle`. It is `needs_you` instead when that reply ends with a question and is not addressed to another agent or to Everything, or when it carries Everything's question card, proposals, changes or held work; code and quotes don't count as a question. A reply on a task Everything handed out is `done`, because Everything hears it and asks the person itself. `question` holds what is asked, as `{run_id, channel_id, seq, text}`, or null. It stays while the agent is `working` or `queued` on something else, until the reply is read or a later run ends. Runs without a final reply, and replies in archived channels, leave the agent `idle`. An activity has `kind`, `summary`, and `since`. A terminal `run_status` includes `agent_id`, `started_at`, `ended_at`, and `duration_ms`. Failure errors contain `code`, `message`, `exit_code`, and `signal`. The server supplies the human-readable failure `text`.
 
 Activity kinds are `tool`, `writing`, and `working`. Focus-off runs report generic `working` activity without tool details.
 
@@ -307,7 +311,7 @@ Client commands use a `type` field:
 
 A `queue` frame carries a channel's full list of pending deliveries whenever it changes. An empty list means nothing is pending. After cursor replay (or a replay-overflow `resync`), the socket sends one authoritative `queue` frame for every subscribed channel, including channels with an empty queue. On a fresh connection these follow the cursor acknowledgement. New deliveries always target a specific agent.
 
-After replay, the server sends current `channel_summary`, `agent_status`, `context`, `usage`, available `harness_limits`, `me`, `workspace_settings`, `finished_work`, `saved_messages`, and [`everything`](#everything) frames. These snapshots are captured before replay is sent. Live changes use the same frame types. `channel_summary`, `agent_status`, and `context` flatten their HTTP object into the frame beside `type`. A `usage` frame carries a run's token counters or grouped `totals`; a limits update includes `harness` and `limits`. An `agent` frame announces creation, configuration changes, or retirement. Global agent, usage-limit, profile, and workspace-settings updates reach every connected window. A `{"type":"saved_messages","items":[...]}` frame after replay and after bookmark, edit/deletion, or metadata changes replaces the owner’s complete Saved list; it is resolved at socket send time, including an empty list. `workspace_settings` flattens the `GET /workspace/settings` object beside `type` and is published after each successful PATCH.
+After replay, the server sends current `channel_summary`, `agent_status`, `context`, `usage`, available `harness_limits`, `me`, `workspace_settings`, `finished_work`, `saved_messages`, [`everything`](#everything) and [`connections`](#connected-apps) frames. These snapshots are captured before replay is sent. Live changes use the same frame types. `channel_summary`, `agent_status`, and `context` flatten their HTTP object into the frame beside `type`. A `usage` frame carries a run's token counters or grouped `totals`; a limits update includes `harness` and `limits`. An `agent` frame announces creation, configuration changes, or retirement. Global agent, usage-limit, profile, and workspace-settings updates reach every connected window. A `{"type":"saved_messages","items":[...]}` frame after replay and after bookmark, edit/deletion, or metadata changes replaces the owner’s complete Saved list; it is resolved at socket send time, including an empty list. `workspace_settings` flattens the `GET /workspace/settings` object beside `type` and is published after each successful PATCH.
 
 A deletion uses `deleted: true` in `edit_message`. Commands produce durable event frames. Errors produce an error frame. Text deltas are live only. A subscriber whose live buffer overflows receives `resync` and closes with code `1013`.
 
@@ -427,26 +431,33 @@ The [Claude CLI reference](https://code.claude.com/docs/en/cli-reference) docume
 
 ## Everything
 
-Everything is one special channel in which the person texts an agent that hands work to connected channels. There is at most one per workspace. Its channel summary has `everything: true`. It can't be renamed, archived or moved, its members can't be changed through the channel routes, and it accepts no skills or commands except `/new`. Its runs have no tools and don't count toward `concurrent_runs`.
+Everything is one special channel in which the person texts an agent that hands work to connected channels. There is at most one per workspace. Its channel summary has `everything: true`. It can't be renamed, archived or moved, its members can't be changed through the channel routes, and it accepts no skills or commands except `/new`. Its runs have no tools but those for [connected apps](#connected-apps), and don't count toward `concurrent_runs`.
 
 | Route | Behavior |
 | --- | --- |
 | `GET /everything` | The state below. `channel_id` and `agent_id` are null before setup. |
 | `POST /everything` | Set up (201). Body `{"agent_id": "…", "channel_ids": [], "alias": "chief"}`. Connects the channels and requests their summaries. |
-| `PATCH /everything` | Change `agent_id`, `alias`, or both. |
+| `PATCH /everything` | Change any of `agent_id`, `alias`, `runtime` and `check_ups`. |
 | `PUT, DELETE /everything/channels/{channel_id}` | Connect or disconnect an ordinary channel. |
 | `POST /everything/channels/{channel_id}/summary` | Request a new summary (202). No model runs when nothing is new. |
 | `POST /everything/messages/{seq}/proposals/{proposal_id}/approve` | Create what was proposed (201). |
 | `POST /everything/messages/{seq}/proposals/{proposal_id}/decline` | Decline it (201). |
+| `POST /everything/messages/{seq}/requests/{request_id}/approve` | Make a change in a connected app, or start held work, exactly as shown (201). A change goes on in the background; its outcome is an event. |
+| `POST /everything/messages/{seq}/requests/{request_id}/decline` | Decline it (201). |
 
 An alias has 1–32 letters, digits, `-` or `_`, and can't match an agent handle. While Everything exists, new agents can't use the alias or `everything` as a handle.
+
+`runtime` is the CLI and model for Everything alone: `{"harness": "claude", "model": "haiku", "reasoning_effort": null}`, with `harness` one of `codex`, `claude` and `gemini`, checked like an agent's. Null, the default, uses the agent's own. It applies from the next turn.
+
+`check_ups` is `{"enabled": true, "every_minutes": 30}` (the default), with 5 to 1440 minutes. That is the least time between two check-ups. Turning them off also drops the ones Everything scheduled.
 
 The approve body holds the person's edits: `name`, `cwd`, `agent_ids`, `new_agents` (`handle`, `name`, `description`, `harness`, `model`, `system_prompt`) and `primary` (a handle). An omitted field keeps the suggestion, and an empty `cwd` uses a managed folder. The whole body is checked before anything is created.
 
 State, also sent as the `everything` WebSocket frame in the snapshot and after each change:
 
 ```json
-{"channel_id":"…","alias":"chief","agent_id":"…",
+{"channel_id":"…","alias":"chief","agent_id":"…","runtime":null,
+ "check_ups":{"enabled":true,"every_minutes":30,"last_at":"…","running":false},
  "activity":{"phase":"reading","channel_name":"#backend"},
  "channels":[{"channel_id":"…","purpose":null,"summary":"…","summary_status":"ready","summary_error":null,"summary_updated_at":"…"}],
  "tasks":[{"task_id":"…","channel_id":"…","status":"running","agents":[{"agent_id":"…","run_id":"…","status":"running","activity":"Reading login.ts"}]}]}
@@ -454,17 +465,35 @@ State, also sent as the `everything` WebSocket frame in the snapshot and after e
 
 `summary_status` is `pending`, `running`, `ready` or `failed`. `tasks` lists open tasks only. A task agent's `activity` is null when there is nothing more specific than the status.
 
-The top-level `activity` is what Everything is doing on its current reply, or null when it isn't replying or its agent is still starting. `phase` is `thinking` (the person's message), `reading` (an update; `channel_name` when it came from one conversation), `retrying` (a rejected action), `writing`, or, while it writes an action, `delegating`, `summarizing`, `asking` or `proposing`. The reply's text isn't sent before it is complete.
+`check_ups.last_at` is the latest check-up, or null. `running` is true while Everything looks at its work unasked. That turn may end without a message, so `activity` stays null.
+
+The top-level `activity` is what Everything is doing on its current reply, or null when it isn't replying or its agent is still starting. `phase` is `thinking` (the person's message), `looking` (in a connected app, named in `channel_name`, or null for all of them), `reading` (an update or a thread; `channel_name` when it came from one conversation), `retrying` (a rejected action), `writing`, or, while it writes an action, `delegating`, `summarizing`, `asking` or `proposing`. The reply's text isn't sent before it is complete.
 
 ### Messages and events
 
-- An agent message in Everything can carry `payload.everything` with `tasks` (`task_id`, `channel_id`, `channel_name`, `title`; started or continued), `proposals`, `question` (`question`, `options`) and `failed` (why a requested action was rejected after one retry).
+- An agent message in Everything can carry `payload.everything` with `tasks` (`task_id`, `channel_id`, `channel_name`, `title`; started or continued), `proposals`, `question` (`question`, `options`) and `failed` (why a requested action was rejected after one retry). From connected apps come `apps` (what it looked up: `app`, `app_name`, `action`, `arguments`), `changes` (the same plus `request_id`, `tool` and `deletes`; made only when approved), `held` (`request_id`, `type`, `title`, `prompt`, `channel`, `channel_name`, `agent`; started only when approved) and `from_apps`, true when the message follows from what an app returned.
+- `everything_response` also answers a change or held work, with its `request_id` in `proposal_id`. An approved change gets a second one whose `decision` is `done`, `failed` or `unknown`, with `error`.
 - A proposal has `proposal_id`, `kind` (`channel` or `agent`), `name`, `reason`, `agent_ids`, `new_agents`, and where they apply `purpose`, `primary`, `cwd`, `first_task` (`title`, `prompt`), `channel_id` and `channel_name`.
 - Answer a question with `POST /channels/{channel_id}/messages` and `answers_seq`, the question's seq. Each question takes one answer.
 - `everything_task`: a task after each status change: `task_id`, `source_seq`, `channel_id`, `channel_name`, `agent_id`, `title`, `status` (`pending`, `running`, `finished`, `failed`, `cancelled`), `error` and `message_seq`, the briefing's seq in its channel.
 - `everything_response`: a decision: `target_seq`, `proposal_id`, `decision` (`approved` or `declined`), `text`, and the created `channel_id` and `agent_ids`.
-- `everything_inbox`: something the agent was told: `type` (`report`, `mention`, `task_finished`, `task_failed`, `summary`, `action_error`), `text`, and where it came from. A `mention` is the person's own message from another conversation.
-- In the target channel the briefing is a `message` with `author_kind: "everything"`, `author_handle` set to the alias, and `payload.everything_task` (`task_id`, `title`).
+- `everything_inbox`: something the agent was told: `type` (`report`, `mention`, `task_finished`, `task_failed`, `task_interrupted`, `answer_interrupted`, `summary`, `read`, `check_up`, `action_error`), `text`, and where it came from. A `note` records a turn that ended without a message. `read` and `check_up` name what was looked at (`reads`, `looks`), never its text. A `mention` is the person's own message from another conversation.
+- In the target channel the briefing is a `message` with `author_kind: "everything"`, `author_handle` set to the alias, and `payload.everything_task` (`task_id`, `title`, and `focus_mode` when Everything chose it for this thread).
+
+### Actions
+
+A reply ends with one `lgt-everything` JSON block. Its text is removed from the message.
+
+| Action | Fields |
+| --- | --- |
+| `delegate` | `channel`, `title`, `prompt`; optional `agent`, `focus` (focus mode for this thread; the channel's by default) and `check_after` (minutes until a look) |
+| `follow_up` | `task`, `prompt`; optional `focus` and `check_after` |
+| `read` | `task`, or `channel` with an optional `thread` (any message seq in it); optional `before` (a seq). At most 3 per message |
+| `check_later` | `minutes` (at most 7 days), `note`; optional `task` |
+| `quiet` | Ends the turn without a message. Refused when the person, or a result, needs an answer |
+| `summarize` | `channels` |
+| `ask` | `question`, `options` |
+| `propose_channel`, `propose_agent` | See the proposal fields above |
 
 ### Seen
 
@@ -477,6 +506,21 @@ Work from Everything never waits behind other work in its channel. If the agent 
 ### Alias
 
 The person can write `@<alias>` in any channel or DM. That message reaches Everything, which replies in its own channel. Its `routing_decision` has `method` and `reason_code` set to `everything` and an empty `agents` list, unless another agent is mentioned too. Agents reach Everything only from connected channels or while working on a task it gave them.
+
+## Connected apps
+
+`GET /connections`, the other `/connections` routes and the `connections` WebSocket frame share one shape:
+
+```json
+{"configured": true, "key_storage": "keychain", "error": null,
+ "services": [{"id": "gmail", "name": "Gmail", "description": "Mail in your Google account", "status": "connected", "access": "read"}]}
+```
+
+`key_storage` is `keychain`, `file`, or null without a key. `status` is `disconnected`, `waiting`, `connected` or `expired`. Services are `gmail`, `googledrive`, `outlook` and `one_drive`. The key is never returned. A refused key or a Composio failure is a `400` whose message can be shown as it is.
+
+Everything follows `access` too, but each change waits for the person's approval.
+
+`/connections/mcp` is for running agents only. It takes a per-run bearer token over loopback, refuses requests with an `Origin`, and answers `403` otherwise, `502 composio_unavailable` when Composio can't be reached, and `413` above 10 MiB. See `kb/topics/backend/connections.md`.
 
 ## Channel artefacts
 

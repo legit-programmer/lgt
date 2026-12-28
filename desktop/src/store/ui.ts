@@ -14,7 +14,7 @@ export type View =
   | { kind: "settings"; section?: SettingsSection };
 
 /** The sections of the Settings screen (features/settings/SettingsScreen.tsx). */
-export const SETTINGS_SECTIONS = ["profile", "appearance", "window", "checkpoints", "finished-work", "devices", "connection"] as const;
+export const SETTINGS_SECTIONS = ["profile", "appearance", "window", "everything", "apps", "checkpoints", "finished-work", "devices", "connection"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /**
@@ -53,6 +53,9 @@ interface UiState {
   restoreSidebar: boolean;
   closeAction: CloseAction;
   setCloseAction(action: CloseAction): void;
+  /** Notify when an agent needs the person while this window isn't in front (components/TrayHost.tsx). */
+  notifyNeedsYou: boolean;
+  toggleNotifyNeedsYou(): void;
   /** Visited views, for back and forward. */
   history: View[];
   historyIndex: number;
@@ -123,7 +126,7 @@ function syncHash(view: View) {
   if (window.location.hash !== hash) window.history.replaceState(null, "", hash || window.location.pathname);
 }
 
-// Theme, window glass, sidebar visibility and the close action are per-window display preferences, so they live in local storage.
+// Theme, window glass, sidebar visibility, the close action and notifications are per-window display preferences, so they live in local storage.
 function stored(key: string): string | null {
   try {
     return localStorage.getItem(key);
@@ -232,6 +235,12 @@ export const useUi = create<UiState>((set, get) => ({
   setCloseAction(closeAction) {
     store("lgt.closeAction", closeAction);
     set({ closeAction });
+  },
+  notifyNeedsYou: stored("lgt.notifyNeedsYou") !== "off",
+  toggleNotifyNeedsYou() {
+    const notifyNeedsYou = !get().notifyNeedsYou;
+    store("lgt.notifyNeedsYou", notifyNeedsYou ? "on" : "off");
+    set({ notifyNeedsYou });
   },
   history: [initialView],
   historyIndex: 0,
