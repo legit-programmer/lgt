@@ -552,7 +552,7 @@ class Orchestrator:
                 "model_context_window": latest.model_context_window if latest else None,
                 "checkpoint_seq": checkpoint}
 
-    def _session_plan(self, agent: Agent, channel: Channel, end_seq: int):
+    def _session_plan(self, agent: Agent, channel: Channel, end_seq: int, *, history_end_seq: int | None = None):
         if hasattr(self.harness_registry, "capabilities_for"):
             capabilities = self.harness_registry.capabilities_for(agent)
         else:
@@ -560,10 +560,10 @@ class Orchestrator:
             capabilities = next((item["capabilities"] for item in self.harness_registry.list()
                                  if item["harness"] == canonical_harness(agent.harness)), {})
         if not channel.focus_mode or not capabilities.get("resume", False):
-            return cold_plan(self.store.events(channel.channel_id, to_seq=end_seq))
+            return cold_plan(self.store.events(channel.channel_id, to_seq=end_seq), history_end_seq=history_end_seq)
         return resolve_session(self.store, agent, channel, end_seq,
                                lambda sid, cwd: self.artifact_exists(agent.harness, sid, cwd),
-                               self.settings.session_ttl_seconds)
+                               self.settings.session_ttl_seconds, history_end_seq=history_end_seq)
 
     def _context_frames(self, channel_id: str) -> list[dict[str, Any]]:
         frames = []
@@ -1413,10 +1413,23 @@ class Orchestrator:
             if focus is not None:
                 # This turn's captured setting only; the channel keeps its own for everyone else.
                 channel = replace(channel, focus_mode=focus)
-        end_seq = channel.next_seq - 1
+        snapshot_end_seq = channel.next_seq - 1
         trigger_seq = max(q.event_seq for q in batch)
-        plan = self._session_plan(agent, channel, end_seq)
-        run = Run(new_id(), channel_id, agent_id, trigger_seq, plan.start_seq, end_seq,
+        deferred_seqs = frozenset()
+        if channel.kind == "dm":
+            # DMs deliver instructions in the transcript itself. Leave later
+            # pending requests out of the prompt and the consumed history.
+            deferred_seqs = frozenset(
+                q.event_seq for q in self.store.queue(channel_id, "awaiting_agent")
+                if q.agent_id == agent_id and q.event_seq > trigger_seq
+            )
+        history_end_seq = min(deferred_seqs, default=snapshot_end_seq + 1) - 1
+        plan = self._session_plan(agent, channel, snapshot_end_seq, history_end_seq=history_end_seq)
+        first_delivery = min(q.event_seq for q in batch)
+        if plan.mode == "cold" and first_delivery < plan.start_seq:
+            # A checkpoint written by an older backend can cover a pending delivery.
+            plan = cold_plan(self.store.events(channel_id, to_seq=snapshot_end_seq), history_end_seq=first_delivery - 1)
+        run = Run(new_id(), channel_id, agent_id, trigger_seq, plan.start_seq, history_end_seq,
                   plan.mode, agent.harness, channel.cwd,
                   harness_session_id=plan.session.harness_session_id if plan.session else None,
                   task_owner_id=batch[0].task_owner_id or agent_id,
@@ -1449,10 +1462,11 @@ class Orchestrator:
             files = tuple(self.store.message_attachments(channel_id, sorted({q.event_seq for q in batch})))
             delivery_seqs = tuple(q.event_seq for q in batch)
             if channel.everything:
-                prompt = self.everything.render_turn(channel, plan, end_seq, delivery_seqs)
+                prompt = self.everything.render_turn(channel, plan, snapshot_end_seq, delivery_seqs)
             else:
                 prompt = (self.everything.member_note(channel_id, trigger.chain_id, agent_id)
-                          + render_turn(self.store, agent, channel, plan, end_seq, delivery_seqs))
+                          + render_turn(self.store, agent, channel, plan, snapshot_end_seq, delivery_seqs,
+                                        deferred_seqs=deferred_seqs))
             turn = Turn(run, agent, channel, prompt, plan.session, files, delivery_seqs,
                         chat_only=channel.everything)
             self._turns[run.run_id] = turn
@@ -1692,7 +1706,10 @@ class Orchestrator:
             # Code examples and typed mention syntax must not fall through to
             # ordinary handle matching. Explicit transfers take precedence.
             prose = re.sub(r"<@[^>]*>", " ", without_code(payload["text"]))
-            ordinary = [] if transfer else self._mentions(run.channel_id, prose, None)
+            ordinary = [] if transfer else [
+                agent_id for agent_id in self._mentions(run.channel_id, prose, None)
+                if agent_id != run.agent_id
+            ]
             payload["mentions"] = list(dict.fromkeys([item["target"] for item in resolved] + ordinary))
             self._partials.pop(run.run_id, None)
         try:
@@ -2011,6 +2028,13 @@ class Orchestrator:
             else:
                 low = middle + 1
         covers = low - 1
+        # Keep pending deliveries verbatim in the raw tail. Reserved steers
+        # remain awaiting_agent until the harness acknowledges them.
+        first_pending = min(
+            (q.event_seq for q in self.store.queue(cid, "awaiting_agent") if q.event_seq >= plan.start_seq),
+            default=end_seq + 1,
+        )
+        covers = min(covers, first_pending - 1)
         if covers < plan.start_seq:
             return
         prompt = (

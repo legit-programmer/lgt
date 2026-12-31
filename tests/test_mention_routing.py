@@ -119,3 +119,59 @@ async def test_agent_output_delegates_punctuated_mentions_without_changing_prima
     assert delegation.payload["mentions"] == ["beta"]
     await assert_dispatch(store, factory, channel_id, delegation.seq, ["beta"])
     assert store.get_channel(channel_id).primary_agent_id == "alpha"
+
+
+@pytest.mark.parametrize("focus", [False, True], ids=["focus-off", "focus-on"])
+@pytest.mark.parametrize(("kind", "text", "recipients"), [
+    ("dm", "My handle is @alpha.", []),
+    ("channel", "My handle is @alpha.", []),
+    ("channel", "My handle is @alpha. @beta, please review. Thanks, @beta.", ["beta"]),
+], ids=["dm-self", "channel-self", "channel-self-and-peer"])
+async def test_agent_output_ignores_its_own_ordinary_mention(mention_gateway, focus, kind, text, recipients):
+    client, orch, store, factory = mention_gateway
+    if kind == "dm":
+        channel_id = store.get_agent("alpha").dm_channel_id
+    else:
+        channel_id = orch.create_channel("Review", agent_ids=["alpha", "beta"], primary_agent_id="alpha").channel_id
+    response = await client.patch(f"/channels/{channel_id}", json={"focus_mode": focus})
+    assert response.status_code == 200, response.text
+    assert response.json()["focus_mode"] is focus
+
+    message = await send(client, channel_id, "@alpha, what is your handle?")
+    assert message["payload"]["mentions"] == ["alpha"]
+    runner, = await assert_dispatch(store, factory, channel_id, message["seq"], ["alpha"])
+    runner.finish(text)
+    await eventually(lambda: store.get_run(runner.turn.run.run_id).status == "completed")
+
+    reply, = (event for event in store.events(channel_id) if event.kind == "message" and event.author_id == "alpha")
+    assert reply.payload["text"] == text
+    assert reply.payload["mentions"] == recipients
+    assert [item.agent_id for item in store.queue(channel_id, event_seq=reply.seq)] == recipients
+    if recipients:
+        peer, = await assert_dispatch(store, factory, channel_id, reply.seq, recipients)
+        peer.finish("Reviewed.")
+    await eventually(lambda: not store.list_runs(channel_id, active_only=True))
+
+    assert [runner.turn.agent.agent_id for runner in factory.started] == ["alpha", *recipients]
+    transfers = [event for event in store.events(channel_id) if event.kind == "agent_transfer"]
+    assert [(event.payload["mode"], event.payload["status"], event.payload["targets"]) for event in transfers] == [
+        ("delegation", "requested", [agent_id]) for agent_id in recipients
+    ]
+
+
+@pytest.mark.parametrize("focus", [False, True], ids=["focus-off", "focus-on"])
+@pytest.mark.parametrize("mode", ["delegation", "handoff"])
+async def test_agent_output_still_rejects_explicit_self_transfers(mention_gateway, focus, mode):
+    client, orch, store, factory = mention_gateway
+    channel_id = orch.create_channel("Review", agent_ids=["alpha", "beta"], primary_agent_id="alpha").channel_id
+    response = await client.patch(f"/channels/{channel_id}", json={"focus_mode": focus})
+    assert response.status_code == 200, response.text
+
+    message = await send(client, channel_id, "@alpha, please review.")
+    runner, = await assert_dispatch(store, factory, channel_id, message["seq"], ["alpha"])
+    runner.finish(f"<@alpha:{mode}> I'll take this. @beta, please review.")
+
+    await eventually(lambda: store.get_run(runner.turn.run.run_id).status == "failed")
+    assert store.get_run(runner.turn.run.run_id).error["message"] == "an agent cannot transfer a task to itself"
+    assert not any(event.kind == "agent_transfer" for event in store.events(channel_id))
+    assert len(factory.started) == 1
