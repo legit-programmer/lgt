@@ -2,6 +2,7 @@ from dataclasses import replace
 import json
 import os
 from pathlib import Path
+import time
 from types import SimpleNamespace
 
 import httpx
@@ -93,6 +94,59 @@ def test_split_announcement_accepts_a_block_that_ends_the_reply():
     assert artefacts.split_announcement(text) == ("Format:\n\n" + control + "\n\nDone.", {"name": "final.md", "path": "final.md"})
     with pytest.raises(WorkspaceError):
         artefacts.split_announcement("Reply\n```lgt-artefact\n{}\n```")
+
+
+def test_edited_file_stays_readable(channel):
+    path = artefacts.root(channel, setup=True) / "plan.md"
+    path.write_bytes(b"first")
+    time.sleep(0.05)  # Longer than a Windows clock tick, so creation and change times differ.
+    path.write_bytes(b"second version")
+    metadata, data = artefacts.read(channel, "plan.md")
+    assert data == b"second version"
+    assert artefacts.read(channel, "plan.md", revision=metadata["revision"]) == (metadata, data)
+
+
+def test_read_allows_windows_change_time_on_an_open_file(channel, monkeypatch):
+    # Windows: os.stat gives the creation time as st_ctime, os.fstat the last change.
+    (artefacts.root(channel, setup=True) / "plan.md").write_bytes(b"plan")
+    fstat = os.fstat
+
+    def windows_fstat(fd):
+        info = fstat(fd)
+        return SimpleNamespace(st_mode=info.st_mode, st_dev=info.st_dev, st_ino=info.st_ino, st_size=info.st_size,
+                               st_mtime_ns=info.st_mtime_ns, st_ctime_ns=info.st_ctime_ns + 15_600_000)
+
+    monkeypatch.setattr(artefacts.os, "fstat", windows_fstat)
+    metadata, data = artefacts.read(channel, "plan.md")
+    assert data == b"plan"
+    assert artefacts.read(channel, "plan.md", revision=metadata["revision"]) == (metadata, data)
+
+
+@pytest.mark.parametrize("check, change_first", [
+    pytest.param(1, True, id="before the read"),
+    pytest.param(2, True, id="during the read"),
+    pytest.param(2, False, id="after the read"),
+])
+def test_read_rejects_a_file_that_changes_meanwhile(channel, monkeypatch, check, change_first):
+    path = artefacts.root(channel, setup=True) / "plan.md"
+    path.write_bytes(b"plan")
+    fstat, calls = os.fstat, []
+
+    def changing_fstat(fd):
+        calls.append(fd)
+        if len(calls) != check:
+            return fstat(fd)
+        if change_first:
+            path.write_bytes(b"another plan")
+        info = fstat(fd)
+        if not change_first:
+            path.write_bytes(b"another plan")
+        return info
+
+    monkeypatch.setattr(artefacts.os, "fstat", changing_fstat)
+    with pytest.raises(artefacts.ArtefactChanged):
+        artefacts.read(channel, "plan.md")
+    assert len(calls) == check
 
 
 @pytest.mark.asyncio

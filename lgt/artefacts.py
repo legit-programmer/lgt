@@ -65,6 +65,15 @@ def _stamp(info: os.stat_result) -> tuple[int, ...]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+def _same_file(opened: os.stat_result, info: os.stat_result) -> bool:
+    """Compare an open file with its path's stat, leaving out st_ctime.
+
+    On Windows a path's st_ctime is the creation time, but an open file's is the
+    last change, so they differ as soon as a file changes after it was created.
+    """
+    return _stamp(opened)[:-1] == _stamp(info)[:-1]
+
+
 def _metadata(path: Path, name: str, info: os.stat_result) -> dict[str, Any]:
     stamp = repr((str(path), _stamp(info))).encode()
     return {"name": path.name, "path": name, "kind": TYPES[path.suffix.lower()],
@@ -107,10 +116,10 @@ def read(channel: Channel, name: str, *, revision: str | None = None,
     try:
         with path.open("rb") as stream:
             opened = os.fstat(stream.fileno())
-            if not stat.S_ISREG(opened.st_mode) or _stamp(opened) != _stamp(info):
+            if not stat.S_ISREG(opened.st_mode) or not _same_file(opened, info):
                 raise ArtefactChanged()
             data = stream.read(limit + 1)
-            if _stamp(os.fstat(stream.fileno())) != _stamp(info):
+            if not _same_file(os.fstat(stream.fileno()), info):
                 raise ArtefactChanged()
         if _stamp(path_for(channel, name).stat()) != _stamp(info):
             raise ArtefactChanged()

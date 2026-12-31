@@ -3,7 +3,7 @@ id: 20261021-artefacts
 title: Channel artefacts
 tags: [backend, desktop, api, security]
 created: 2026-10-21
-updated: 2026-12-21
+updated: 2026-12-31
 related: [20261008-context-and-sessions, 20261008-gateway-http, 20261008-screens, 20261025-focus-mode, 20261008-attachments]
 summary: Filesystem artefacts, agent announcements, isolated previews and channel viewer.
 ---
@@ -15,6 +15,12 @@ reads and complete `lgt-artefact` messages. Each channel uses its current
 `<cwd>/.lgt/artefacts/<channel_id>`; filenames are identities, not database rows.
 `listing` returns files newest first by modification time (`modified_at`, UTC ISO), ties alphabetical. External rename/removal is reflected by subsequent listings. Cwd changes select
 the new folder; old files remain untouched. Files are never relocated automatically.
+
+`read` returns bytes only if the file stayed the same while it was read; otherwise the
+API answers `409 artefact_changed`. It compares path stats with path stats in full
+(`_stamp`), and an open file with its path without `st_ctime` (`_same_file`). On Windows
+`os.stat` puts the creation time in `st_ctime` and `os.fstat` the last change, so the two
+differ for any file changed after it was created.
 
 `Orchestrator._execute` sets up and injects instructions before every turn.
 `_append_output` splits an announcement off each completed message with `artefacts.split_announcement`. The block may be the whole message, or end it after the reply, because agents often add it to their answer instead of sending it alone. Only a block that starts a line and has nothing after it counts, so quoted examples stay inert. The saved text keeps the prose. It validates the announcement and publishes the
