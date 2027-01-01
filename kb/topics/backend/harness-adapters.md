@@ -3,7 +3,7 @@ id: 20261008-harness-adapters
 title: Harness adapters
 tags: [backend, harness]
 created: 2026-10-08
-updated: 2026-12-25
+updated: 2027-01-01
 related: [20261008-run-lifecycle, 20261008-process-hosting, 20261008-full-permission-agents, 20261008-open-gaps, 20261013-skill-invocation, 20261025-focus-mode, 20261208-message-steering, 20261224-everything, 20261225-connections]
 summary: The harness registry (discovery, catalogs, capability-based validation, runner factory) and the Codex, Claude, Gemini, and custom adapters that turn CLI output into normalized events.
 ---
@@ -54,7 +54,7 @@ Rescanning refreshes the executable used by model discovery, new runs, skills an
 | --- | --- | --- |
 | `codex` | `lgt/codex_adapter.py` (`CodexAppServerRunner`) | Official `openai-codex` SDK (pinned `0.160.1`) driving `codex app-server` through `sdk_host.py`. Starts or resumes a thread and streams turn notifications. Images go in as `LocalImageInput`. Reports token usage and `account/rateLimits/updated` limits. Images coming back in tool results become attachments; see below. |
 | `claude` | `lgt/streaming_adapter.py` (`ClaudeRunner`) | `claude -p --output-format stream-json --verbose --include-partial-messages --input-format stream-json --model … --append-system-prompt …`. The prompt, images and PDFs go to stdin as stream-json content blocks. `--resume <session>` when resuming. |
-| `gemini` | `streaming_adapter.py` (`GeminiRunner`) | Gemini headless NDJSON with `--approval-mode yolo`. No tool allowlist and no image input. |
+| `gemini` | `streaming_adapter.py` (`GeminiRunner`) | Gemini headless NDJSON with `--approval-mode yolo`. The system prompt and the turn go to stdin, never into an argument, because Windows caps a command line at 32,767 characters and Linux one argument at 128 KiB. No tool allowlist and no image input. |
 | `custom` | `streaming_adapter.py` (`CustomRunner`) | The agent's `command` argv. Receives one JSON turn request on stdin and emits protocol v1 events. Always runs cold. |
 
 `StreamingRunner` handles everything shared by the NDJSON adapters:
