@@ -517,6 +517,34 @@ async def test_invalid_inline_transfers_fail_without_partial_dispatch(workspace,
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("focus", [False, True], ids=["focus-off", "focus-on"])
+@pytest.mark.parametrize(("text", "kept", "reason"), [
+    ("Fixed the login. <@outside:delegation> please check.", None, "mentioned agent 'outside' is not a channel member"),
+    ("Fixed the login. <@coder:handoff>", None, "an agent cannot transfer a task to itself"),
+    ("Fixed it. <@assistant:handoff> <@reviewer:handoff> @reviewer", None, "an agent message can request at most one handoff"),
+    ('```lgt-transfer\n{"mode":"delegation","target":"outside","text":"Check the login fix"}\n```', "Check the login fix",
+     "mentioned agent 'outside' is not a channel member"),
+    ('```lgt-transfer\n{"mode":"delegation"}\n```', None, "agent transfer requires mode, target and text"),
+], ids=["not-a-member", "itself", "two-handoffs", "block-not-a-member", "incomplete-block"])
+async def test_invalid_transfer_keeps_the_reply(workspace, focus, text, kept, reason):
+    orch, store, factory, cid = workspace
+    store.patch_channel(cid, focus_mode=focus)
+    await orch.send_message(cid, "Fix the login", ["coder"])
+    await eventually(lambda: len(factory.started) == 1)
+    factory.started[0].finish(text)
+    run_id = factory.started[0].turn.run.run_id
+    await eventually(lambda: store.get_run(run_id).status == "failed")
+
+    assert store.get_run(run_id).error["message"] == reason
+    reply, = [e for e in store.events(cid) if e.kind == "message" and e.author_kind == "agent"]
+    assert reply.payload["text"] == (kept or text)
+    assert reply.payload["mentions"] == [] and not {"transfer", "transfers"} & reply.payload.keys()
+    assert not any(e.kind == "agent_transfer" for e in store.events(cid))
+    assert not store.queue(cid, "awaiting_agent") and len(factory.started) == 1
+    assert owner(store, cid) == "coder"
+
+
+@pytest.mark.asyncio
 async def test_code_examples_and_cancelled_stream_do_not_dispatch(workspace):
     orch, store, factory, cid = workspace
     await orch.send_message(cid, "Implement", ["coder"])
