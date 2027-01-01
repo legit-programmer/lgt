@@ -206,6 +206,44 @@ async def test_concurrent_upload_quota_and_retention_keep_sent_files(workspace):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("meanwhile", ["nothing", "archived", "quota used"])
+async def test_stalled_upload_does_not_hold_up_its_channel(workspace, meanwhile):
+    orch, store, factory, channel = workspace
+    orch.settings = replace(orch.settings, attachment_channel_quota_bytes=5)
+    arriving, rest = asyncio.Event(), asyncio.Event()
+
+    async def stalled():
+        yield b"ab"
+        arriving.set()
+        await rest.wait()
+        yield b"cd"
+
+    upload = asyncio.create_task(orch.create_attachment(channel.channel_id, "photo.png", "image/png", stalled()))
+    await arriving.wait()
+    try:
+        # Messages, agent output and stopping all go through the channel's mailbox.
+        async with asyncio.timeout(3):
+            await orch.send_message(channel.channel_id, "start", ["alpha"])
+            await eventually(lambda: len(factory.started) == 1)
+            factory.started[0].emit("message", text="working")
+            await orch.cancel_run(factory.started[0].turn.run.run_id)
+            if meanwhile == "archived":
+                await orch.patch_channel(channel.channel_id, archived=True)
+            elif meanwhile == "quota used":
+                await orch.create_attachment(channel.channel_id, "other.txt", "text/plain", chunks(b"xyz"))
+    finally:
+        rest.set()
+        result, = await asyncio.gather(upload, return_exceptions=True)
+    folders = list(orch.settings.attachment_dir.iterdir())
+    if meanwhile == "nothing":
+        assert result.size_bytes == 4 and Path(result.path).read_bytes() == b"abcd"
+        assert store.get_attachment(result.attachment_id) == result
+    else:
+        assert isinstance(result, AttachmentTooLarge if meanwhile == "quota used" else WorkspaceError)
+        assert len(folders) == (1 if meanwhile == "quota used" else 0)
+
+
+@pytest.mark.asyncio
 async def test_bootstrap_is_atomic_and_commands_are_server_owned(workspace):
     orch, store, _, channel = workspace
     catalog = next(item for item in orch.harness_registry._catalog if item["harness"] == "codex")
