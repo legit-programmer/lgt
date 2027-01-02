@@ -17,6 +17,7 @@ Add new entries at the top. Use `git log --oneline` for the full history.
 ## 2027-01-02
 
 - Let Everything repeat work, such as a check every weekday at 9. The person asks for it in the chat, and the panel and Settings list it with Pause and Delete. It runs while Lgt is open, and a missed time is made up once. See [Repeating work](../backend/everything.md#repeating-work).
+- Load a conversation's history again after its first load failed. One dropped request used to leave the conversation without its history until the app restarted. Opening it again, or the connection coming back, now retries. See [Client state and socket](../desktop/client-state.md).
 
 ## 2026-12-31
 

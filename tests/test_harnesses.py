@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -50,6 +51,26 @@ async def test_streaming_adapters_normalize_subprocess(tmp_path, monkeypatch, ki
         assert report["tokens_reasoning"] == 5
         assert report["tokens_total"] == 11
         assert report["context_tokens"] == 100
+
+
+@pytest.mark.asyncio
+async def test_gemini_takes_a_prompt_too_long_for_a_command_line(tmp_path):
+    cli = """if True:
+        import json, sys
+        sys.stdin.reconfigure(encoding="utf-8")
+        prompt = sys.stdin.read()
+        print(json.dumps({"type": "init", "session_id": "g"}))
+        print(json.dumps({"type": "message", "role": "assistant", "content": json.dumps([prompt, sys.argv[1:]])}))
+        print(json.dumps({"type": "result", "status": "success"}))
+    """
+    prompt = "first line\n" + "é history % & \"quoted\"\n" * 10_000 + "the newest request"
+    runner = GeminiRunner((sys.executable, "-c", cli), tool_output_cap=100, line_limit=1 << 20,
+                          cancel_grace_seconds=.1, log_dir=tmp_path)
+    events = [item async for item in runner.start(replace(turn(tmp_path, "gemini"), prompt=prompt))]
+    assert events[-1].data["ok"] is True, events[-1].data
+    received, arguments = json.loads(events[-1].data["final_message"]["text"])
+    assert received == "Help\n\n" + prompt
+    assert arguments == ["--output-format", "stream-json", "--model", "auto", "--approval-mode", "yolo"]
 
 
 @pytest.mark.asyncio

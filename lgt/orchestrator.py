@@ -1665,6 +1665,7 @@ class Orchestrator:
         payload["author_handle"] = turn.agent.handle
         images: list[Attachment] = []
         reported = False
+        invalid_transfer: WorkspaceError | None = None
         if output.kind == "tool_result" and payload.get("images"):
             images, omitted = self._tool_images(run.channel_id, payload.pop("images"))
             payload["images"] = [image.summary() for image in images]
@@ -1684,21 +1685,26 @@ class Orchestrator:
                 payload["artefact_error"] = True
             payload["text"], payload["transfer"], reported = self.everything.take_report(
                 payload["text"], payload.get("transfer"))
-            transfer = parse_transfer(payload["text"], payload.get("transfer"))
-            transfers = [transfer] if transfer else parse_inline_transfers(payload["text"])
-            if transfer:
-                payload["text"] = transfer["text"]
+            resolved: list[dict[str, Any]] = []
+            transfer = None
+            try:
+                transfer = parse_transfer(payload["text"], payload.get("transfer"))
+                transfers = [transfer] if transfer else parse_inline_transfers(payload["text"])
+                if transfer:
+                    payload["text"] = transfer["text"]
+                for item in transfers:
+                    target, = self._mentions(run.channel_id, "", [item["target"]])
+                    if target == run.agent_id:
+                        raise WorkspaceError("an agent cannot transfer a task to itself")
+                    if any(previous["target"] == target for previous in resolved):
+                        raise WorkspaceError("an agent message can transfer to each target only once")
+                    resolved.append({**item, "target": target, "source": run.agent_id,
+                                     "ownership_version": self.store.get_channel(run.channel_id).ownership_version})
+            except WorkspaceError as error:
+                # The reply is often the run's whole result. Keep it, hand nobody anything, and fail the run below.
+                invalid_transfer, resolved = error, []
             payload.pop("transfers", None)
             payload.pop("transfer", None)
-            resolved = []
-            for item in transfers:
-                target, = self._mentions(run.channel_id, "", [item["target"]])
-                if target == run.agent_id:
-                    raise WorkspaceError("an agent cannot transfer a task to itself")
-                if any(previous["target"] == target for previous in resolved):
-                    raise WorkspaceError("an agent message can transfer to each target only once")
-                resolved.append({**item, "target": target, "source": run.agent_id,
-                                 "ownership_version": self.store.get_channel(run.channel_id).ownership_version})
             if resolved:
                 payload["transfers"] = resolved
                 if len(resolved) == 1:
@@ -1706,7 +1712,7 @@ class Orchestrator:
             # Code examples and typed mention syntax must not fall through to
             # ordinary handle matching. Explicit transfers take precedence.
             prose = re.sub(r"<@[^>]*>", " ", without_code(payload["text"]))
-            ordinary = [] if transfer else [
+            ordinary = [] if transfer or invalid_transfer else [
                 agent_id for agent_id in self._mentions(run.channel_id, prose, None)
                 if agent_id != run.agent_id
             ]
@@ -1767,6 +1773,8 @@ class Orchestrator:
                               "artefact": payload["artefact"]})
         for notice in notices:
             self._publish(notice)
+        if invalid_transfer is not None:
+            raise invalid_transfer
         self._pump(run.channel_id)
 
     def _accept_handoffs(self, turn: Turn) -> None:
@@ -1922,11 +1930,25 @@ class Orchestrator:
         self, channel_id: str, filename: str, media_type: str | None,
         chunks: AsyncIterator[bytes],
     ) -> Attachment:
-        """Store an upload for a later message in this channel."""
-        async def upload() -> Attachment:
-            self._assert_channel(channel_id)
-            return await self._store_attachment(channel_id, filename, media_type, chunks, self._upload_limit(channel_id))
-        return await self._call(channel_id, upload)
+        """Store an upload for a later message in this channel.
+
+        The bytes arrive at the sender's pace, so they are received outside the
+        mailbox: a slow or stalled upload must not hold up the channel.
+        """
+        self._assert_channel(channel_id)
+        attachment = await self._write_attachment(channel_id, filename, media_type, chunks, self._upload_limit(channel_id))
+
+        def keep() -> Attachment:
+            # The channel may have been archived, or its quota used, while the file arrived.
+            try:
+                self._assert_channel(channel_id)
+                if attachment.size_bytes > self._upload_limit(channel_id):
+                    raise AttachmentTooLarge("channel attachment quota exceeded")
+            except BaseException:
+                remove_files(attachment.path)
+                raise
+            return self._keep_attachment(attachment)
+        return await self._call(channel_id, keep)
 
     async def attach_artefact(self, channel_id: str, path: str, revision: str) -> tuple[Attachment, dict[str, str]]:
         async def capture() -> tuple[Attachment, dict[str, str]]:
@@ -1937,8 +1959,8 @@ class Orchestrator:
             async def chunks() -> AsyncIterator[bytes]:
                 yield data
 
-            attachment = await self._store_attachment(channel_id, metadata["name"],
-                artefacts.MEDIA_TYPES[metadata["kind"]], chunks(), limit)
+            attachment = self._keep_attachment(await self._write_attachment(channel_id, metadata["name"],
+                artefacts.MEDIA_TYPES[metadata["kind"]], chunks(), limit))
             return attachment, {"path": metadata["path"], "revision": metadata["revision"]}
         return await self._call(channel_id, capture)
 
@@ -1949,17 +1971,20 @@ class Orchestrator:
             raise AttachmentTooLarge("channel attachment quota exceeded")
         return min(self.settings.attachment_max_bytes, available)
 
-    async def _store_attachment(self, channel_id: str, filename: str, media_type: str | None,
+    async def _write_attachment(self, channel_id: str, filename: str, media_type: str | None,
                                 chunks: AsyncIterator[bytes], limit: int) -> Attachment:
+        """Write a file that the store doesn't know yet."""
         attachment_id = new_id()
         path = self.settings.attachment_dir / attachment_id / safe_filename(filename)
         size, digest = await write_stream(path, chunks, limit)
-        attachment = Attachment(attachment_id, channel_id, path.name, normalize_media_type(media_type),
-                                size, digest, str(path))
+        return Attachment(attachment_id, channel_id, path.name, normalize_media_type(media_type),
+                          size, digest, str(path))
+
+    def _keep_attachment(self, attachment: Attachment) -> Attachment:
         try:
             self.store.put_attachment(attachment)
         except BaseException:
-            remove_files(path)
+            remove_files(attachment.path)
             raise
         return attachment
 
