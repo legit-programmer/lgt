@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Agent, ChannelSummary, EverythingProposal, EverythingState } from "../../api/types";
+import type { Agent, ChannelSummary, EverythingProposal, EverythingSchedule, EverythingState } from "../../api/types";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { Sidebar } from "../sidebar/Sidebar";
@@ -12,12 +12,13 @@ import { EverythingPanel } from "./EverythingPanel";
 import { EverythingSetup } from "./EverythingSetup";
 import { ProposalCard } from "./ProposalCard";
 import { QuestionCard } from "./QuestionCard";
+import { ScheduleNotes } from "./RepeatingWork";
 import { TaskChip } from "./TaskChip";
 
 const api = vi.hoisted(() => ({
   sendMessage: vi.fn(), approveProposal: vi.fn(), declineProposal: vi.fn(), setupEverything: vi.fn(), updateEverything: vi.fn(),
   connectEverything: vi.fn(), disconnectEverything: vi.fn(), summarizeForEverything: vi.fn(), channels: vi.fn(), agentStatuses: vi.fn(),
-  harnesses: vi.fn(), approveRequest: vi.fn(), declineRequest: vi.fn(),
+  harnesses: vi.fn(), approveRequest: vi.fn(), declineRequest: vi.fn(), pauseSchedule: vi.fn(), deleteSchedule: vi.fn(),
 }));
 vi.mock("../../api/client", () => ({ api, ApiError: class extends Error {}, isRemoteConnection: () => false, isTauri: () => false, quitWorkspace: vi.fn() }));
 vi.mock("../../components/TopBar", () => ({ TopBarSlot: () => null }));
@@ -261,4 +262,44 @@ it("closes the side conversation when the person moves on", () => {
   expect(useUi.getState()).toMatchObject({ detailOpen: true, detailTab: "channel", sideChannel: { channelId: "c1", anchorSeq: 7 } });
   useUi.getState().openChannel("c2");
   expect(useUi.getState()).toMatchObject({ detailTab: "agents", sideChannel: null });
+});
+
+const schedule = (extra: Partial<EverythingSchedule> = {}): EverythingSchedule => ({ schedule_id: "s1", title: "Morning check", prompt: "Say what needs me.",
+  days: ["mon", "tue", "wed", "thu", "fri"], time: "09:00", paused: false, last_at: null, next_at: "2999-01-01T09:00:00Z", ...extra });
+
+it("lists repeating work and pauses or resumes it", async () => {
+  mount(<EverythingPanel state={state({ schedules: [schedule(), schedule({ schedule_id: "s2", title: "Weekly sum", days: ["fri"], paused: true, next_at: null })] })} onOpenChannel={vi.fn()} />);
+  expect(screen.getByRole("listitem", { name: "Morning check" }).textContent).toContain("Weekdays at 09:00 · next ");
+  expect(screen.getByRole("listitem", { name: "Weekly sum" }).textContent).toContain("Fri at 09:00 · Paused");
+  fireEvent.click(screen.getByRole("button", { name: "Pause Morning check" }));
+  await waitFor(() => expect(api.pauseSchedule).toHaveBeenCalledWith("s1", true));
+  fireEvent.click(screen.getByRole("button", { name: "Resume Weekly sum" }));
+  await waitFor(() => expect(api.pauseSchedule).toHaveBeenCalledWith("s2", false));
+});
+
+it("deletes repeating work only after asking", async () => {
+  mount(<EverythingPanel state={state({ schedules: [schedule()] })} onOpenChannel={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Delete Morning check" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(api.deleteSchedule).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Delete Morning check" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(api.deleteSchedule).toHaveBeenCalledWith("s1"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("says how to start repeating work, and nothing when the backend can't", () => {
+  mount(<EverythingPanel state={state({ schedules: [] })} onOpenChannel={vi.fn()} />);
+  expect(screen.getByText(/Ask in the chat/)).toBeTruthy();
+  cleanup();
+  mount(<EverythingPanel state={state()} onOpenChannel={vi.fn()} />);
+  expect(screen.queryByText("Repeating work")).toBeNull();
+});
+
+it("shows under a reply what was saved, and opens the list", () => {
+  render(<ScheduleNotes changes={[{ change: "added", schedule_id: "s1", title: "Morning check", days: ["mon", "tue", "wed", "thu", "fri"], time: "09:00" },
+    { change: "removed", schedule_id: "s2", title: "Old", days: ["sat", "sun"], time: "10:00" }]} />);
+  expect(screen.getByText("Removed: Old · Weekends at 10:00")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Morning check · Weekdays at 09:00" }));
+  expect(useUi.getState().detailOpen).toBe(true);
 });

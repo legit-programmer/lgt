@@ -3,7 +3,7 @@ id: 20261008-changelog
 title: Changelog
 tags: [status]
 created: 2026-10-08
-updated: 2026-12-31
+updated: 2027-01-02
 related: [20261008-open-gaps, 20261008-mutable-channel-cwd, 20261008-conventions]
 summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 ---
@@ -13,6 +13,10 @@ summary: Chronological record of what changed in the repo, by commit, so an agen
 > Summary: Chronological record of what changed in the repo, by commit, so an agent can tell what is new and what superseded the original spec.
 
 Add new entries at the top. Use `git log --oneline` for the full history.
+
+## 2027-01-02
+
+- Let Everything repeat work, such as a check every weekday at 9. The person asks for it in the chat, and the panel and Settings list it with Pause and Delete. It runs while Lgt is open, and a missed time is made up once. See [Repeating work](../backend/everything.md#repeating-work).
 
 ## 2026-12-31
 

@@ -12,6 +12,7 @@ import { useNow } from "../../lib/useNow";
 import { useUi } from "../../store/ui";
 import { useWorkspace } from "../../store/workspace";
 import { ALIAS } from "../everything/EverythingPanel";
+import { RepeatingWork } from "../everything/RepeatingWork";
 
 const SAME = "agent";
 const PROVIDER_DEFAULT = "default";
@@ -66,6 +67,12 @@ function Configured({ state, channelId }: { state: EverythingState; channelId: s
           <CheckUps {...section} checkUps={state.check_ups} />
         </>
       ) : <p className="fv-hint" role="alert">This backend is older than the app. Quit Lgt and start it again to choose a backend, a model and check-ups.</p>}
+      {state.schedules ? (
+        <section className="settings-group" aria-labelledby="settings-everything-repeating">
+          <h3 className="fv-label" id="settings-everything-repeating">Repeating work</h3>
+          <RepeatingWork schedules={state.schedules} />
+        </section>
+      ) : null}
       <Channels {...section} />
       <div><button type="button" className="fv-btn" onClick={() => openChannel(channelId)}><MessageCircle /> Open Everything</button></div>
     </div>

@@ -1389,6 +1389,41 @@ class Store:
         with self.transaction():
             self.conn.execute(f"DELETE FROM everything_checks{clause}", params)
 
+    @staticmethod
+    def _everything_schedule(row: sqlite3.Row) -> dict[str, Any]:
+        return {**dict(row), "days": json.loads(row["days"]), "paused": bool(row["paused"])}
+
+    def everything_schedules(self) -> list[dict[str, Any]]:
+        return [self._everything_schedule(row) for row in self.conn.execute(
+            "SELECT * FROM everything_schedules ORDER BY created_at, schedule_id")]
+
+    def get_everything_schedule(self, schedule_id: str) -> dict[str, Any]:
+        row = self.conn.execute("SELECT * FROM everything_schedules WHERE schedule_id = ?", (schedule_id,)).fetchone()
+        if row is None:
+            raise KeyError(schedule_id)
+        return self._everything_schedule(row)
+
+    def put_everything_schedule(self, schedule: dict[str, Any]) -> None:
+        with self.transaction():
+            self.conn.execute(
+                """INSERT INTO everything_schedules(schedule_id, title, prompt, days, time, paused, counts_from, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(schedule_id) DO UPDATE SET title = excluded.title, prompt = excluded.prompt,
+                       days = excluded.days, time = excluded.time, paused = excluded.paused,
+                       counts_from = excluded.counts_from""",
+                (schedule["schedule_id"], schedule["title"], schedule["prompt"], json.dumps(schedule["days"]),
+                 schedule["time"], int(schedule["paused"]), schedule["counts_from"], utc_now()))
+
+    def started_everything_schedule(self, schedule_id: str, at: str) -> None:
+        with self.transaction():
+            self.conn.execute("UPDATE everything_schedules SET counts_from = ?, last_at = ? WHERE schedule_id = ?",
+                              (at, at, schedule_id))
+
+    def delete_everything_schedule(self, schedule_id: str) -> None:
+        with self.transaction():
+            if not self.conn.execute("DELETE FROM everything_schedules WHERE schedule_id = ?", (schedule_id,)).rowcount:
+                raise KeyError(schedule_id)
+
     def _update_everything(self, table: str, key: str, value: str, fields: dict[str, Any],
                            allowed: frozenset[str]) -> None:
         if set(fields) - allowed:

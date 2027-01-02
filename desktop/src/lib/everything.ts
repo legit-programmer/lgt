@@ -1,7 +1,8 @@
 import type {
   AttachmentSummary, EverythingActions, EverythingActivity, EverythingLiveTask, EverythingResponsePayload, EverythingTaskPayload,
-  MessagePayload, QueueItem, RunStatusPayload, WorkspaceEvent,
+  EverythingTiming, MessagePayload, QueueItem, RunStatusPayload, Weekday, WorkspaceEvent,
 } from "../api/types";
+import { clockTime } from "./format";
 
 /**
  * Turns the Everything log into a text-message conversation: bubbles, time
@@ -38,7 +39,7 @@ export type ChatItem =
   | { type: "time"; key: string; ts: string }
   | { type: "reset"; key: string; ts: string }
   | { type: "stopped"; key: string; seq: number }
-  | { type: "failed"; key: string; seq: number; text: string; /** It was looking after its work, not answering. */ checkUp: boolean };
+  | { type: "failed"; key: string; seq: number; text: string; /** What it was doing, when it wasn't answering the person. */ during: "check-up" | "repeating work" | null };
 
 export interface Chat {
   items: ChatItem[];
@@ -71,7 +72,7 @@ export function buildChat(events: WorkspaceEvent[], queue: QueueItem[] = []): Ch
   const answers = new Map<number, string>();
   const receipts = new Map<number, Receipt>([...queued].map((seq) => [seq, { state: "delivered" }]));
   const pickedUp = new Map<string, number[]>();
-  const checkUps = new Set<number>();
+  const unasked = new Map<number, "check-up" | "repeating work">();
   const seen = (seq: number, ts: string) => {
     if (receipts.get(seq)?.state !== "seen") receipts.set(seq, { state: "seen", ts });
   };
@@ -83,7 +84,9 @@ export function buildChat(events: WorkspaceEvent[], queue: QueueItem[] = []): Ch
       const task = event.payload as unknown as EverythingTaskPayload;
       latest.set(task.task_id, task);
     } else if (event.kind === "everything_inbox") {
-      if ((event.payload as unknown as InboxPayload).type === "check_up") checkUps.add(event.seq);
+      const { type } = event.payload as unknown as InboxPayload;
+      if (type === "check_up") unasked.set(event.seq, "check-up");
+      else if (type === "scheduled") unasked.set(event.seq, "repeating work");
     } else if (event.kind === "everything_response") {
       const response = event.payload as unknown as EverythingResponsePayload;
       responses.set(responseKey(response.target_seq, response.proposal_id), response);
@@ -137,10 +140,11 @@ export function buildChat(events: WorkspaceEvent[], queue: QueueItem[] = []): Ch
       case "run_status": {
         const run = event.payload as unknown as RunStatusPayload;
         const started = pickedUp.get(run.run_id) ?? [];
-        const checkUp = started.length > 0 && started.every((seq) => checkUps.has(seq));
+        // A turn that also answers the person, or reports on work, counts as a reply.
+        const during = started.length && started.every((seq) => unasked.get(seq) === unasked.get(started[0])) ? unasked.get(started[0]) ?? null : null;
         if (run.status === "failed") {
-          items.push({ type: "failed", key: `end:${event.seq}`, seq: event.seq, text: run.text ?? run.error?.message ?? "The harness reported an error.", checkUp });
-        } else if (run.status === "cancelled" && !checkUp) items.push({ type: "stopped", key: `end:${event.seq}`, seq: event.seq });
+          items.push({ type: "failed", key: `end:${event.seq}`, seq: event.seq, text: run.text ?? run.error?.message ?? "The harness reported an error.", during });
+        } else if (run.status === "cancelled" && during !== "check-up") items.push({ type: "stopped", key: `end:${event.seq}`, seq: event.seq });
         break;
       }
       case "context_reset":
@@ -204,7 +208,29 @@ export function activityLines({ phase, channel_name: channel }: EverythingActivi
       return ["Writing you a question"];
     case "proposing":
       return ["Putting a proposal together"];
+    case "scheduling":
+      return ["Setting the schedule"];
   }
+}
+
+const WEEKDAYS: Record<Weekday, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+
+/** When work repeats: "Every day at 09:00", "Weekdays at 09:00", "Mon, Fri at 18:30". */
+export function repeats({ days, time }: EverythingTiming): string {
+  const named = days.join();
+  const when = days.length === 7 ? "Every day" : named === "mon,tue,wed,thu,fri" ? "Weekdays" : named === "sat,sun" ? "Weekends"
+    : days.map((day) => WEEKDAYS[day]).join(", ");
+  return `${when} at ${time}`;
+}
+
+/** The coming turn: "today 18:30", "tomorrow 09:00", "Mon 09:00". It never is more than a week away. */
+export function comingTime(value: string, now = Date.now()): string {
+  const date = new Date(value);
+  const midnight = (moment: Date) => new Date(moment.getFullYear(), moment.getMonth(), moment.getDate()).getTime();
+  const days = Math.round((midnight(date) - midnight(new Date(now))) / 86_400_000);
+  const day = days <= 0 ? "today" : days === 1 ? "tomorrow"
+    : date.toLocaleDateString(undefined, days < 7 ? { weekday: "short" } : { day: "numeric", month: "short" });
+  return `${day} ${clockTime(value)}`;
 }
 
 /** A tool's argument name as a label: `recipient_email` becomes "Recipient email". */

@@ -299,6 +299,20 @@ CREATE TABLE IF NOT EXISTS everything_checks (
     created_at TEXT NOT NULL
 );
 
+-- Work the person asked Everything to repeat, by local weekday and time.
+CREATE TABLE IF NOT EXISTS everything_schedules (
+    schedule_id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    days TEXT NOT NULL CHECK (json_valid(days)),
+    time TEXT NOT NULL,
+    paused INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1)),
+    -- The next turn is the first matching moment after this one.
+    counts_from TEXT NOT NULL,
+    last_at TEXT,
+    created_at TEXT NOT NULL
+);
+
 -- Device credentials are independent of the append-only workspace event log.
 CREATE TABLE IF NOT EXISTS devices (
     device_id TEXT PRIMARY KEY,

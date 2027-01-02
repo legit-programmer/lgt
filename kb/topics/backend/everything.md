@@ -3,20 +3,20 @@ id: 20261224-everything
 title: Everything
 tags: [backend, desktop, routing, runs, context, ui]
 created: 2026-12-24
-updated: 2026-12-27
+updated: 2027-01-02
 related: [20261025-focus-mode, 20261008-routing, 20261008-dispatch-and-queue, 20261008-context-and-sessions, 20261008-live-state, 20261008-event-store, 20261008-harness-adapters, 20261008-screens, 20261008-timeline-model, 20261008-run-lifecycle, 20261012-mobile-client, 20261008-full-permission-agents, 20261208-message-steering, 20261225-connections]
-summary: The one conversation that works across channels - setup, connected channels and summaries, the action block, reading threads, check-ups, delegated tasks, the @chief alias, proposals and questions, loop limits, and the messaging-style UI.
+summary: The one conversation that works across channels - setup, connected channels and summaries, the action block, reading threads, check-ups, repeating work, delegated tasks, the @chief alias, proposals and questions, loop limits, and the messaging-style UI.
 ---
 
 # Everything
 
-> Summary: The one conversation that works across channels - setup, connected channels and summaries, the action block, reading threads, check-ups, delegated tasks, the @chief alias, proposals and questions, loop limits, and the messaging-style UI.
+> Summary: The one conversation that works across channels - setup, connected channels and summaries, the action block, reading threads, check-ups, repeating work, delegated tasks, the @chief alias, proposals and questions, loop limits, and the messaging-style UI.
 
 ## What it is
 
 One special channel, at most one per workspace, where the person texts an agent that knows the connected channels and hands work to them. It chats, delegates and looks things up in the person's [connected apps](connections.md#everything-in-the-apps). The person picks the agent at setup and can change it later. It answers to an alias, `chief` by default, which no agent may use as a handle.
 
-The backend rules live in `lgt/everything.py` (`Everything`, owned by `Orchestrator.everything`), with `lgt/threads.py` for reading other conversations and `lgt/check_ups.py` for looking at work unasked. Routes and payloads: `docs/backend-reference.md#everything`.
+The backend rules live in `lgt/everything.py` (`Everything`, owned by `Orchestrator.everything`), with `lgt/threads.py` for reading other conversations `lgt/check_ups.py` for looking at work unasked and `lgt/schedules.py` for work it repeats. Routes and payloads: `docs/backend-reference.md#everything`.
 
 ## The conversation
 
@@ -32,7 +32,7 @@ The person connects channels; none are connected at first. Channels it creates w
 
 ## Actions
 
-A reply can end with one fenced `lgt-everything` JSON block. `split_actions` removes it, and `_prepare` validates each action: `delegate`, `follow_up`, `read`, `check_later`, `quiet`, `summarize`, `ask`, `propose_channel`, `propose_agent`. What it started goes in the message's `payload.everything`.
+A reply can end with one fenced `lgt-everything` JSON block. `split_actions` removes it, and `_prepare` validates each action: `delegate`, `follow_up`, `read`, `check_later`, `quiet`, `summarize`, `ask`, `propose_channel`, `propose_agent`, `schedule`, `unschedule`. What it started goes in the message's `payload.everything`.
 
 A reply can also be silent: no message, only a `note` entry for the agent's own history. That happens when it only reads, when it is about to correct itself, or when it says `quiet`. `_owed` decides whether silence is allowed. A turn that delivers the person's words, or a result, has to end in a message, and `owes_reply` carries that duty over to the turn a `read`, `summarize` or correction starts.
 
@@ -59,6 +59,18 @@ Everything due shares one turn, turns are at least the chosen interval apart (30
 
 The entry comes with the new part of each thread. The agent then decides: `quiet` (the usual outcome), a message, or a follow-up to the agent, which can be quiet too. While a check-up runs, `check_ups.running` is true and `activity` is null, so no typing bubble appears for a message that may never come. Turning check-ups off drops the scheduled ones and removes them from the prompt.
 
+## Repeating work
+
+The person asks in the chat ("every weekday at 9, tell me what needs me"). The agent saves a prompt for itself with weekdays and one local time (`schedule`), and a line under its reply shows exactly what was saved. `unschedule` or the panel ends it.
+
+- **When it is due.** Only `counts_from` is stored, and `next_due` works out the next moment after it from the computer's own clock. So it follows a change of time zone or of clocks. `Schedules.watch` looks every 30 seconds, which is free.
+- **How it starts.** `_start` adds a `scheduled` inbox entry, queues it and moves `counts_from` in one transaction, so a crash neither loses nor repeats a turn. What is due together shares a turn, and it waits for a reply already being written. It costs one turn, and has a fresh count of automatic rounds.
+- **Missed times.** It runs only while the backend does. Whatever was missed is made up once when Lgt opens, and the entry says when it was due. Time spent paused is not made up. Without an agent to run Everything it stays due.
+- **What the person hears.** `_owed` is `scheduled`: the turn may open connected apps and hand out work, and `quiet` is allowed, for "only tell me if something broke".
+- **Who may set it.** Only a turn that answers the person (`_owed` is `user`), and never one that follows from a connected app, so neither an agent's report nor a mail can make Everything run again and again.
+
+At most 20, each once a day at most. Turning check-ups off doesn't affect it.
+
 ## Delegated tasks
 
 `focus` on `delegate` or `follow_up` sets [focus mode](focus-mode.md) for that thread alone (`everything_tasks.focus_mode`; null follows the channel). `focus_for` applies it to the turn being dispatched, also when another agent joins the thread. Deliveries that share a turn get the fuller history if any of them asks for it. A briefing steered into a running turn can't change that turn.
@@ -81,7 +93,7 @@ A steered or joined briefing runs in another chain. `carry` stores that chain in
 
 ## Hearing back
 
-What the agent needs to know arrives as `everything_inbox` events, which queue a delivery but aren't conversation: `report`, `mention`, `task_finished`, `task_failed`, `task_interrupted`, `answer_interrupted`, `summary`, `read`, `check_up`, `action_error`. A `note` is history only and wakes nobody.
+What the agent needs to know arrives as `everything_inbox` events, which queue a delivery but aren't conversation: `report`, `mention`, `task_finished`, `task_failed`, `task_interrupted`, `answer_interrupted`, `summary`, `read`, `check_up`, `scheduled`, `action_error`. A `note` is history only and wakes nobody.
 
 - **Agents** write the alias in their reply. That works only in connected channels or on a task Everything gave them; otherwise a `system` event says it wasn't notified.
 - **The person** can use the alias in any channel or DM. Only that message is shared. The channel's primary isn't dispatched unless another agent is mentioned too.
@@ -106,6 +118,7 @@ A change in a connected app (`payload.everything.changes`) and work that follows
 - `ChannelPanel.tsx`: a chip opens its channel beside the chat, with a live timeline, threads and composer (`useConversation`).
 - `EverythingPanel.tsx`: connected channels, agent and alias. A channel row shows two lines on what the channel is for (its purpose, or the summary's first paragraph) and when the summary was updated. **Show summary** opens the rest as Markdown; summaries written before 2026-12-25 are plain paragraphs. The ⋯ menu holds **Open channel**, **Update summary** and **Disconnect**, and a failed summary shows its error with **Try again**. A button leads to the rest of its settings.
 - `features/settings/EverythingSettings.tsx` (`#/settings/everything`, also in the header's ⋯ menu): agent, alias, backend, model, reasoning, check-ups and channels. Every change is saved at once and shown when the `everything` frame arrives.
+- `RepeatingWork.tsx`: the list in the panel and in Settings, with Pause or Resume and a Delete that asks first. Other changes are made in the chat. `ScheduleNotes` is the line under a reply, which opens the panel. Both are hidden when the backend has no `schedules`. On phones the buttons are 44px and always visible.
 - Check-ups leave no trace in the chat unless the agent writes. The header says **Checking on work** meanwhile. A failed one shows "Couldn't check on work" (`buildChat`, `checkUp`).
 - `QuestionCard.tsx`, `ProposalCard.tsx`: the cards.
 - `AppCards.tsx`: `AppLooks`, the "Looked in Gmail" line that opens to what was asked; `ChangeCard`, a change with every argument in full, **Approve** and **Not now**, then its outcome; `HeldWorkCard`, the briefing with **Start**. While it is in an app the typing bubble says so (`looking`).
