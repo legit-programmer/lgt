@@ -480,12 +480,15 @@ class GeminiRunner(StreamingRunner):
         self._final_text = ""
 
     def argv(self, turn: Turn) -> tuple[str, ...]:
-        args = (*self.command, "-p", f"{turn.agent.system_prompt}\n\n{turn.prompt}",
-                "--output-format", "stream-json", "--model", turn.agent.model,
+        args = (*self.command, "--output-format", "stream-json", "--model", turn.agent.model,
                 "--approval-mode", "default" if turn.chat_only else "yolo")
         if turn.run.session_mode == "resume" and turn.session and turn.session.harness_session_id:
             args += ("--resume", turn.session.harness_session_id)
         return (*args, *getattr(turn.agent, "extra_args", []))
+
+    def stdin(self, turn: Turn) -> bytes:
+        """The whole prompt. An argument has a length limit, 32,767 characters on Windows, that history soon passes."""
+        return f"{turn.agent.system_prompt}\n\n{turn.prompt}".encode("utf-8")
 
     def env(self, turn: Turn) -> dict[str, str] | None:
         if not turn.chat_only:
