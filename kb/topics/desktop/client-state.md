@@ -3,7 +3,7 @@ id: 20261008-client-state
 title: Client state and socket
 tags: [desktop, api]
 created: 2026-10-08
-updated: 2026-12-24
+updated: 2027-01-02
 related: [20261008-websocket-protocol, 20261008-timeline-model, 20261008-http-actions-ws-state, 20261008-desktop-architecture, 20261224-everything]
 summary: The Zustand workspace store (what it holds, how frames are applied, timeline paging), the socket's reconnect and resync logic, and the UI store with hash routing.
 ---
@@ -20,7 +20,7 @@ summary: The Zustand workspace store (what it holds, how frames are applied, tim
 | `finishedWork` | Complete authoritative `finished_work` snapshot replaces preference and items on each frame, including reconnect and review. No optimistic removal or unread-derived state. |
 | `savedMessages` | Complete `saved_messages` snapshot/updates; clear on disconnect or resync, never mutate optimistically |
 | `workspaceSettings` | The `workspace_settings` snapshot frame; the Settings screen fetches `GET /workspace/settings` only if it hasn't arrived (a 404 means the backend predates it and needs a restart) |
-| `timelines[channelId]` | `{events by seq, oldestSeq, hasOlder, loading}`. Filled by `loadTimeline` (latest 100), `loadOlder` (`before_seq`) and `loadAround(seq)`, then by `event` frames for loaded channels only. |
+| `timelines[channelId]` | `{events by seq, oldestSeq, hasOlder, loading, failed}`. Filled by `loadTimeline` (latest 100), `loadOlder` (`before_seq`) and `loadAround(seq)`, then by `event` frames for loaded channels only. |
 | `partials[runId]` | `delta` and `partial_snapshot` frames. Cleared by the run's `message` event or its terminal `run_status`. |
 | `runs[runId]` | `run_status` events plus the `active_runs` of `agent_status`. Gives each run its agent, status and `started_at`. A successful older-page load keeps the last status per run in that ascending page, with already loaded or live run state taking precedence. |
 | `queues[channelId]`, `contexts["channel:agent"]`, `usage`, `limits` | The `queue`, `context`, `usage` and `harness_limits` frames |
@@ -30,6 +30,8 @@ summary: The Zustand workspace store (what it holds, how frames are applied, tim
 Result anchors from Finished work use the existing `loadAround` path, paging to the anchor without a fixed page-count limit and stopping if a page makes no progress.
 
 If an older-page request fails, `loadOlder` clears loading on the current timeline, preserving live events received in flight and allowing a retry from the same oldest sequence. The failure is reported as a toast.
+
+If the latest page fails, `loadTimeline` marks the timeline `failed`, so it doesn't count as loaded. Opening the conversation again retries it, and so does `setConnection("open")`, because a reconnect replays only new events. With a search hit open, the retry pages back to it. Desktop and phone behave the same.
 
 A `cursor` frame acknowledges the initial head and refreshes any timeline loaded before subscription, closing the startup gap. Replay-overflow `resync` frames also advance the cursor.
 

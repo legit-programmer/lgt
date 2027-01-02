@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import type { WorkspaceEvent } from "../api/types";
+import { useUi } from "./ui";
 import { useWorkspace } from "./workspace";
 
 vi.mock("../api/client", async (original) => ({
@@ -23,6 +24,45 @@ it("loads only the latest page until older history is requested", async () => {
   expect(api.events).toHaveBeenLastCalledWith("c1", { limit: 100 });
   await useWorkspace.getState().loadOlder("c1");
   expect(api.events).toHaveBeenLastCalledWith("c1", { before_seq: 201, limit: 100 });
+});
+
+it("loads history again after the first attempt failed", async () => {
+  vi.mocked(api.events).mockRejectedValueOnce(new Error("Dropped")).mockResolvedValueOnce(events(201, 100));
+  await useWorkspace.getState().loadTimeline("c1");
+  expect(useWorkspace.getState().timelines.c1).toMatchObject({ events: {}, loading: false });
+  await useWorkspace.getState().loadTimeline("c1");
+  expect(Object.keys(useWorkspace.getState().timelines.c1.events)).toHaveLength(100);
+  await useWorkspace.getState().loadTimeline("c1");
+  expect(api.events).toHaveBeenCalledTimes(2);
+});
+
+it("loads only the failed histories again when the connection returns", async () => {
+  vi.mocked(api.events).mockResolvedValueOnce(events(201, 100)).mockRejectedValueOnce(new Error("Dropped"))
+    .mockResolvedValueOnce(events(1, 5));
+  await useWorkspace.getState().loadTimeline("loaded");
+  await useWorkspace.getState().loadTimeline("failed");
+  useWorkspace.getState().setConnection("reconnecting");
+  expect(api.events).toHaveBeenCalledTimes(2);
+  useWorkspace.getState().setConnection("open");
+  await vi.waitFor(() => expect(Object.keys(useWorkspace.getState().timelines.failed.events)).toHaveLength(5));
+  expect(api.events).toHaveBeenCalledTimes(3);
+  expect(api.events).toHaveBeenLastCalledWith("failed", { limit: 100 });
+});
+
+it("pages back to the open search hit when the connection returns", async () => {
+  const view = useUi.getState().view;
+  useUi.setState({ view: { kind: "channel", channelId: "c1", anchorSeq: 150 } });
+  vi.mocked(api.events).mockRejectedValueOnce(new Error("Dropped"))
+    .mockResolvedValueOnce(events(201, 100)).mockResolvedValueOnce(events(101, 100));
+  try {
+    await useWorkspace.getState().loadAround("c1", 150);
+    expect(api.events).toHaveBeenCalledTimes(1);
+    useWorkspace.getState().setConnection("open");
+    await vi.waitFor(() => expect(useWorkspace.getState().timelines.c1.events[150]).toBeDefined());
+    expect(api.events).toHaveBeenCalledTimes(3);
+  } finally {
+    useUi.setState({ view });
+  }
 });
 
 it("acknowledges an empty head as a real reconnect cursor", () => {

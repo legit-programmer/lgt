@@ -14,6 +14,8 @@ export interface Timeline {
   oldestSeq: number | null;
   hasOlder: boolean;
   loading: boolean;
+  /** The latest page never arrived, so the history isn't loaded yet. */
+  failed?: boolean;
 }
 
 export interface RunInfo {
@@ -333,7 +335,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   async loadTimeline(channelId, force = false) {
     const existing = get().timelines[channelId];
-    if (existing && !force) return;
+    if (existing && !force && (existing.loading || !existing.failed)) return;
     set((state) => ({
       timelines: { ...state.timelines, [channelId]: { ...(force ? emptyTimeline() : existing ?? emptyTimeline()), loading: true } },
     }));
@@ -346,11 +348,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           const run = runFromEvent(event);
           if (run) runs[run.run_id] = { ...runs[run.run_id], ...run };
         }
-        return { timelines: { ...state.timelines, [channelId]: { ...timeline, loading: false } }, runs };
+        return { timelines: { ...state.timelines, [channelId]: { ...timeline, loading: false, failed: false } }, runs };
       });
     } catch (error) {
       set((state) => ({
-        timelines: { ...state.timelines, [channelId]: { ...(state.timelines[channelId] ?? emptyTimeline()), loading: false } },
+        timelines: { ...state.timelines, [channelId]: { ...(state.timelines[channelId] ?? emptyTimeline()), loading: false, failed: true } },
       }));
       get().toast(error instanceof Error ? error.message : String(error));
     }
@@ -428,6 +430,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setConnection(connection) {
     set({ connection, ...(connection !== "open" ? { savedMessages: null } : {}) });
+    if (connection !== "open") return;
+    // A reconnect replays only new events, so a history that failed to load would stay missing.
+    const view = useUi.getState().view;
+    for (const [channelId, timeline] of Object.entries(get().timelines)) {
+      if (!timeline.failed) continue;
+      if (view.kind === "channel" && view.channelId === channelId && view.anchorSeq !== undefined)
+        void get().loadAround(channelId, view.anchorSeq);
+      else void get().loadTimeline(channelId);
+    }
   },
 
   toast(message, tone) {
