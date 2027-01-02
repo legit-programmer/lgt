@@ -1930,11 +1930,25 @@ class Orchestrator:
         self, channel_id: str, filename: str, media_type: str | None,
         chunks: AsyncIterator[bytes],
     ) -> Attachment:
-        """Store an upload for a later message in this channel."""
-        async def upload() -> Attachment:
-            self._assert_channel(channel_id)
-            return await self._store_attachment(channel_id, filename, media_type, chunks, self._upload_limit(channel_id))
-        return await self._call(channel_id, upload)
+        """Store an upload for a later message in this channel.
+
+        The bytes arrive at the sender's pace, so they are received outside the
+        mailbox: a slow or stalled upload must not hold up the channel.
+        """
+        self._assert_channel(channel_id)
+        attachment = await self._write_attachment(channel_id, filename, media_type, chunks, self._upload_limit(channel_id))
+
+        def keep() -> Attachment:
+            # The channel may have been archived, or its quota used, while the file arrived.
+            try:
+                self._assert_channel(channel_id)
+                if attachment.size_bytes > self._upload_limit(channel_id):
+                    raise AttachmentTooLarge("channel attachment quota exceeded")
+            except BaseException:
+                remove_files(attachment.path)
+                raise
+            return self._keep_attachment(attachment)
+        return await self._call(channel_id, keep)
 
     async def attach_artefact(self, channel_id: str, path: str, revision: str) -> tuple[Attachment, dict[str, str]]:
         async def capture() -> tuple[Attachment, dict[str, str]]:
@@ -1945,8 +1959,8 @@ class Orchestrator:
             async def chunks() -> AsyncIterator[bytes]:
                 yield data
 
-            attachment = await self._store_attachment(channel_id, metadata["name"],
-                artefacts.MEDIA_TYPES[metadata["kind"]], chunks(), limit)
+            attachment = self._keep_attachment(await self._write_attachment(channel_id, metadata["name"],
+                artefacts.MEDIA_TYPES[metadata["kind"]], chunks(), limit))
             return attachment, {"path": metadata["path"], "revision": metadata["revision"]}
         return await self._call(channel_id, capture)
 
@@ -1957,17 +1971,20 @@ class Orchestrator:
             raise AttachmentTooLarge("channel attachment quota exceeded")
         return min(self.settings.attachment_max_bytes, available)
 
-    async def _store_attachment(self, channel_id: str, filename: str, media_type: str | None,
+    async def _write_attachment(self, channel_id: str, filename: str, media_type: str | None,
                                 chunks: AsyncIterator[bytes], limit: int) -> Attachment:
+        """Write a file that the store doesn't know yet."""
         attachment_id = new_id()
         path = self.settings.attachment_dir / attachment_id / safe_filename(filename)
         size, digest = await write_stream(path, chunks, limit)
-        attachment = Attachment(attachment_id, channel_id, path.name, normalize_media_type(media_type),
-                                size, digest, str(path))
+        return Attachment(attachment_id, channel_id, path.name, normalize_media_type(media_type),
+                          size, digest, str(path))
+
+    def _keep_attachment(self, attachment: Attachment) -> Attachment:
         try:
             self.store.put_attachment(attachment)
         except BaseException:
-            remove_files(path)
+            remove_files(attachment.path)
             raise
         return attachment
 
