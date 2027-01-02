@@ -11,6 +11,7 @@ import { relativeTime } from "../../lib/format";
 import { useNow } from "../../lib/useNow";
 import { useUi } from "../../store/ui";
 import { reportError, useWorkspace } from "../../store/workspace";
+import { RepeatingWork } from "./RepeatingWork";
 
 /** Letters, digits, - and _, as agent handles allow (the server checks again). */
 export const ALIAS = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}$/;
@@ -69,6 +70,13 @@ export function EverythingPanel({ state, onOpenChannel }: { state: EverythingSta
         <AddMenu label={available.length ? "Connect a channel" : "Every channel is connected"} disabled={connect.busy || !available.length}
           options={available.map((channel) => ({ value: channel.channel_id, label: channel.name, icon: <Hash /> }))}
           onAdd={(id) => void connect.run(() => api.connectEverything(id))} />
+
+        {state.schedules ? (
+          <section className="detail-section" aria-labelledby="everything-repeating">
+            <h3 className="fv-label" id="everything-repeating">Repeating work</h3>
+            <RepeatingWork schedules={state.schedules} />
+          </section>
+        ) : null}
 
         <section className="detail-section" aria-label="Who answers">
           <div className="fv-field">

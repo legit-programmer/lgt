@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EverythingLiveTask, EverythingTaskPayload, WorkspaceEvent } from "../api/types";
-import { activityLines, buildChat, fieldLabel, fieldText, responseKey, taskView, type BubbleItem } from "./everything";
+import { activityLines, buildChat, comingTime, fieldLabel, fieldText, repeats, responseKey, taskView, type BubbleItem } from "./everything";
 import { buildTimeline } from "./timeline";
 
 function ev(seq: number, kind: string, payload: object, extra: Partial<WorkspaceEvent> = {}, minute = seq): WorkspaceEvent {
@@ -79,7 +79,20 @@ describe("buildChat", () => {
     for (const status of ["completed", "cancelled"]) {
       expect(buildChat(log(status)).items.map((item) => item.type)).toEqual(["time", "bubble"]);
     }
-    expect(buildChat(log("failed")).items.at(-1)).toMatchObject({ type: "failed", checkUp: true, text: "No plan left" });
+    expect(buildChat(log("failed")).items.at(-1)).toMatchObject({ type: "failed", during: "check-up", text: "No plan left" });
+  });
+
+  it("says when it was repeating work that failed or was stopped", () => {
+    const log = (status: string, delivered = [2]) => [
+      ev(1, "message", { text: "Every morning, then" }, human),
+      ev(2, "everything_inbox", { type: "scheduled", text: "due", title: "Morning check" }, { author_kind: "everything", author_id: "everything" }),
+      ev(3, "run_status", { run_id: "r1", status: "queued", delivery_seqs: delivered }),
+      ev(4, "run_status", { run_id: "r1", status, error: { message: "No plan left" } }),
+    ];
+    expect(buildChat(log("failed")).items.at(-1)).toMatchObject({ type: "failed", during: "repeating work" });
+    // With a message of the person's in the same turn, it is their answer that failed.
+    expect(buildChat(log("failed", [1, 2])).items.at(-1)).toMatchObject({ type: "failed", during: null });
+    expect(buildChat(log("cancelled")).items.at(-1)).toMatchObject({ type: "stopped" });
   });
 
   it("joins bubbles from one side until a pause, a card or the other side", () => {
@@ -147,4 +160,18 @@ it("spells out what a tool is given, leaving nothing out", () => {
   expect([fieldLabel("recipient_email"), fieldLabel("isHtml")]).toEqual(["Recipient email", "Is html"]);
   expect([fieldText(["a", "b"]), fieldText(false), fieldText(""), fieldText(null), fieldText(0)]).toEqual(["a, b", "No", "(empty)", "(empty)", "0"]);
   expect(fieldText({ start: { day: 1 } })).toContain('"day": 1');
+});
+
+it("words when work repeats and when it comes next", () => {
+  expect(repeats({ days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], time: "09:00" })).toBe("Every day at 09:00");
+  expect(repeats({ days: ["mon", "tue", "wed", "thu", "fri"], time: "09:00" })).toBe("Weekdays at 09:00");
+  expect(repeats({ days: ["sat", "sun"], time: "10:15" })).toBe("Weekends at 10:15");
+  expect(repeats({ days: ["mon", "fri"], time: "18:30" })).toBe("Mon, Fri at 18:30");
+  const at = (day: number, hour: number) => new Date(2027, 0, day, hour);
+  const coming = (day: number, hour: number) => comingTime(at(day, hour).toISOString(), at(4, 20).getTime());
+  expect(coming(4, 21)).toBe("today 21:00");
+  expect(coming(5, 9)).toBe("tomorrow 09:00");
+  expect(coming(8, 9)).toBe(`${at(8, 9).toLocaleDateString(undefined, { weekday: "short" })} 09:00`);
+  // A week ahead, the weekday's name would read as today.
+  expect(coming(11, 9)).toBe(`${at(11, 9).toLocaleDateString(undefined, { day: "numeric", month: "short" })} 09:00`);
 });

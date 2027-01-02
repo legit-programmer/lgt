@@ -41,7 +41,7 @@ Context frames go through `_context_frames`, which skips (and logs) an agent who
 
 ## Everything
 
-The `everything` frame holds the alias, agent, chosen CLI and model, check-ups, connected channels with summary state, and open tasks with the agents busy on each. `Everything.publish` sends it only when it changed.
+The `everything` frame holds the alias, agent, chosen CLI and model, check-ups, connected channels with summary state, repeating work, and open tasks with the agents busy on each. `Everything.publish` sends it only when it changed.
 
 ## Related
 

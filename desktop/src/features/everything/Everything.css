@@ -521,6 +521,38 @@
   margin-top: var(--space-100);
 }
 
+.chat-schedules {
+  display: grid;
+  justify-items: start;
+  max-width: min(34rem, 100%);
+}
+
+.chat-schedule {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-150);
+  padding: 0 var(--space-150);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-2);
+  font: var(--type-meta);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.chat-schedule:hover {
+  color: var(--text-1);
+}
+
+.chat-schedule svg {
+  flex: none;
+  align-self: center;
+  width: 14px;
+  height: 14px;
+}
+
 .chat-options {
   display: flex;
   flex-wrap: wrap;
@@ -770,6 +802,35 @@
   gap: var(--space-200);
 }
 
+.detail-section > h3,
+.detail-section > .fv-hint {
+  margin: 0;
+}
+
+.everything-schedules {
+  border-bottom: 0;
+}
+
+.everything-schedule-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-1);
+  font: var(--type-ui);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.everything-schedule-prompt {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font: 400 13px/1.55 var(--font-sans);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
 .everything-empty {
   display: grid;
   justify-items: center;
@@ -864,6 +925,7 @@
   .chat-card .pick-row,
   .chat-card-more > summary,
   .chat-looks > summary,
+  .chat-schedule,
   .everything-setup .pick-row,
   .everything-channel-name,
   .everything-summary-toggle,
@@ -873,6 +935,10 @@
 
   .chat-card-more > summary {
     align-content: center;
+  }
+
+  .chat-schedule {
+    align-items: center;
   }
 
   .chat-answer .fv-icon-btn,

@@ -440,6 +440,8 @@ Everything is one special channel in which the person texts an agent that hands 
 | `PATCH /everything` | Change any of `agent_id`, `alias`, `runtime` and `check_ups`. |
 | `PUT, DELETE /everything/channels/{channel_id}` | Connect or disconnect an ordinary channel. |
 | `POST /everything/channels/{channel_id}/summary` | Request a new summary (202). No model runs when nothing is new. |
+| `PATCH /everything/schedules/{schedule_id}` | Pause or resume repeating work. Body `{"paused": true}`. |
+| `DELETE /everything/schedules/{schedule_id}` | Delete it. 404 when it is already gone. |
 | `POST /everything/messages/{seq}/proposals/{proposal_id}/approve` | Create what was proposed (201). |
 | `POST /everything/messages/{seq}/proposals/{proposal_id}/decline` | Decline it (201). |
 | `POST /everything/messages/{seq}/requests/{request_id}/approve` | Make a change in a connected app, or start held work, exactly as shown (201). A change goes on in the background; its outcome is an event. |
@@ -460,24 +462,27 @@ State, also sent as the `everything` WebSocket frame in the snapshot and after e
  "check_ups":{"enabled":true,"every_minutes":30,"last_at":"…","running":false},
  "activity":{"phase":"reading","channel_name":"#backend"},
  "channels":[{"channel_id":"…","purpose":null,"summary":"…","summary_status":"ready","summary_error":null,"summary_updated_at":"…"}],
- "tasks":[{"task_id":"…","channel_id":"…","status":"running","agents":[{"agent_id":"…","run_id":"…","status":"running","activity":"Reading login.ts"}]}]}
+ "tasks":[{"task_id":"…","channel_id":"…","status":"running","agents":[{"agent_id":"…","run_id":"…","status":"running","activity":"Reading login.ts"}]}],
+ "schedules":[{"schedule_id":"…","title":"Morning check","prompt":"…","days":["mon","tue","wed","thu","fri"],"time":"09:00","paused":false,"last_at":null,"next_at":"…"}]}
 ```
+
+`schedules` is the work Everything repeats. `days` and `time` follow the clock and time zone of the computer that runs the backend. `next_at` is null while paused, and in the past for the moment until due work starts.
 
 `summary_status` is `pending`, `running`, `ready` or `failed`. `tasks` lists open tasks only. A task agent's `activity` is null when there is nothing more specific than the status.
 
 `check_ups.last_at` is the latest check-up, or null. `running` is true while Everything looks at its work unasked. That turn may end without a message, so `activity` stays null.
 
-The top-level `activity` is what Everything is doing on its current reply, or null when it isn't replying or its agent is still starting. `phase` is `thinking` (the person's message), `looking` (in a connected app, named in `channel_name`, or null for all of them), `reading` (an update or a thread; `channel_name` when it came from one conversation), `retrying` (a rejected action), `writing`, or, while it writes an action, `delegating`, `summarizing`, `asking` or `proposing`. The reply's text isn't sent before it is complete.
+The top-level `activity` is what Everything is doing on its current reply, or null when it isn't replying or its agent is still starting. `phase` is `thinking` (the person's message), `looking` (in a connected app, named in `channel_name`, or null for all of them), `reading` (an update or a thread; `channel_name` when it came from one conversation), `retrying` (a rejected action), `writing`, or, while it writes an action, `delegating`, `summarizing`, `asking`, `proposing` or `scheduling`. The reply's text isn't sent before it is complete.
 
 ### Messages and events
 
-- An agent message in Everything can carry `payload.everything` with `tasks` (`task_id`, `channel_id`, `channel_name`, `title`; started or continued), `proposals`, `question` (`question`, `options`) and `failed` (why a requested action was rejected after one retry). From connected apps come `apps` (what it looked up: `app`, `app_name`, `action`, `arguments`), `changes` (the same plus `request_id`, `tool` and `deletes`; made only when approved), `held` (`request_id`, `type`, `title`, `prompt`, `channel`, `channel_name`, `agent`; started only when approved) and `from_apps`, true when the message follows from what an app returned.
+- An agent message in Everything can carry `payload.everything` with `tasks` (`task_id`, `channel_id`, `channel_name`, `title`; started or continued), `proposals`, `question` (`question`, `options`) `schedules` (what it saved: `change`, which is `added`, `changed`, `paused`, `resumed` or `removed`, `schedule_id`, `title`, `days`, `time`) and `failed` (why a requested action was rejected after one retry). From connected apps come `apps` (what it looked up: `app`, `app_name`, `action`, `arguments`), `changes` (the same plus `request_id`, `tool` and `deletes`; made only when approved), `held` (`request_id`, `type`, `title`, `prompt`, `channel`, `channel_name`, `agent`; started only when approved) and `from_apps`, true when the message follows from what an app returned.
 - `everything_response` also answers a change or held work, with its `request_id` in `proposal_id`. An approved change gets a second one whose `decision` is `done`, `failed` or `unknown`, with `error`.
 - A proposal has `proposal_id`, `kind` (`channel` or `agent`), `name`, `reason`, `agent_ids`, `new_agents`, and where they apply `purpose`, `primary`, `cwd`, `first_task` (`title`, `prompt`), `channel_id` and `channel_name`.
 - Answer a question with `POST /channels/{channel_id}/messages` and `answers_seq`, the question's seq. Each question takes one answer.
 - `everything_task`: a task after each status change: `task_id`, `source_seq`, `channel_id`, `channel_name`, `agent_id`, `title`, `status` (`pending`, `running`, `finished`, `failed`, `cancelled`), `error` and `message_seq`, the briefing's seq in its channel.
 - `everything_response`: a decision: `target_seq`, `proposal_id`, `decision` (`approved` or `declined`), `text`, and the created `channel_id` and `agent_ids`.
-- `everything_inbox`: something the agent was told: `type` (`report`, `mention`, `task_finished`, `task_failed`, `task_interrupted`, `answer_interrupted`, `summary`, `read`, `check_up`, `action_error`), `text`, and where it came from. A `note` records a turn that ended without a message. `read` and `check_up` name what was looked at (`reads`, `looks`), never its text. A `mention` is the person's own message from another conversation.
+- `everything_inbox`: something the agent was told: `type` (`report`, `mention`, `task_finished`, `task_failed`, `task_interrupted`, `answer_interrupted`, `summary`, `read`, `check_up`, `scheduled`, `action_error`), `text`, and where it came from. A `note` records a turn that ended without a message. `read` and `check_up` name what was looked at (`reads`, `looks`), never its text. `scheduled` is repeating work that is due, with its `schedule_id`, `title` and `due_at`. A `mention` is the person's own message from another conversation.
 - In the target channel the briefing is a `message` with `author_kind: "everything"`, `author_handle` set to the alias, and `payload.everything_task` (`task_id`, `title`, and `focus_mode` when Everything chose it for this thread).
 
 ### Actions
@@ -490,6 +495,8 @@ A reply ends with one `lgt-everything` JSON block. Its text is removed from the 
 | `follow_up` | `task`, `prompt`; optional `focus` and `check_after` |
 | `read` | `task`, or `channel` with an optional `thread` (any message seq in it); optional `before` (a seq). At most 3 per message |
 | `check_later` | `minutes` (at most 7 days), `note`; optional `task` |
+| `schedule` | `title`, `prompt`, `time` (24-hour, local) and optional `days` (`mon` to `sun`; every day by default). With `schedule`, an id, it changes only the fields given, which may include `paused`. Only in a turn that answers the person, and not one that follows from a connected app. At most 20 |
+| `unschedule` | `schedule`; the same conditions |
 | `quiet` | Ends the turn without a message. Refused when the person, or a result, needs an answer |
 | `summarize` | `channels` |
 | `ask` | `question`, `options` |

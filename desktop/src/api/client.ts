@@ -285,6 +285,8 @@ export const api = {
   connectEverything: (channelId: string) => put<EverythingState>(`/everything/channels/${enc(channelId)}`),
   disconnectEverything: (channelId: string) => del<EverythingState>(`/everything/channels/${enc(channelId)}`),
   summarizeForEverything: (channelId: string) => post<EverythingState>(`/everything/channels/${enc(channelId)}/summary`),
+  pauseSchedule: (scheduleId: string, paused: boolean) => patch<EverythingState>(`/everything/schedules/${enc(scheduleId)}`, { paused }),
+  deleteSchedule: (scheduleId: string) => del<EverythingState>(`/everything/schedules/${enc(scheduleId)}`),
   approveProposal: (seq: number, proposalId: string, body: EverythingApproval) =>
     post<WorkspaceEvent>(`/everything/messages/${seq}/proposals/${enc(proposalId)}/approve`, body),
   declineProposal: (seq: number, proposalId: string) =>

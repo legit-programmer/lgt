@@ -15,9 +15,11 @@ import { SaveMessageButton } from "../saved/SaveMessageButton";
 import { AppLooks, ChangeCard, HeldWorkCard } from "./AppCards";
 import { ProposalCard } from "./ProposalCard";
 import { QuestionCard } from "./QuestionCard";
+import { ScheduleNotes } from "./RepeatingWork";
 import { TaskChip } from "./TaskChip";
 
 const EMPTY_QUEUE: never[] = [];
+const FAILED = { reply: "Couldn't reply", "check-up": "Couldn't check on work", "repeating work": "Couldn't do the repeating work" };
 
 interface ChatViewProps {
   events: WorkspaceEvent[];
@@ -48,7 +50,7 @@ export function ChatView({ events, ctx, activity, hasChannels, alias, agentId, o
           case "failed":
             return (
               <div key={item.key} className="chat-failed" role="alert" data-seq={item.seq}>
-                <span className="fv-chip fv-chip--failed"><TriangleAlert /> {item.checkUp ? "Couldn't check on work" : "Couldn't reply"}</span>
+                <span className="fv-chip fv-chip--failed"><TriangleAlert /> {FAILED[item.during ?? "reply"]}</span>
                 <p>{item.text}</p>
                 {agentId ? (
                   <button className="fv-btn fv-btn--sm" onClick={() => navigate({ kind: "agent-edit", agentId,
@@ -148,6 +150,7 @@ function Bubble({ item, chat, ctx, onOpenChannel }: {
         <HeldWorkCard key={work.request_id} seq={item.seq} work={work} agents={ctx.agents}
           response={chat.responses.get(responseKey(item.seq, work.request_id))} onOpenChannel={onOpenChannel} />
       ))}
+      {actions?.schedules?.length ? <ScheduleNotes changes={actions.schedules} /> : null}
       {tasks.length ? (
         <div className="chat-tasks" role="group" aria-label="Handed over">
           {tasks.map((task) => <TaskChip key={task.task_id} task={task} agents={ctx.agents} onOpen={onOpenChannel} />)}

@@ -90,7 +90,7 @@ The additive `focus_mode` migration preserves the append-only log and defaults e
 
 ## Everything
 
-`channels.everything` marks the one Everything channel (partial unique index). `everything_channels` holds connections and summaries, and `everything_tasks` holds delegated tasks with their focus choice and latest look, and `everything_checks` holds scheduled check-ups; all are mutable state. Its alias, CLI and model, and check-up interval are the `everything` workspace setting. The log records `everything_task`, `everything_response` and `everything_inbox`. A message with `author_kind="everything"` starts a new chain in its channel.
+`channels.everything` marks the one Everything channel (partial unique index). `everything_channels` holds connections and summaries, and `everything_tasks` holds delegated tasks with their focus choice and latest look, and `everything_checks` holds scheduled check-ups; all are mutable state, and `everything_schedules` holds repeating work. Its alias, CLI and model, and check-up interval are the `everything` workspace setting. The log records `everything_task`, `everything_response` and `everything_inbox`. A message with `author_kind="everything"` starts a new chain in its channel.
 
 ## Related
 

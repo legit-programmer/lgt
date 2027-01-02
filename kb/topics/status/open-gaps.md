@@ -3,7 +3,7 @@ id: 20261008-open-gaps
 title: Open gaps
 tags: [status, backend, desktop]
 created: 2026-10-08
-updated: 2026-10-31
+updated: 2027-01-02
 related: [20261008-no-frontend-workarounds, 20261008-screens, 20261008-harness-adapters, 20261008-websocket-protocol, 20261008-changelog, 20261010-desktop-daemon]
 summary: Summary of the open backend contracts (D3–D6) that block desktop features, what the UI shows meanwhile, and where the full contracts live.
 ---
@@ -25,7 +25,7 @@ D2 is implemented: fresh sockets start at the acknowledged head; reconnects repl
 
 D1 is implemented: authenticated daemon discovery, detached launch, shutdown, and the frosted startup overlay. The [tray icon and "needs you" notifications](../desktop/tray-and-notifications.md) are built on it. Start at login and automatic restart after updates remain follow-up work.
 
-Still open from the original list is one product decision: proactive scheduled or event-triggered agent posts, such as the #infra-alerts example in the design.
+Scheduled posts are covered by [repeating work in Everything](../backend/everything.md#repeating-work). Still open from the original list is one product decision: event-triggered agent posts, such as the #infra-alerts example in the design.
 
 ## Related
 

@@ -538,7 +538,7 @@ export interface EverythingLiveTask {
 
 /** What Everything is doing on its current reply. */
 export interface EverythingActivity {
-  phase: "thinking" | "reading" | "looking" | "retrying" | "writing" | "delegating" | "summarizing" | "asking" | "proposing";
+  phase: "thinking" | "reading" | "looking" | "retrying" | "writing" | "delegating" | "summarizing" | "asking" | "proposing" | "scheduling";
   /** The conversation whose update it is reading, or the connected app it is looking in. */
   channel_name: string | null;
 }
@@ -563,6 +563,26 @@ export interface EverythingState {
   check_ups?: { enabled: boolean; every_minutes: number; last_at: string | null; running: boolean };
   channels: EverythingChannel[];
   tasks: EverythingLiveTask[];
+  /** Work it repeats at the person's request. Absent on servers without it. */
+  schedules?: EverythingSchedule[];
+}
+
+export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+/** Weekdays and a 24-hour time, by the clock of the computer that runs Lgt. */
+export interface EverythingTiming {
+  days: Weekday[];
+  time: string;
+}
+
+export interface EverythingSchedule extends EverythingTiming {
+  schedule_id: string;
+  title: string;
+  prompt: string;
+  paused: boolean;
+  last_at: string | null;
+  /** Null while it is paused. In the past when it is due and about to start. */
+  next_at: string | null;
 }
 
 export interface EverythingNewAgent {
@@ -600,8 +620,16 @@ export interface EverythingActions {
   changes?: EverythingChange[];
   /** Work that follows from what an app returned, so it waits for the person too. */
   held?: EverythingHeldWork[];
+  /** Changes to the repeating work, already saved. */
+  schedules?: EverythingScheduleChange[];
   /** Why a requested action was rejected, once the agent could not correct it. */
   failed?: string;
+}
+
+export interface EverythingScheduleChange extends EverythingTiming {
+  change: "added" | "changed" | "paused" | "resumed" | "removed";
+  schedule_id: string;
+  title: string;
 }
 
 export interface EverythingLook {

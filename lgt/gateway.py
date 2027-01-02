@@ -175,6 +175,10 @@ class EverythingPatch(_StrictModel):
         return self
 
 
+class EverythingSchedulePatch(_StrictModel):
+    paused: bool
+
+
 class EverythingNewAgent(_StrictModel):
     handle: str = Field(min_length=1)
     name: str = Field(min_length=1)
@@ -738,6 +742,14 @@ def create_app(orch: Any, *, manage_lifespan: bool = True, daemon: Any = None) -
     async def patch_everything(body: EverythingPatch):
         changes = body.model_dump(include=body.model_fields_set)
         return _plain(await orch.everything.update(**changes))
+
+    @app.patch("/everything/schedules/{schedule_id}")
+    async def patch_everything_schedule(schedule_id: str, body: EverythingSchedulePatch):
+        return _plain(orch.everything.change_schedule(schedule_id, paused=body.paused))
+
+    @app.delete("/everything/schedules/{schedule_id}")
+    async def delete_everything_schedule(schedule_id: str):
+        return _plain(orch.everything.delete_schedule(schedule_id))
 
     @app.put("/everything/channels/{channel_id}")
     async def connect_everything(channel_id: str):
