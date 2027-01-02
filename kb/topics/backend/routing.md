@@ -3,7 +3,7 @@ id: 20261008-routing
 title: Routing
 tags: [backend, routing]
 created: 2026-10-08
-updated: 2026-12-28
+updated: 2027-01-01
 related: [20261008-dispatch-and-queue, 20261008-process-hosting, 20261008-websocket-protocol, 20261012-message-replies, 20261013-skill-invocation, 20261224-everything]
 summary: Shared channel ownership, required primary selection, inline handoff/delegation mentions, and completion-only dispatch.
 ---
@@ -39,7 +39,7 @@ Channel instructions require agents to report completed or blocked work back to 
 
 Explicit [skill invocations](skill-invocation.md) route to one validated executor with `method`/`reason_code: "skill"`. The primary is the default when eligible; other agents require user selection. This dispatch preserves primary ownership and isolates the invocation in its own queue batch.
 
-An agent includes `<@agent_id:handoff>` or `<@agent_id:delegation>` in normal prose. Targets accept member IDs or handles. The backend parses completed `message` outputs, never streaming `text_delta` events, and preserves the full message as task context. Code examples, blockquotes, and escaped markers do not dispatch work. Multiple delegation targets are supported, with at most one handoff per message and one transfer per target. Invalid messages fail before any recipient is dispatched. The desktop renders known targets as `@handle`.
+An agent includes `<@agent_id:handoff>` or `<@agent_id:delegation>` in normal prose. Targets accept member IDs or handles. The backend parses completed `message` outputs, never streaming `text_delta` events, and preserves the full message as task context. Code examples, blockquotes, and escaped markers do not dispatch work. Multiple delegation targets are supported, with at most one handoff per message and one transfer per target. A message with an invalid transfer stays in the conversation as plain text, without mentions; then the run fails and nobody is dispatched. The desktop renders known targets as `@handle`.
 
 The complete `lgt-transfer` fenced JSON format remains supported, containing `mode` (`handoff` or `delegation`), `target`, and `text`. Custom harnesses can alternatively send a structured `transfer` on `message`. Committed transfers expose a `transfers` array with resolved targets, source and ownership version; single transfers also expose the legacy `transfer` object. Assigned-message context includes the transfer metadata. Human messages cannot issue transfer controls.
 

@@ -1665,6 +1665,7 @@ class Orchestrator:
         payload["author_handle"] = turn.agent.handle
         images: list[Attachment] = []
         reported = False
+        invalid_transfer: WorkspaceError | None = None
         if output.kind == "tool_result" and payload.get("images"):
             images, omitted = self._tool_images(run.channel_id, payload.pop("images"))
             payload["images"] = [image.summary() for image in images]
@@ -1684,21 +1685,26 @@ class Orchestrator:
                 payload["artefact_error"] = True
             payload["text"], payload["transfer"], reported = self.everything.take_report(
                 payload["text"], payload.get("transfer"))
-            transfer = parse_transfer(payload["text"], payload.get("transfer"))
-            transfers = [transfer] if transfer else parse_inline_transfers(payload["text"])
-            if transfer:
-                payload["text"] = transfer["text"]
+            resolved: list[dict[str, Any]] = []
+            transfer = None
+            try:
+                transfer = parse_transfer(payload["text"], payload.get("transfer"))
+                transfers = [transfer] if transfer else parse_inline_transfers(payload["text"])
+                if transfer:
+                    payload["text"] = transfer["text"]
+                for item in transfers:
+                    target, = self._mentions(run.channel_id, "", [item["target"]])
+                    if target == run.agent_id:
+                        raise WorkspaceError("an agent cannot transfer a task to itself")
+                    if any(previous["target"] == target for previous in resolved):
+                        raise WorkspaceError("an agent message can transfer to each target only once")
+                    resolved.append({**item, "target": target, "source": run.agent_id,
+                                     "ownership_version": self.store.get_channel(run.channel_id).ownership_version})
+            except WorkspaceError as error:
+                # The reply is often the run's whole result. Keep it, hand nobody anything, and fail the run below.
+                invalid_transfer, resolved = error, []
             payload.pop("transfers", None)
             payload.pop("transfer", None)
-            resolved = []
-            for item in transfers:
-                target, = self._mentions(run.channel_id, "", [item["target"]])
-                if target == run.agent_id:
-                    raise WorkspaceError("an agent cannot transfer a task to itself")
-                if any(previous["target"] == target for previous in resolved):
-                    raise WorkspaceError("an agent message can transfer to each target only once")
-                resolved.append({**item, "target": target, "source": run.agent_id,
-                                 "ownership_version": self.store.get_channel(run.channel_id).ownership_version})
             if resolved:
                 payload["transfers"] = resolved
                 if len(resolved) == 1:
@@ -1706,7 +1712,7 @@ class Orchestrator:
             # Code examples and typed mention syntax must not fall through to
             # ordinary handle matching. Explicit transfers take precedence.
             prose = re.sub(r"<@[^>]*>", " ", without_code(payload["text"]))
-            ordinary = [] if transfer else [
+            ordinary = [] if transfer or invalid_transfer else [
                 agent_id for agent_id in self._mentions(run.channel_id, prose, None)
                 if agent_id != run.agent_id
             ]
@@ -1767,6 +1773,8 @@ class Orchestrator:
                               "artefact": payload["artefact"]})
         for notice in notices:
             self._publish(notice)
+        if invalid_transfer is not None:
+            raise invalid_transfer
         self._pump(run.channel_id)
 
     def _accept_handoffs(self, turn: Turn) -> None:
